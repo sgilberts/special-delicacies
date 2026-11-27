@@ -218,7 +218,17 @@ class PaymentAllocationService
     {
         $amount = DB::table('customer_credit_ledger_entries')->where('source_payment_transaction_id', $paymentId)
             ->whereIn('entry_type', ['designation', 'refund_credit'])->sum('amount');
-        return self::toMinorUnits((string) ($amount ?: '0'));
+
+        // A credit reversal is a compensating entry: the reversed portion returns
+        // to the receipt's uncommitted funds, so it no longer consumes the payment.
+        $reversed = DB::table('customer_credit_ledger_entries as rev')
+            ->join('customer_credit_ledger_entries as orig', 'orig.id', '=', 'rev.reverses_entry_id')
+            ->where('orig.source_payment_transaction_id', $paymentId)
+            ->whereIn('orig.entry_type', ['designation', 'refund_credit'])
+            ->where('rev.entry_type', 'reversal')
+            ->sum('rev.amount');
+
+        return max(0, self::toMinorUnits((string) ($amount ?: '0')) - self::toMinorUnits((string) ($reversed ?: '0')));
     }
 
     public function invoiceOutstandingMinor(CommercialDocument $document): int
