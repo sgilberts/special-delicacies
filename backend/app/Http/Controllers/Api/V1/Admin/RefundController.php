@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Models\Refund;
 use App\Services\RefundService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -16,13 +15,12 @@ class RefundController extends Controller
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'status' => ['nullable', 'string', 'max:20'],
-            'refund_method' => ['nullable', 'string', 'max:30'],
-            'search' => ['nullable', 'string', 'max:150'],
+            'status' => ['nullable', 'in:requested,approved,submitted,confirmed,rejected,failed'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $page = $this->refunds->list($validated);
-        return response()->json(['success' => true, 'data' => $page->items(), 'meta' => $this->pageMeta($page)]);
+
+        return response()->json(['success' => true, 'data' => $page->items(), 'meta' => $this->meta($page)]);
     }
 
     public function eligiblePayments(Request $request): JsonResponse
@@ -32,26 +30,13 @@ class RefundController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $page = $this->refunds->eligiblePayments($validated);
-        return response()->json(['success' => true, 'data' => $page->items(), 'meta' => $this->pageMeta($page)]);
+
+        return response()->json(['success' => true, 'data' => $page->items(), 'meta' => $this->meta($page)]);
     }
 
-    public function payment(int $paymentId): JsonResponse
+    public function show(int $refund): JsonResponse
     {
-        try {
-            return response()->json(['success' => true, 'data' => $this->refunds->paymentContext($paymentId)]);
-        } catch (DomainException $exception) {
-            return response()->json(['success' => false, 'message' => $exception->getMessage()], 422);
-        }
-    }
-
-    public function show(Refund $refund): JsonResponse
-    {
-        return response()->json(['success' => true, 'data' => $this->refunds->present($refund)]);
-    }
-
-    public function history(Refund $refund): JsonResponse
-    {
-        return response()->json(['success' => true, 'data' => $this->refunds->history($refund)]);
+        return response()->json(['success' => true, 'data' => $this->refunds->show($refund)]);
     }
 
     public function store(Request $request): JsonResponse
@@ -59,93 +44,86 @@ class RefundController extends Controller
         $validated = $request->validate([
             'payment_transaction_id' => ['required', 'integer', 'min:1'],
             'amount' => ['required', 'regex:/^\d{1,12}(\.\d{1,2})?$/'],
-            'refund_method' => ['required', 'in:original_payment_method,customer_credit,manual'],
-            'reason' => ['required', 'string', 'min:3', 'max:2000'],
-            'notes' => ['nullable', 'string', 'max:2000'],
-            'commercial_document_id' => ['nullable', 'integer', 'min:1'],
-            'payment_allocation_id' => ['nullable', 'integer', 'min:1'],
-            'operation_reference' => ['required', 'string', 'min:8', 'max:100', 'regex:/^[A-Za-z0-9._:-]+$/'],
+            'reason' => ['required', 'string', 'min:3', 'max:1000'],
+            'refund_reference' => ['required', 'string', 'min:8', 'max:100', 'regex:/^[A-Za-z0-9._:-]+$/'],
         ]);
         try {
-            $refund = $this->refunds->create($request->user(), $validated, $request);
-            return response()->json(['success' => true, 'data' => $this->refunds->present($refund)], 201);
+            $refund = $this->refunds->create(
+                (int) $validated['payment_transaction_id'], $validated['amount'], $validated['reason'], $validated['refund_reference'], $request->user()
+            );
+            return response()->json(['success' => true, 'data' => $this->refunds->show($refund->id)], 201);
         } catch (DomainException $exception) {
-            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+            return $this->conflict($exception);
         }
     }
 
-    public function submit(Request $request, Refund $refund): JsonResponse
+    public function approve(Request $request, int $refund): JsonResponse
     {
-        return $this->act(fn () => $this->refunds->submit($request->user(), $refund, $request));
+        $validated = $request->validate(['reason' => ['nullable', 'string', 'max:1000']]);
+        try {
+            $this->refunds->approve($refund, $request->user(), $validated['reason'] ?? null);
+            return response()->json(['success' => true, 'data' => $this->refunds->show($refund)]);
+        } catch (DomainException $exception) {
+            return $this->conflict($exception);
+        }
     }
 
-    public function review(Request $request, Refund $refund): JsonResponse
+    public function reject(Request $request, int $refund): JsonResponse
     {
-        return $this->act(fn () => $this->refunds->review($request->user(), $refund, $request));
+        $validated = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:1000']]);
+        try {
+            $this->refunds->reject($refund, $request->user(), $validated['reason']);
+            return response()->json(['success' => true, 'data' => $this->refunds->show($refund)]);
+        } catch (DomainException $exception) {
+            return $this->conflict($exception);
+        }
     }
 
-    public function approve(Request $request, Refund $refund): JsonResponse
-    {
-        return $this->act(fn () => $this->refunds->approve($request->user(), $refund, $request));
-    }
-
-    public function reject(Request $request, Refund $refund): JsonResponse
-    {
-        $validated = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:2000']]);
-        return $this->act(fn () => $this->refunds->reject($request->user(), $refund, $validated['reason'], $request));
-    }
-
-    public function process(Request $request, Refund $refund): JsonResponse
-    {
-        return $this->act(fn () => $this->refunds->process($request->user(), $refund, $request));
-    }
-
-    public function complete(Request $request, Refund $refund): JsonResponse
-    {
-        $validated = $request->validate(['evidence_reference' => ['nullable', 'string', 'max:150']]);
-        return $this->act(fn () => $this->refunds->complete($request->user(), $refund, $validated['evidence_reference'] ?? null, $request));
-    }
-
-    public function fail(Request $request, Refund $refund): JsonResponse
-    {
-        $validated = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:2000']]);
-        return $this->act(fn () => $this->refunds->fail($request->user(), $refund, $validated['reason'], $request));
-    }
-
-    public function cancel(Request $request, Refund $refund): JsonResponse
-    {
-        $validated = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:2000']]);
-        return $this->act(fn () => $this->refunds->cancel($request->user(), $refund, $validated['reason'], $request));
-    }
-
-    public function reverse(Request $request, Refund $refund): JsonResponse
-    {
-        $validated = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:2000']]);
-        return $this->act(fn () => $this->refunds->reverse($request->user(), $refund, $validated['reason'], $request));
-    }
-
-    public function verify(Request $request, Refund $refund): JsonResponse
-    {
-        return $this->act(fn () => $this->refunds->verifyGateway($request->user(), $refund, $request));
-    }
-
-    public function retry(Request $request, Refund $refund): JsonResponse
-    {
-        return $this->act(fn () => $this->refunds->retry($request->user(), $refund, $request));
-    }
-
-    private function act(callable $operation): JsonResponse
+    public function submit(int $refund): JsonResponse
     {
         try {
-            $refund = $operation();
-            return response()->json(['success' => true, 'data' => $this->refunds->present($refund)]);
+            $this->refunds->submit($refund, request()->user());
+            return response()->json(['success' => true, 'data' => $this->refunds->show($refund)]);
         } catch (DomainException $exception) {
-            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+            return $this->conflict($exception);
         }
     }
 
-    private function pageMeta($page): array
+    public function confirm(Request $request, int $refund): JsonResponse
     {
-        return ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()];
+        $validated = $request->validate([
+            'provider_reference' => ['nullable', 'string', 'max:150'],
+            'evidence' => ['nullable', 'string', 'max:2000'],
+        ]);
+        try {
+            $this->refunds->confirm($refund, $request->user(), $validated['provider_reference'] ?? null, $validated['evidence'] ?? null);
+            return response()->json(['success' => true, 'data' => $this->refunds->show($refund)]);
+        } catch (DomainException $exception) {
+            return $this->conflict($exception);
+        }
+    }
+
+    public function fail(Request $request, int $refund): JsonResponse
+    {
+        $validated = $request->validate(['reason' => ['required', 'string', 'min:3', 'max:1000']]);
+        try {
+            $this->refunds->fail($refund, $request->user(), $validated['reason']);
+            return response()->json(['success' => true, 'data' => $this->refunds->show($refund)]);
+        } catch (DomainException $exception) {
+            return $this->conflict($exception);
+        }
+    }
+
+    private function conflict(DomainException $exception): JsonResponse
+    {
+        return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+    }
+
+    private function meta($page): array
+    {
+        return [
+            'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(),
+            'per_page' => $page->perPage(), 'total' => $page->total(),
+        ];
     }
 }

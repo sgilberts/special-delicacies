@@ -2,476 +2,401 @@
 
 namespace App\Services;
 
-use App\Models\AdminAuditLog;
 use App\Models\CommercialDocument;
-use App\Models\CommercialDocumentLine;
-use App\Models\CreditNote;
-use App\Models\CreditNoteApplication;
-use App\Models\CreditNoteLine;
+use App\Models\CommercialDocumentHistory;
+use App\Models\Customer;
+use App\Models\CustomerCreditLedgerEntry;
+use App\Models\Organisation;
 use App\Models\User;
 use DomainException;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-/**
- * Stage 4C credit note domain.
- *
- * A credit note is a commercial document that reduces a previously issued
- * invoice. It is not a payment, not a refund and not customer credit: issuing
- * one never moves money and never posts to the Stage 4B ledger.
- *
- * Line arithmetic mirrors the existing Stage 3 document calculator exactly
- * (integer minor units, three-decimal quantities, four-decimal tax rates) so a
- * credit note can never disagree with the invoice it credits.
- */
 class CreditNoteService
 {
     public function __construct(
         private readonly PaymentAllocationService $allocations,
+        private readonly CustomerCreditService $credit,
+        private readonly CustomerCreditReversalService $reversals,
+        private readonly Stage4cPolicy $policy,
         private readonly AuditService $audit,
     ) {}
 
-    public function eligibleDocuments(array $filters = [])
+    public function eligibleInvoices(array $filters = []): LengthAwarePaginator
     {
-        $effective = implode("','", CreditNote::EFFECTIVE_STATUSES);
         $query = CommercialDocument::query()
             ->with(['customer:id,name', 'organisation:id,name'])
             ->where('document_type', CommercialDocument::TYPE_INVOICE)
-            ->where('status', CommercialDocument::STATUS_ISSUED)->whereNotNull('issued_at')
-            ->whereNull('voided_at')->where('total', '>', 0)
-            ->whereRaw("commercial_documents.total > COALESCE((SELECT SUM(cn.total) FROM credit_notes cn WHERE cn.commercial_document_id = commercial_documents.id AND cn.status IN ('{$effective}')), 0)")
+            ->where('status', CommercialDocument::STATUS_ISSUED)
+            ->whereNotNull('issued_at')->whereNull('voided_at')->where('total', '>', 0)
+            ->whereRaw("commercial_documents.total > COALESCE((SELECT SUM(cn.total) FROM commercial_documents cn WHERE cn.related_document_id = commercial_documents.id AND cn.document_type = 'credit_note' AND cn.status = 'issued' AND cn.voided_at IS NULL), 0)")
             ->orderByDesc('issue_date')->orderByDesc('id');
 
-        if (filled($filters['search'] ?? null)) {
-            $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], (string) $filters['search']).'%';
-            $query->where(fn ($search) => $search
-                ->where('document_number', 'like', $term)
-                ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', $term))
-                ->orWhereHas('organisation', fn ($organisation) => $organisation->where('name', 'like', $term)));
-        }
-
-        return $query->paginate(max(1, min((int) ($filters['per_page'] ?? 25), 100)))
-            ->through(fn (CommercialDocument $document) => $this->documentRow($document));
+        return $query->paginate(max(1, min((int) ($filters['per_page'] ?? 30), 100)))
+            ->through(function (CommercialDocument $invoice): array {
+                return [
+                    'id' => $invoice->id,
+                    'document_number' => $invoice->document_number,
+                    'payer' => $this->payerArray($invoice),
+                    'currency' => $invoice->currency,
+                    'total' => $invoice->total,
+                    'remaining_creditable' => PaymentAllocationService::formatMinorUnits($this->remainingCreditableMinor($invoice)),
+                    'issue_date' => $invoice->issue_date?->toDateString(),
+                ];
+            });
     }
 
-    public function documentContext(int $documentId): array
+    public function list(array $filters = []): LengthAwarePaginator
     {
-        $document = CommercialDocument::query()->with(['lines', 'customer:id,name,email', 'organisation:id,name,reference'])->findOrFail($documentId);
-        $this->assertCreditableDocument($document);
-
-        $notes = CreditNote::query()->with(['creator:id,name', 'approver:id,name', 'issuer:id,name'])
-            ->where('commercial_document_id', $document->id)->orderByDesc('id')->get();
-        $creditedQuantities = $this->creditedQuantitiesForDocument($document->id);
-
-        return $this->documentRow($document) + [
-            'lines' => $document->lines->map(fn (CommercialDocumentLine $line) => [
-                'id' => $line->id,
-                'description' => $line->description,
-                'unit_of_measure' => $line->unit_of_measure,
-                'quantity' => $line->quantity,
-                'unit_price' => $line->unit_price,
-                'discount_amount' => $line->discount_amount,
-                'line_subtotal' => $line->line_subtotal,
-                'tax_rate' => $line->tax_rate,
-                'tax_amount' => $line->tax_amount,
-                'line_total' => $line->line_total,
-                'credited_quantity' => number_format(($creditedQuantities[$line->id] ?? 0) / 1000, 3, '.', ''),
-            ])->values(),
-            'credit_notes' => $notes->map(fn (CreditNote $note) => $this->rowView($note))->values(),
-        ];
-    }
-
-    public function list(array $filters = [])
-    {
-        $query = CreditNote::query()
-            ->with(['customer:id,name', 'organisation:id,name', 'commercialDocument:id,document_number',
-                'creator:id,name', 'approver:id,name', 'issuer:id,name'])
+        $query = CommercialDocument::query()
+            ->with(['customer:id,name', 'organisation:id,name', 'relatedDocument:id,document_number'])
+            ->where('document_type', CommercialDocument::TYPE_CREDIT_NOTE)
             ->latest('id');
         if (filled($filters['status'] ?? null)) $query->where('status', $filters['status']);
-        if (filled($filters['search'] ?? null)) {
-            $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], (string) $filters['search']).'%';
-            $query->where(fn ($search) => $search
-                ->where('credit_note_number', 'like', $term)
-                ->orWhere('original_document_number', 'like', $term)
-                ->orWhereHas('customer', fn ($customer) => $customer->where('name', 'like', $term))
-                ->orWhereHas('organisation', fn ($organisation) => $organisation->where('name', 'like', $term)));
-        }
 
         return $query->paginate(max(1, min((int) ($filters['per_page'] ?? 25), 100)))
-            ->through(fn (CreditNote $note) => $this->rowView($note));
+            ->through(fn (CommercialDocument $note) => $this->summary($note));
     }
 
-    public function present(CreditNote $note): array
+    public function show(int $id): array
     {
-        $note->loadMissing(['lines.originalLine', 'applications.actor:id,name', 'customer:id,name,email,phone',
-            'organisation:id,name,reference', 'commercialDocument:id,document_number,issue_date,currency,total,status',
-            'creator:id,name', 'approver:id,name', 'issuer:id,name']);
+        $note = CommercialDocument::query()
+            ->with(['lines', 'histories', 'customer:id,name,email,phone', 'organisation:id,name,reference', 'relatedDocument:id,document_number,total,status', 'issuer:id,name', 'creator:id,name'])
+            ->where('document_type', CommercialDocument::TYPE_CREDIT_NOTE)
+            ->findOrFail($id);
 
-        $applied = $this->appliedMinor($note);
-        $total = PaymentAllocationService::toMinorUnits((string) $note->total);
+        $creditEntry = $this->creditEntryFor($note);
+        $applied = PaymentAllocationService::toMinorUnits((string) (DB::table('customer_credit_ledger_entries')
+            ->where('commercial_document_id', $note->related_document_id)
+            ->where('entry_type', CustomerCreditLedgerEntry::TYPE_APPLICATION)
+            ->where('operation_reference', 'like', 'cn:'.$note->document_number.':%')
+            ->sum('amount') ?: '0'));
 
-        return $this->rowView($note) + [
-            'reason' => $note->reason,
-            'notes' => $note->notes,
-            'original_document_date' => $note->original_document_date?->toDateString(),
-            'issue_date' => $note->issue_date?->toDateString(),
-            'subtotal' => $note->subtotal,
-            'discount_amount' => $note->discount_amount,
-            'discount_description' => $note->discount_description,
-            'tax_amount' => $note->tax_amount,
-            'total' => $note->total,
-            'applied_amount' => PaymentAllocationService::formatMinorUnits($applied),
-            'remaining_amount' => PaymentAllocationService::formatMinorUnits(max(0, $total - $applied)),
-            'remaining_creditable' => $note->commercialDocument
-                ? PaymentAllocationService::formatMinorUnits($this->remainingCreditableMinor($note->commercialDocument, $note->id))
-                : '0.00',
-            'original_document_outstanding' => $note->commercialDocument
-                ? PaymentAllocationService::formatMinorUnits($this->allocations->invoiceOutstandingMinor($note->commercialDocument))
-                : '0.00',
-            'lines' => $note->lines->map(fn (CreditNoteLine $line) => [
-                'id' => $line->id,
-                'original_line_id' => $line->commercial_document_line_id,
-                'original_description' => $line->originalLine?->description,
+        return $this->summary($note) + [
+            'lines' => $note->lines->map(fn ($line) => [
                 'description' => $line->description,
                 'detail' => $line->detail,
-                'unit_of_measure' => $line->unit_of_measure,
                 'quantity' => $line->quantity,
                 'unit_price' => $line->unit_price,
                 'discount_amount' => $line->discount_amount,
-                'line_subtotal' => $line->line_subtotal,
                 'tax_rate' => $line->tax_rate,
                 'tax_amount' => $line->tax_amount,
                 'line_total' => $line->line_total,
             ])->values(),
-            'applications' => $note->applications->map(fn (CreditNoteApplication $application) => [
-                'id' => $application->id,
-                'amount' => $application->amount,
-                'currency' => $application->currency,
-                'operation_reference' => $application->operation_reference,
-                'invoice_outstanding_before' => $application->invoice_outstanding_before,
-                'invoice_outstanding_after' => $application->invoice_outstanding_after,
-                'applied_by' => $application->applied_by_name_snapshot ?: $application->actor?->name,
-                'applied_at' => $application->applied_at,
+            'histories' => $note->histories->map(fn ($history) => [
+                'action' => $history->action,
+                'from_status' => $history->from_status,
+                'to_status' => $history->to_status,
+                'actor' => $history->user_id ? optional(User::find($history->user_id))->name : null,
+                'metadata' => $history->metadata,
+                'created_at' => $history->created_at,
             ])->values(),
-            'created_by' => $note->created_by_name_snapshot ?: $note->creator?->name,
-            'approved_by' => $note->approved_by_name_snapshot ?: $note->approver?->name,
-            'issued_by' => $note->issued_by_name_snapshot ?: $note->issuer?->name,
-            'submitted_at' => $note->submitted_at,
-            'approved_at' => $note->approved_at,
-            'issued_at' => $note->issued_at,
-            'cancelled_at' => $note->cancelled_at,
-            'cancellation_reason' => $note->cancellation_reason,
-            'created_at' => $note->created_at,
-            'updated_at' => $note->updated_at,
+            'credit_entry' => $creditEntry ? [
+                'id' => $creditEntry->id,
+                'reference' => $creditEntry->operation_reference,
+                'amount' => $creditEntry->amount,
+                'remaining_reversible' => PaymentAllocationService::formatMinorUnits($this->reversals->remainingReversibleMinor($creditEntry)),
+            ] : null,
+            'applied_to_invoice' => PaymentAllocationService::formatMinorUnits($applied),
         ];
     }
 
-    public function history(CreditNote $note): array
+    public function create(User $actor, array $input, ?Request $request = null): CommercialDocument
     {
-        return AdminAuditLog::query()->with('user:id,name')
-            ->where('entity_type', CreditNote::class)->where('entity_id', (string) $note->id)
-            ->orderBy('id')->get()
-            ->map(fn (AdminAuditLog $log) => [
-                'action' => $log->action,
-                'description' => $log->description,
-                'actor' => $log->user?->name ?? 'System',
-                'old_values' => $log->old_values,
-                'new_values' => $log->new_values,
-                'created_at' => $log->created_at,
-            ])->values()->all();
-    }
+        return DB::transaction(function () use ($actor, $input, $request): CommercialDocument {
+            $invoice = CommercialDocument::query()->findOrFail((int) $input['originating_document_id']);
+            $this->assertEligibleInvoice($invoice);
 
-    public function create(User $actor, array $input, ?Request $request = null): CreditNote
-    {
-        return DB::transaction(function () use ($actor, $input, $request): CreditNote {
-            $document = CommercialDocument::query()->lockForUpdate()->find((int) $input['commercial_document_id']);
-            if (! $document) throw new DomainException('The original commercial document could not be found.');
-            $this->assertCreditableDocument($document);
+            $lines = $this->normaliseLines($input, $invoice);
+            $totals = $this->totalsFromLines($lines, (string) ($input['discount_amount'] ?? '0'));
+            if ($totals['total'] <= 0) throw new DomainException('A credit note total must be greater than zero.');
 
-            $reason = trim((string) $input['reason']);
-            if (mb_strlen($reason) < 3) throw new DomainException('A reason for the credit is required.');
+            $remaining = $this->remainingCreditableMinor($invoice);
+            if ($totals['total'] > $remaining) throw new DomainException('The credit note exceeds the invoice’s remaining creditable amount.');
+            if ($totals['total'] < $remaining && ! $this->policy->partialCreditNotesAllowed()) {
+                throw new DomainException('Partial credit notes are not enabled by the current financial policy.');
+            }
 
-            $note = CreditNote::query()->create([
-                'status' => CreditNote::STATUS_DRAFT,
-                'customer_id' => $document->customer_id,
-                'organisation_id' => $document->organisation_id,
-                'commercial_document_id' => $document->id,
-                'original_document_number' => $document->document_number,
-                'original_document_date' => $document->issue_date,
-                'currency' => $document->currency,
-                'reason' => $reason,
-                'notes' => filled($input['notes'] ?? null) ? trim((string) $input['notes']) : null,
+            $note = CommercialDocument::query()->create([
+                'document_number' => null,
+                'document_type' => CommercialDocument::TYPE_CREDIT_NOTE,
+                'related_document_id' => $invoice->id,
+                'status' => CommercialDocument::STATUS_DRAFT,
+                'customer_id' => $invoice->customer_id,
+                'organisation_id' => $invoice->organisation_id,
+                'issue_date' => null,
+                'currency' => $invoice->currency,
+                'subtotal' => $this->money($totals['subtotal']),
+                'discount_amount' => $this->money($totals['discount']),
+                'tax_amount' => $this->money($totals['tax']),
+                'total' => $this->money($totals['total']),
+                'notes' => $input['notes'] ?? null,
+                'terms' => $input['terms'] ?? null,
                 'created_by' => $actor->id,
-                'created_by_name_snapshot' => $actor->name,
                 'updated_by' => $actor->id,
             ]);
-            $note->forceFill(['credit_note_number' => sprintf('CN-%s-%08d', now()->format('Y'), $note->id)])->save();
-            $this->replaceLinesAndTotals($note, $document, $input);
+            $note->document_number = sprintf('CN-%s-%08d', now()->format('Y'), $note->id);
             $note->save();
+            foreach ($totals['snapshots'] as $snapshot) $note->lines()->create($snapshot);
 
-            $this->record('credit_note.created', $note, $actor, "Credit note {$note->credit_note_number} drafted for {$document->document_number}.", null, [
-                'status' => $note->status, 'total' => $note->total, 'currency' => $note->currency,
-            ], $request);
-
-            return $note->fresh(['lines', 'customer', 'organisation', 'commercialDocument']);
-        }, 3);
-    }
-
-    public function updateDraft(User $actor, CreditNote $note, array $input, ?Request $request = null): CreditNote
-    {
-        return DB::transaction(function () use ($note, $actor, $input, $request): CreditNote {
-            $locked = CreditNote::query()->lockForUpdate()->findOrFail($note->id);
-            if ($locked->status !== CreditNote::STATUS_DRAFT) {
-                throw new DomainException('Only a draft credit note can be edited.');
-            }
-            $document = CommercialDocument::query()->lockForUpdate()->findOrFail($locked->commercial_document_id);
-            if (filled($input['reason'] ?? null)) {
-                $reason = trim((string) $input['reason']);
-                if (mb_strlen($reason) < 3) throw new DomainException('A reason for the credit is required.');
-                $locked->reason = $reason;
-            }
-            if (array_key_exists('notes', $input)) {
-                $locked->notes = filled($input['notes']) ? trim((string) $input['notes']) : null;
-            }
-            $locked->updated_by = $actor->id;
-            if (isset($input['lines'])) $this->replaceLinesAndTotals($locked, $document, $input);
-            $locked->save();
-
-            $this->record('credit_note.updated', $locked, $actor, "Draft credit note {$locked->credit_note_number} updated.", null, [
-                'total' => $locked->total,
-            ], $request);
-
-            return $locked->fresh(['lines', 'customer', 'organisation', 'commercialDocument']);
-        }, 3);
-    }
-
-    public function submit(User $actor, CreditNote $note, ?Request $request = null): CreditNote
-    {
-        return DB::transaction(function () use ($note, $actor, $request): CreditNote {
-            $locked = CreditNote::query()->lockForUpdate()->with('lines')->findOrFail($note->id);
-            if ($locked->status !== CreditNote::STATUS_DRAFT) throw new DomainException('Only a draft credit note can be submitted.');
-            if ($locked->lines->isEmpty()) throw new DomainException('A credit note must contain at least one line item.');
-            $this->assertWithinRemainingCredit($locked);
-            $locked->forceFill([
-                'status' => CreditNote::STATUS_SUBMITTED, 'submitted_by' => $actor->id, 'submitted_at' => now(), 'updated_by' => $actor->id,
-            ])->save();
-            $this->record('credit_note.submitted', $locked, $actor, "Credit note {$locked->credit_note_number} submitted for approval.", ['status' => CreditNote::STATUS_DRAFT], ['status' => $locked->status], $request);
-            return $locked->fresh(['lines']);
-        }, 3);
-    }
-
-    public function approve(User $actor, CreditNote $note, ?Request $request = null): CreditNote
-    {
-        return DB::transaction(function () use ($note, $actor, $request): CreditNote {
-            $locked = CreditNote::query()->lockForUpdate()->findOrFail($note->id);
-            if ($locked->status !== CreditNote::STATUS_SUBMITTED) throw new DomainException('Only a submitted credit note can be approved.');
-            if ((int) $locked->created_by === (int) $actor->id) {
-                throw new DomainException('A credit note must be approved by a different user from the one who created it.');
-            }
-            $locked->forceFill([
-                'status' => CreditNote::STATUS_APPROVED, 'approved_by' => $actor->id,
-                'approved_by_name_snapshot' => $actor->name, 'approved_at' => now(),
-            ])->save();
-            $this->record('credit_note.approved', $locked, $actor, "Credit note {$locked->credit_note_number} approved.", ['status' => CreditNote::STATUS_SUBMITTED], ['status' => $locked->status], $request);
-            return $locked->fresh();
-        }, 3);
-    }
-
-    public function issue(User $actor, CreditNote $note, ?Request $request = null): CreditNote
-    {
-        return DB::transaction(function () use ($note, $actor, $request): CreditNote {
-            $locked = CreditNote::query()->lockForUpdate()->with('lines')->findOrFail($note->id);
-            if ($locked->status !== CreditNote::STATUS_APPROVED) throw new DomainException('Only an approved credit note can be issued.');
-            if ($locked->lines->isEmpty()) throw new DomainException('A credit note must contain at least one line item.');
-            $this->assertWithinRemainingCredit($locked);
-            $locked->forceFill([
-                'status' => CreditNote::STATUS_ISSUED, 'issue_date' => now()->toDateString(), 'issued_at' => now(),
-                'issued_by' => $actor->id, 'issued_by_name_snapshot' => $actor->name,
-            ])->save();
-            $this->record('credit_note.issued', $locked, $actor, "Credit note {$locked->credit_note_number} issued.", ['status' => CreditNote::STATUS_APPROVED], ['status' => $locked->status], $request);
-            return $locked->fresh(['lines']);
-        }, 3);
-    }
-
-    public function apply(User $actor, CreditNote $note, array $input, ?Request $request = null): CreditNote
-    {
-        $minor = PaymentAllocationService::toMinorUnits((string) $input['amount']);
-        if ($minor <= 0) throw new DomainException('The application amount must be greater than zero.');
-        $reference = (string) $input['operation_reference'];
-        if (! preg_match('/^[A-Za-z0-9._:-]{8,100}$/', $reference)) throw new DomainException('The application operation reference is invalid.');
-
-        return DB::transaction(function () use ($note, $actor, $minor, $reference, $request): CreditNote {
-            $locked = CreditNote::query()->lockForUpdate()->with('lines')->findOrFail($note->id);
-            $document = CommercialDocument::query()->lockForUpdate()->findOrFail($locked->commercial_document_id);
-
-            $existing = CreditNoteApplication::query()->where('operation_reference', $reference)->first();
-            if ($existing) {
-                if ((int) $existing->credit_note_id === (int) $locked->id
-                    && (int) $existing->applied_by === (int) $actor->id
-                    && PaymentAllocationService::toMinorUnits((string) $existing->amount) === $minor) {
-                    return $locked->fresh(['lines', 'applications']);
-                }
-                throw new DomainException('This application reference was already used for a different credit note.');
-            }
-
-            if (! in_array($locked->status, CreditNote::APPLICABLE_STATUSES, true)) {
-                throw new DomainException('Only an issued credit note can be applied.');
-            }
-            $total = PaymentAllocationService::toMinorUnits((string) $locked->total);
-            $appliedBefore = $this->appliedMinor($locked);
-            $remaining = $total - $appliedBefore;
-            if ($minor > $remaining) {
-                throw new DomainException('The application exceeds the credit note remaining amount of '.PaymentAllocationService::formatMinorUnits($remaining).'.');
-            }
-            $outstandingBefore = $this->allocations->invoiceOutstandingMinor($document);
-            if ($minor > $outstandingBefore) {
-                throw new DomainException('The application exceeds the original document outstanding balance of '.PaymentAllocationService::formatMinorUnits($outstandingBefore).'.');
-            }
-
-            CreditNoteApplication::query()->create([
-                'credit_note_id' => $locked->id,
-                'commercial_document_id' => $document->id,
-                'operation_reference' => $reference,
-                'amount' => PaymentAllocationService::formatMinorUnits($minor),
-                'currency' => $locked->currency,
-                'applied_by' => $actor->id,
-                'applied_by_snapshot' => $actor->id,
-                'applied_by_name_snapshot' => $actor->name,
-                'applied_by_reference_snapshot' => 'user:'.$actor->id,
-                'invoice_outstanding_before' => PaymentAllocationService::formatMinorUnits($outstandingBefore),
-                'invoice_outstanding_after' => PaymentAllocationService::formatMinorUnits($outstandingBefore - $minor),
-                'credit_note_applied_before' => PaymentAllocationService::formatMinorUnits($appliedBefore),
-                'credit_note_applied_after' => PaymentAllocationService::formatMinorUnits($appliedBefore + $minor),
-                'applied_at' => now(),
+            $this->record($note, $actor, 'created', null, CommercialDocument::STATUS_DRAFT, $request, [
+                'originating_document_id' => $invoice->id,
+                'originating_document_number' => $invoice->document_number,
             ]);
 
-            $appliedAfter = $appliedBefore + $minor;
-            $locked->forceFill([
-                'status' => $appliedAfter >= $total ? CreditNote::STATUS_FULLY_APPLIED : CreditNote::STATUS_PARTIALLY_APPLIED,
+            return $note->fresh(['lines', 'relatedDocument', 'customer', 'organisation']);
+        }, 3);
+    }
+
+    public function issue(User $actor, CommercialDocument $document, ?Request $request = null): CommercialDocument
+    {
+        $preloaded = CommercialDocument::query()->with('relatedDocument')->findOrFail($document->id);
+        if ($preloaded->document_type !== CommercialDocument::TYPE_CREDIT_NOTE) throw new DomainException('Only credit notes can be issued through this workflow.');
+        if (! $preloaded->relatedDocument) throw new DomainException('The credit note has no originating invoice.');
+        $payer = $this->payerFor($preloaded->relatedDocument);
+
+        return DB::transaction(function () use ($actor, $preloaded, $payer, $request): CommercialDocument {
+            $this->lockPayer($payer);
+            $invoice = CommercialDocument::query()->lockForUpdate()->findOrFail($preloaded->related_document_id);
+            $note = CommercialDocument::query()->lockForUpdate()->with('lines')->findOrFail($preloaded->id);
+
+            if ($note->status === CommercialDocument::STATUS_ISSUED) return $note->fresh(['lines', 'relatedDocument']);
+            if ($note->status !== CommercialDocument::STATUS_DRAFT) throw new DomainException('Only draft credit notes can be issued.');
+            if ($this->policy->creditNoteSeparationRequired() && (int) $note->created_by === (int) $actor->id) {
+                throw new DomainException('A different staff member must issue this credit note.');
+            }
+            $this->assertEligibleInvoice($invoice);
+
+            $total = PaymentAllocationService::toMinorUnits((string) $note->total);
+            $remaining = $this->remainingCreditableMinor($invoice);
+            if ($total > $remaining) throw new DomainException('The credit note exceeds the invoice’s remaining creditable amount.');
+
+            $balanceBefore = $this->credit->currentBalanceMinor($payer, $note->currency, true);
+            $creditEntry = CustomerCreditLedgerEntry::query()->create([
+                'entry_type' => CustomerCreditLedgerEntry::TYPE_CREDIT_NOTE_CREDIT,
+                'operation_reference' => 'cn:'.$note->document_number.':credit',
+                'source_payment_transaction_id' => null,
+                'commercial_document_id' => $note->id,
+                'reverses_entry_id' => null,
+                'customer_id' => $note->customer_id,
+                'organisation_id' => $note->organisation_id,
+                'actor_user_id' => $actor->id,
+                'actor_user_id_snapshot' => $actor->id,
+                'actor_name_snapshot' => $actor->name,
+                'actor_reference_snapshot' => 'user:'.$actor->id,
+                'amount' => PaymentAllocationService::formatMinorUnits($total),
+                'currency' => $note->currency,
+                'reason' => 'Credit note '.$note->document_number.' issued against '.$invoice->document_number,
+                'credit_balance_before' => PaymentAllocationService::formatMinorUnits($balanceBefore),
+                'credit_balance_after' => PaymentAllocationService::formatMinorUnits($balanceBefore + $total),
+                'created_at' => now(),
+            ]);
+
+            $applied = 0;
+            if ($this->policy->creditNoteAutoApply()) {
+                $outstanding = $this->allocations->invoiceOutstandingMinor($invoice);
+                $apply = min($outstanding, $total);
+                if ($apply > 0) {
+                    CustomerCreditLedgerEntry::query()->create([
+                        'entry_type' => CustomerCreditLedgerEntry::TYPE_APPLICATION,
+                        'operation_reference' => 'cn:'.$note->document_number.':apply',
+                        'source_payment_transaction_id' => null,
+                        'commercial_document_id' => $invoice->id,
+                        'reverses_entry_id' => null,
+                        'customer_id' => $note->customer_id,
+                        'organisation_id' => $note->organisation_id,
+                        'actor_user_id' => $actor->id,
+                        'actor_user_id_snapshot' => $actor->id,
+                        'actor_name_snapshot' => $actor->name,
+                        'actor_reference_snapshot' => 'user:'.$actor->id,
+                        'amount' => PaymentAllocationService::formatMinorUnits($apply),
+                        'currency' => $note->currency,
+                        'reason' => 'Apply credit note '.$note->document_number.' to '.$invoice->document_number,
+                        'credit_balance_before' => PaymentAllocationService::formatMinorUnits($balanceBefore + $total),
+                        'credit_balance_after' => PaymentAllocationService::formatMinorUnits($balanceBefore + $total - $apply),
+                        'invoice_outstanding_before' => PaymentAllocationService::formatMinorUnits($outstanding),
+                        'invoice_outstanding_after' => PaymentAllocationService::formatMinorUnits($outstanding - $apply),
+                        'created_at' => now(),
+                    ]);
+                    $applied = $apply;
+                }
+            }
+
+            $note->forceFill([
+                'status' => CommercialDocument::STATUS_ISSUED,
+                'issue_date' => now()->toDateString(),
+                'issued_at' => now(),
+                'issued_by' => $actor->id,
                 'updated_by' => $actor->id,
             ])->save();
 
-            $this->record('credit_note.applied', $locked, $actor, "Credit note {$locked->credit_note_number} applied for {$locked->currency} ".PaymentAllocationService::formatMinorUnits($minor).'.', null, [
-                'amount' => PaymentAllocationService::formatMinorUnits($minor),
-                'invoice_outstanding_before' => PaymentAllocationService::formatMinorUnits($outstandingBefore),
-                'invoice_outstanding_after' => PaymentAllocationService::formatMinorUnits($outstandingBefore - $minor),
-            ], $request);
+            $this->record($note, $actor, 'issued', CommercialDocument::STATUS_DRAFT, CommercialDocument::STATUS_ISSUED, $request, [
+                'credit_entry_id' => $creditEntry->id,
+                'applied_to_invoice' => PaymentAllocationService::formatMinorUnits($applied),
+            ]);
+            $this->audit->log($actor, 'stage4c.credit_note.issued', 'Issued credit note '.$note->document_number.'.', $note, null, [
+                'total' => $note->total,
+                'currency' => $note->currency,
+                'originating_document_id' => $invoice->id,
+                'applied_to_invoice' => PaymentAllocationService::formatMinorUnits($applied),
+            ]);
 
-            return $locked->fresh(['lines', 'applications']);
+            return $note->fresh(['lines', 'relatedDocument', 'customer', 'organisation']);
         }, 3);
     }
 
-    public function cancel(User $actor, CreditNote $note, string $reason, ?Request $request = null): CreditNote
+    public function void(User $actor, CommercialDocument $document, string $reason, ?Request $request = null): CommercialDocument
     {
-        $reason = trim($reason);
-        if (mb_strlen($reason) < 3) throw new DomainException('A cancellation reason is required.');
-        return DB::transaction(function () use ($note, $actor, $reason, $request): CreditNote {
-            $locked = CreditNote::query()->lockForUpdate()->findOrFail($note->id);
-            if (! in_array($locked->status, [CreditNote::STATUS_DRAFT, CreditNote::STATUS_SUBMITTED, CreditNote::STATUS_APPROVED], true)) {
-                throw new DomainException('An issued credit note cannot be cancelled. Record an auditable correction instead.');
+        if (trim($reason) === '') throw new DomainException('A void reason is required.');
+        $preloaded = CommercialDocument::query()->with('relatedDocument')->findOrFail($document->id);
+        if ($preloaded->document_type !== CommercialDocument::TYPE_CREDIT_NOTE) throw new DomainException('Only credit notes can be voided.');
+        if (! $preloaded->relatedDocument) throw new DomainException('The credit note has no originating invoice.');
+        $payer = $this->payerFor($preloaded->relatedDocument);
+
+        return DB::transaction(function () use ($actor, $preloaded, $payer, $reason, $request): CommercialDocument {
+            $this->lockPayer($payer);
+            $note = CommercialDocument::query()->lockForUpdate()->findOrFail($preloaded->id);
+            if ($note->status === CommercialDocument::STATUS_VOIDED) return $note;
+            if ($note->status !== CommercialDocument::STATUS_ISSUED) throw new DomainException('Only issued credit notes can be voided.');
+            if ($this->policy->creditNoteSeparationRequired() && (int) $note->created_by === (int) $actor->id) {
+                throw new DomainException('A different staff member must void this credit note.');
             }
-            $old = $locked->status;
-            $locked->forceFill([
-                'status' => CreditNote::STATUS_CANCELLED, 'cancelled_by' => $actor->id,
-                'cancelled_at' => now(), 'cancellation_reason' => $reason,
+
+            $creditEntry = $this->creditEntryFor($note);
+            if (! $creditEntry) throw new DomainException('The credit note has no credit ledger entry.');
+            $remaining = $this->reversals->remainingReversibleMinor($creditEntry);
+            if ($remaining < PaymentAllocationService::toMinorUnits((string) $creditEntry->amount)) {
+                throw new DomainException('The credit note credit has been used; reverse the applied credit before voiding it.');
+            }
+
+            $balanceBefore = $this->credit->currentBalanceMinor($payer, $note->currency, true);
+            $total = PaymentAllocationService::toMinorUnits((string) $note->total);
+            CustomerCreditLedgerEntry::query()->create([
+                'entry_type' => CustomerCreditLedgerEntry::TYPE_REVERSAL,
+                'operation_reference' => 'cn:'.$note->document_number.':void',
+                'source_payment_transaction_id' => null,
+                'commercial_document_id' => null,
+                'reverses_entry_id' => $creditEntry->id,
+                'customer_id' => $note->customer_id,
+                'organisation_id' => $note->organisation_id,
+                'actor_user_id' => $actor->id,
+                'actor_user_id_snapshot' => $actor->id,
+                'actor_name_snapshot' => $actor->name,
+                'actor_reference_snapshot' => 'user:'.$actor->id,
+                'authorized_by_user_id' => $actor->id,
+                'authorized_by_name_snapshot' => $actor->name,
+                'authorized_at' => now(),
+                'amount' => PaymentAllocationService::formatMinorUnits($total),
+                'currency' => $note->currency,
+                'reason' => 'Void credit note '.$note->document_number.': '.trim($reason),
+                'credit_balance_before' => PaymentAllocationService::formatMinorUnits($balanceBefore),
+                'credit_balance_after' => PaymentAllocationService::formatMinorUnits($balanceBefore - $total),
+                'created_at' => now(),
+            ]);
+
+            $note->forceFill([
+                'status' => CommercialDocument::STATUS_VOIDED,
+                'voided_at' => now(),
+                'void_reason' => trim($reason),
+                'updated_by' => $actor->id,
             ])->save();
-            $this->record('credit_note.cancelled', $locked, $actor, "Credit note {$locked->credit_note_number} cancelled: {$reason}", ['status' => $old], ['status' => $locked->status, 'reason' => $reason], $request);
-            return $locked->fresh();
+            $this->record($note, $actor, 'voided', CommercialDocument::STATUS_ISSUED, CommercialDocument::STATUS_VOIDED, $request, ['reason' => trim($reason)]);
+            $this->audit->log($actor, 'stage4c.credit_note.voided', 'Voided credit note '.$note->document_number.'.', $note, null, ['reason' => trim($reason)]);
+
+            return $note->fresh(['lines', 'relatedDocument', 'customer', 'organisation']);
         }, 3);
     }
 
-    public function remainingCreditableMinor(CommercialDocument $document, ?int $excludeNoteId = null): int
+    public function remainingCreditableMinor(CommercialDocument $invoice): int
     {
-        $query = CreditNote::query()->where('commercial_document_id', $document->id)->whereIn('status', CreditNote::EFFECTIVE_STATUSES);
-        if ($excludeNoteId !== null) $query->whereKeyNot($excludeNoteId);
-        $credited = PaymentAllocationService::toMinorUnits((string) ($query->sum('total') ?: '0'));
-        return max(0, PaymentAllocationService::toMinorUnits((string) $document->total) - $credited);
+        $issued = DB::table('commercial_documents')
+            ->where('related_document_id', $invoice->id)
+            ->where('document_type', CommercialDocument::TYPE_CREDIT_NOTE)
+            ->where('status', CommercialDocument::STATUS_ISSUED)
+            ->whereNull('voided_at')
+            ->sum('total');
+
+        return max(0, PaymentAllocationService::toMinorUnits((string) $invoice->total) - PaymentAllocationService::toMinorUnits((string) ($issued ?: '0')));
     }
 
-    private function assertWithinRemainingCredit(CreditNote $note): void
+    public function creditEntryFor(CommercialDocument $note): ?CustomerCreditLedgerEntry
     {
-        $document = CommercialDocument::query()->lockForUpdate()->findOrFail($note->commercial_document_id);
-        $this->assertCreditableDocument($document);
-        $remaining = $this->remainingCreditableMinor($document, $note->id);
-        $total = PaymentAllocationService::toMinorUnits((string) $note->total);
-        if ($total <= 0) throw new DomainException('A credit note must have a total greater than zero.');
-        if ($total > $remaining) {
-            throw new DomainException('The credit note exceeds the remaining creditable amount of '.PaymentAllocationService::formatMinorUnits($remaining).'.');
-        }
+        return CustomerCreditLedgerEntry::query()
+            ->where('commercial_document_id', $note->id)
+            ->where('entry_type', CustomerCreditLedgerEntry::TYPE_CREDIT_NOTE_CREDIT)
+            ->first();
     }
 
-    private function assertCreditableDocument(CommercialDocument $document): void
+    private function summary(CommercialDocument $note): array
     {
-        if ($document->document_type !== CommercialDocument::TYPE_INVOICE) {
-            throw new DomainException('Only invoices can be credited.');
-        }
-        if ($document->status !== CommercialDocument::STATUS_ISSUED || ! $document->issued_at || $document->voided_at) {
-            throw new DomainException('Only issued, non-voided invoices can be credited.');
-        }
-        if (PaymentAllocationService::toMinorUnits((string) $document->total) <= 0) {
-            throw new DomainException('The invoice has no creditable value.');
-        }
+        return [
+            'id' => $note->id,
+            'document_number' => $note->document_number,
+            'document_type' => $note->document_type,
+            'status' => $note->status,
+            'payer' => $this->payerArray($note),
+            'currency' => $note->currency,
+            'subtotal' => $note->subtotal,
+            'discount_amount' => $note->discount_amount,
+            'tax_amount' => $note->tax_amount,
+            'total' => $note->total,
+            'notes' => $note->notes,
+            'originating_document' => $note->relatedDocument ? [
+                'id' => $note->relatedDocument->id,
+                'document_number' => $note->relatedDocument->document_number,
+                'total' => $note->relatedDocument->total,
+                'status' => $note->relatedDocument->status,
+            ] : null,
+            'created_by' => $note->creator?->name,
+            'issued_by' => $note->issuer?->name,
+            'issued_at' => $note->issued_at,
+            'voided_at' => $note->voided_at,
+            'void_reason' => $note->void_reason,
+            'created_at' => $note->created_at,
+        ];
     }
 
-    private function replaceLinesAndTotals(CreditNote $note, CommercialDocument $document, array $input): void
+    private function normaliseLines(array $input, CommercialDocument $invoice): array
     {
-        $lines = $input['lines'] ?? [];
-        if ($lines === [] || count($lines) > 50) throw new DomainException('Provide between one and fifty credit note lines.');
+        if (is_array($input['lines'] ?? null) && $input['lines'] !== []) return $input['lines'];
+        if (! filled($input['amount'] ?? null)) throw new DomainException('Provide credit note lines or an amount.');
 
-        $credited = $this->creditedQuantitiesForDocument($document->id, $note->exists ? $note->id : null);
+        return [[
+            'description' => $input['description'] ?? ('Credit against '.$invoice->document_number),
+            'quantity' => '1',
+            'unit_price' => (string) $input['amount'],
+            'discount_amount' => '0',
+            'tax_rate' => null,
+        ]];
+    }
+
+    private function totalsFromLines(array $lines, string $documentDiscount): array
+    {
         $snapshots = [];
         $subtotal = 0;
         $taxTotal = 0;
-
-        foreach (array_values($lines) as $position => $line) {
-            $original = null;
-            if (! empty($line['commercial_document_line_id'])) {
-                $original = CommercialDocumentLine::query()->find((int) $line['commercial_document_line_id']);
-                if (! $original || (int) $original->commercial_document_id !== (int) $document->id) {
-                    throw new DomainException('A referenced line does not belong to the original document.');
-                }
-            }
-
-            $description = $original?->description ?? trim((string) ($line['description'] ?? ''));
+        foreach ($lines as $position => $line) {
+            $description = trim((string) ($line['description'] ?? ''));
             if ($description === '') throw new DomainException('Every credit note line needs a description.');
-
-            $quantityMilli = $this->scaledInteger((string) $line['quantity'], 3);
+            $quantityMilli = $this->scaledInteger((string) ($line['quantity'] ?? '1'), 3);
             if ($quantityMilli <= 0) throw new DomainException('Credit note quantities must be greater than zero.');
-
-            if ($original) {
-                $alreadyCredited = $credited[$original->id] ?? 0;
-                $remainingMilli = $this->scaledInteger((string) $original->quantity, 3) - $alreadyCredited;
-                if ($quantityMilli > $remainingMilli) {
-                    throw new DomainException("The credited quantity for {$original->description} exceeds the uncredited quantity.");
-                }
-            }
-
-            $unitPriceCents = $this->scaledInteger((string) ($original?->unit_price ?? $line['unit_price']), 2);
-            if ($original && isset($line['unit_price']) && $line['unit_price'] !== '' && $line['unit_price'] !== null
-                && $this->scaledInteger((string) $line['unit_price'], 2) !== $unitPriceCents) {
-                throw new DomainException('A referenced line must use the original document unit price.');
-            }
-
+            $unitPriceCents = $this->scaledInteger((string) ($line['unit_price'] ?? ''), 2);
             $gross = $this->roundDivide($unitPriceCents * $quantityMilli, 1000);
             $lineDiscount = $this->scaledInteger((string) ($line['discount_amount'] ?? '0'), 2);
             if ($lineDiscount < 0 || $lineDiscount > $gross) throw new DomainException('Line discounts must be non-negative and cannot exceed the line amount.');
             $lineSubtotal = $gross - $lineDiscount;
-
             $taxInput = $line['tax_rate'] ?? null;
-            if ($taxInput === null || $taxInput === '') $taxInput = $original?->tax_rate;
             $taxScaled = $taxInput === null || $taxInput === '' ? null : $this->scaledInteger((string) $taxInput, 4);
             if ($taxScaled !== null && ($taxScaled < 0 || $taxScaled > 1000000)) throw new DomainException('Tax rate must be between 0 and 100 percent.');
             $tax = $taxScaled === null ? 0 : $this->roundDivide($lineSubtotal * $taxScaled, 1000000);
-
             $subtotal += $lineSubtotal;
             $taxTotal += $tax;
-            if ($original) $credited[$original->id] = ($credited[$original->id] ?? 0) + $quantityMilli;
-
             $snapshots[] = [
-                'commercial_document_line_id' => $original?->id,
+                'menu_item_id' => null,
                 'description' => $description,
-                'detail' => $original?->detail ?? ($line['detail'] ?? null),
-                'unit_of_measure' => $original?->unit_of_measure ?? ($line['unit_of_measure'] ?? 'item'),
+                'detail' => $line['detail'] ?? null,
+                'unit_of_measure' => $line['unit_of_measure'] ?? 'item',
                 'quantity' => number_format($quantityMilli / 1000, 3, '.', ''),
                 'unit_price' => $this->money($unitPriceCents),
                 'discount_amount' => $this->money($lineDiscount),
@@ -482,106 +407,80 @@ class CreditNoteService
                 'position' => $position,
             ];
         }
+        $discount = $this->scaledInteger($documentDiscount === '' ? '0' : $documentDiscount, 2);
+        if ($discount < 0 || $discount > $subtotal) throw new DomainException('Credit note discount must be non-negative and cannot exceed the subtotal.');
 
-        $discount = $this->scaledInteger((string) ($input['discount_amount'] ?? '0'), 2);
-        if ($discount < 0 || $discount > $subtotal) throw new DomainException('Document discount must be non-negative and cannot exceed the subtotal.');
-
-        $note->lines()->delete();
-        foreach ($snapshots as $snapshot) $note->lines()->create($snapshot);
-        $note->subtotal = $this->money($subtotal);
-        $note->discount_amount = $this->money($discount);
-        $note->discount_description = $discount ? ($input['discount_description'] ?? null) : null;
-        $note->tax_amount = $this->money($taxTotal);
-        $note->total = $this->money($subtotal - $discount + $taxTotal);
-
-        $remaining = $this->remainingCreditableMinor($document, $note->exists ? $note->id : null);
-        if (PaymentAllocationService::toMinorUnits((string) $note->total) > $remaining) {
-            throw new DomainException('The credit note exceeds the remaining creditable amount of '.PaymentAllocationService::formatMinorUnits($remaining).'.');
-        }
-    }
-
-    /** @return array<int, int> credited quantity in thousandths keyed by original line id */
-    private function creditedQuantitiesForDocument(int $documentId, ?int $excludeNoteId = null): array
-    {
-        $query = CreditNoteLine::query()
-            ->join('credit_notes', 'credit_notes.id', '=', 'credit_note_lines.credit_note_id')
-            ->where('credit_notes.commercial_document_id', $documentId)
-            ->whereIn('credit_notes.status', CreditNote::EFFECTIVE_STATUSES)
-            ->whereNotNull('credit_note_lines.commercial_document_line_id');
-        if ($excludeNoteId !== null) $query->where('credit_notes.id', '!=', $excludeNoteId);
-
-        $credited = [];
-        foreach ($query->get(['credit_note_lines.commercial_document_line_id', 'credit_note_lines.quantity']) as $row) {
-            $lineId = (int) $row->commercial_document_line_id;
-            $credited[$lineId] = ($credited[$lineId] ?? 0) + $this->scaledInteger((string) $row->quantity, 3);
-        }
-        return $credited;
-    }
-
-    private function appliedMinor(CreditNote $note): int
-    {
-        return PaymentAllocationService::toMinorUnits((string) (CreditNoteApplication::query()
-            ->where('credit_note_id', $note->id)->sum('amount') ?: '0'));
-    }
-
-    private function documentRow(CommercialDocument $document): array
-    {
         return [
-            'id' => $document->id,
-            'document_number' => $document->document_number,
-            'document_type' => $document->document_type,
-            'status' => $document->status,
-            'issue_date' => $document->issue_date?->toDateString(),
-            'currency' => $document->currency,
-            'total' => $document->total,
-            'payer' => $document->organisation
-                ? ['type' => 'organisation', 'id' => $document->organisation->id, 'name' => $document->organisation->name]
-                : ['type' => 'customer', 'id' => $document->customer?->id, 'name' => $document->customer?->name],
-            'remaining_creditable' => PaymentAllocationService::formatMinorUnits($this->remainingCreditableMinor($document)),
-            'payment_summary' => $this->allocations->balance($document),
+            'snapshots' => $snapshots,
+            'subtotal' => $subtotal,
+            'discount' => $discount,
+            'tax' => $taxTotal,
+            'total' => $subtotal - $discount + $taxTotal,
         ];
     }
 
-    private function rowView(CreditNote $note): array
+    private function assertEligibleInvoice(CommercialDocument $invoice): void
     {
-        $applied = $this->appliedMinor($note);
-        $total = PaymentAllocationService::toMinorUnits((string) $note->total);
-        return [
-            'id' => $note->id,
-            'credit_note_number' => $note->credit_note_number,
-            'status' => $note->status,
-            'currency' => $note->currency,
-            'total' => $note->total,
-            'applied_amount' => PaymentAllocationService::formatMinorUnits($applied),
-            'remaining_amount' => PaymentAllocationService::formatMinorUnits(max(0, $total - $applied)),
-            'payer' => $note->organisation
-                ? ['type' => 'organisation', 'id' => $note->organisation->id, 'name' => $note->organisation->name]
-                : ($note->customer ? ['type' => 'customer', 'id' => $note->customer->id, 'name' => $note->customer->name] : null),
-            'original_document' => $note->commercialDocument ? [
-                'id' => $note->commercialDocument->id,
-                'document_number' => $note->commercialDocument->document_number,
-            ] : null,
-            'original_document_number' => $note->original_document_number,
-            'created_by' => $note->created_by_name_snapshot ?: $note->creator?->name,
-            'approved_by' => $note->approved_by_name_snapshot ?: $note->approver?->name,
-            'issued_by' => $note->issued_by_name_snapshot ?: $note->issuer?->name,
-            'issue_date' => $note->issue_date?->toDateString(),
-            'created_at' => $note->created_at,
-        ];
+        if ($invoice->document_type !== CommercialDocument::TYPE_INVOICE) throw new DomainException('Only invoices can be credited.');
+        if ($invoice->status !== CommercialDocument::STATUS_ISSUED || ! $invoice->issued_at || $invoice->voided_at) {
+            throw new DomainException('Only issued, non-voided invoices can be credited.');
+        }
+        if ((float) $invoice->total <= 0) throw new DomainException('The invoice has no creditable value.');
+        if (($invoice->customer_id !== null) === ($invoice->organisation_id !== null)) throw new DomainException('The invoice must have exactly one payer.');
     }
 
-    private function record(string $action, CreditNote $note, ?User $actor, string $description, ?array $old = null, ?array $new = null, ?Request $request = null): void
+    private function payerFor(CommercialDocument $document): Customer|Organisation
     {
-        $this->audit->log($actor, $action, $description, $note, $old, $new, $request);
+        if ($document->organisation_id !== null) return Organisation::query()->findOrFail($document->organisation_id);
+        if ($document->customer_id !== null) return Customer::query()->findOrFail($document->customer_id);
+        throw new DomainException('The document has no payer.');
+    }
+
+    private function payerArray(CommercialDocument $document): array
+    {
+        return $document->organisation_id !== null
+            ? ['type' => 'organisation', 'id' => $document->organisation?->id, 'name' => $document->organisation?->name]
+            : ['type' => 'customer', 'id' => $document->customer?->id, 'name' => $document->customer?->name];
+    }
+
+    private function lockPayer(Customer|Organisation $payer): void
+    {
+        $table = $payer instanceof Customer ? 'customers' : 'organisations';
+        if (! DB::table($table)->where('id', $payer->id)->lockForUpdate()->first()) {
+            throw new DomainException('The invoice payer no longer exists.');
+        }
+    }
+
+    private function record(CommercialDocument $document, User $user, string $action, ?string $from, ?string $to, ?Request $request, ?array $metadata = null): void
+    {
+        CommercialDocumentHistory::create([
+            'commercial_document_id' => $document->id,
+            'user_id' => $user->id,
+            'action' => $action,
+            'from_status' => $from,
+            'to_status' => $to,
+            'metadata' => $metadata,
+            'ip_address' => $request?->ip(),
+            'user_agent' => $request ? substr((string) $request->userAgent(), 0, 500) : null,
+        ]);
     }
 
     private function scaledInteger(string $value, int $scale): int
     {
-        if (! preg_match('/^(\d{1,10})(?:\.(\d{1,'.$scale.'}))?$/', $value, $matches)) throw new DomainException('Amounts and quantities must be valid non-negative decimal values.');
+        if (! preg_match('/^(\d{1,10})(?:\.(\d{1,'.$scale.'}))?$/', $value, $matches)) {
+            throw new DomainException('Amounts and quantities must be valid non-negative decimal values.');
+        }
         $fraction = str_pad($matches[2] ?? '', $scale, '0');
         return ((int) $matches[1] * (10 ** $scale)) + (int) ($fraction === '' ? 0 : $fraction);
     }
 
-    private function roundDivide(int $numerator, int $denominator): int { return intdiv($numerator + intdiv($denominator, 2), $denominator); }
-    private function money(int $cents): string { return intdiv($cents, 100).'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT); }
+    private function roundDivide(int $numerator, int $denominator): int
+    {
+        return intdiv($numerator + intdiv($denominator, 2), $denominator);
+    }
+
+    private function money(int $cents): string
+    {
+        return intdiv($cents, 100).'.'.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
+    }
 }

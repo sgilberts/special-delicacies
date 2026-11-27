@@ -21,7 +21,6 @@ use App\Http\Controllers\Api\V1\PasswordRecoveryController;
 use App\Http\Controllers\Api\V1\ContactController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\CustomerCreditController;
-use App\Http\Controllers\Api\V1\CustomerDepositController;
 use App\Http\Controllers\Api\V1\CustomerCommercialDocumentController;
 use App\Http\Controllers\Api\V1\OrganisationController;
 use App\Http\Controllers\Api\V1\OrganisationInvitationController;
@@ -34,16 +33,15 @@ use App\Http\Controllers\Api\V1\Admin\AdminPaymentGatewayController;
 use App\Http\Controllers\Api\V1\Admin\FinancialController;
 use App\Http\Controllers\Api\V1\Admin\PaymentAllocationController;
 use App\Http\Controllers\Api\V1\Admin\CustomerCreditController as AdminCustomerCreditController;
-use App\Http\Controllers\Api\V1\Admin\DepositController as AdminDepositController;
 use App\Http\Controllers\Api\V1\Admin\CommercialDocumentController;
 use App\Http\Controllers\Api\V1\Admin\RefundController;
 use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
+use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
 use App\Http\Controllers\Api\V1\Admin\ChatAdminController;
 use App\Http\Controllers\Api\V1\PublicContentController;
 use App\Http\Controllers\Api\V1\PublicDeliveryZoneController;
 use App\Http\Controllers\Api\V1\TableQrController;
 use App\Http\Middleware\EnsureCustomerAccount;
-use App\Http\Middleware\EnsureCustomerFullyVerified;
 use App\Http\Middleware\EnsureStaffAccount;
 use App\Http\Middleware\EnsureOrganisationPermission;
 use Illuminate\Http\Request;
@@ -96,24 +94,15 @@ Route::prefix('v1')->group(function () {
         Route::post('/logout', [CustomerController::class, 'logout']);
         Route::post('/verification/{channel}/request', [AccountVerificationController::class, 'requestCustomer'])->middleware('throttle:5,1');
         Route::post('/verification/{channel}/verify', [AccountVerificationController::class, 'verifyCustomer'])->middleware('throttle:10,1');
-        // Full customer features require a verified email address AND telephone
-        // number; the gate is enforced here so it cannot be bypassed from the UI.
-        Route::middleware(EnsureCustomerFullyVerified::class)->group(function () {
-            Route::get('/quotations', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'quotation');
-            Route::get('/quotations/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'quotation');
-            Route::get('/quotations/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'quotation');
-            Route::post('/quotations/{commercialDocument}/accept', [CustomerCommercialDocumentController::class, 'accept'])->defaults('type', 'quotation');
-            Route::post('/quotations/{commercialDocument}/decline', [CustomerCommercialDocumentController::class, 'decline'])->defaults('type', 'quotation');
-            Route::get('/invoices', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'invoice');
-            Route::get('/invoices/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'invoice');
-            Route::get('/invoices/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'invoice');
-            Route::get('/credit', [CustomerCreditController::class, 'index']);
-            Route::get('/deposits', [CustomerDepositController::class, 'index']);
-            Route::get('/deposits/options', [CustomerDepositController::class, 'options']);
-            Route::post('/deposits', [CustomerDepositController::class, 'store'])->middleware('throttle:10,1');
-            Route::get('/deposits/{reference}', [CustomerDepositController::class, 'show'])->middleware('throttle:60,1');
-            Route::post('/deposits/{reference}/verify', [CustomerDepositController::class, 'verify'])->middleware('throttle:20,1');
-        });
+        Route::get('/quotations', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'quotation');
+        Route::get('/quotations/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'quotation');
+        Route::get('/quotations/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'quotation');
+        Route::post('/quotations/{commercialDocument}/accept', [CustomerCommercialDocumentController::class, 'accept'])->defaults('type', 'quotation');
+        Route::post('/quotations/{commercialDocument}/decline', [CustomerCommercialDocumentController::class, 'decline'])->defaults('type', 'quotation');
+        Route::get('/invoices', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'invoice');
+        Route::get('/invoices/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'invoice');
+        Route::get('/invoices/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'invoice');
+        Route::get('/credit', [CustomerCreditController::class, 'index']);
         Route::get('/invitations', [OrganisationInvitationController::class, 'inbox']);
         Route::post('/invitations/{invitation}/accept', [OrganisationInvitationController::class, 'accept']);
 
@@ -370,51 +359,55 @@ Route::prefix('v1')->group(function () {
             Route::post('/applications', [AdminCustomerCreditController::class, 'apply'])->middleware(['permission:financials.customer_credit.manage', 'throttle:20,1']);
         });
 
-
-        // Stage 4C: Refunds (separately authorised money movements)
-        Route::prefix('admin/refunds')->group(function () {
-            Route::get('/', [RefundController::class, 'index'])->middleware('permission:financials.refunds.view');
-            Route::get('/eligible-payments', [RefundController::class, 'eligiblePayments'])->middleware('permission:financials.refunds.view,financials.refunds.create');
-            Route::get('/eligible-payments/{paymentId}', [RefundController::class, 'payment'])->middleware('permission:financials.refunds.view,financials.refunds.create');
-            Route::post('/', [RefundController::class, 'store'])->middleware(['permission:financials.refunds.create', 'throttle:30,1']);
-            Route::get('/{refund}', [RefundController::class, 'show'])->middleware('permission:financials.refunds.view');
-            Route::get('/{refund}/history', [RefundController::class, 'history'])->middleware('permission:financials.refunds.view');
-            Route::post('/{refund}/submit', [RefundController::class, 'submit'])->middleware(['permission:financials.refunds.submit', 'throttle:30,1']);
-            Route::post('/{refund}/review', [RefundController::class, 'review'])->middleware(['permission:financials.refunds.review', 'throttle:30,1']);
-            Route::post('/{refund}/approve', [RefundController::class, 'approve'])->middleware(['permission:financials.refunds.approve', 'throttle:30,1']);
-            Route::post('/{refund}/reject', [RefundController::class, 'reject'])->middleware(['permission:financials.refunds.approve', 'throttle:30,1']);
-            Route::post('/{refund}/process', [RefundController::class, 'process'])->middleware(['permission:financials.refunds.process', 'throttle:20,1']);
-            Route::post('/{refund}/complete', [RefundController::class, 'complete'])->middleware(['permission:financials.refunds.complete', 'throttle:20,1']);
-            Route::post('/{refund}/fail', [RefundController::class, 'fail'])->middleware(['permission:financials.refunds.process', 'throttle:20,1']);
-            Route::post('/{refund}/cancel', [RefundController::class, 'cancel'])->middleware(['permission:financials.refunds.cancel', 'throttle:20,1']);
-            Route::post('/{refund}/reverse', [RefundController::class, 'reverse'])->middleware(['permission:financials.refunds.reverse', 'throttle:20,1']);
-            Route::post('/{refund}/verify', [RefundController::class, 'verify'])->middleware(['permission:financials.refunds.process', 'throttle:20,1']);
-            Route::post('/{refund}/retry', [RefundController::class, 'retry'])->middleware(['permission:financials.refunds.process', 'throttle:20,1']);
+        // Stage 4C: Refunds
+        Route::prefix('admin/financials/refunds')->group(function () {
+            $viewRefunds = 'permission:financials.refunds.view,financials.refunds.initiate,financials.refunds.approve';
+            Route::get('/eligible-payments', [RefundController::class, 'eligiblePayments'])
+                ->middleware('permission:financials.refunds.view,financials.refunds.initiate');
+            Route::get('/', [RefundController::class, 'index'])->middleware($viewRefunds);
+            Route::post('/', [RefundController::class, 'store'])
+                ->middleware(['permission:financials.refunds.initiate', 'throttle:20,1']);
+            Route::get('/{refund}', [RefundController::class, 'show'])->middleware($viewRefunds);
+            Route::post('/{refund}/approve', [RefundController::class, 'approve'])
+                ->middleware(['permission:financials.refunds.approve', 'throttle:20,1']);
+            Route::post('/{refund}/reject', [RefundController::class, 'reject'])
+                ->middleware(['permission:financials.refunds.approve', 'throttle:20,1']);
+            Route::post('/{refund}/submit', [RefundController::class, 'submit'])
+                ->middleware(['permission:financials.refunds.approve', 'throttle:20,1']);
+            Route::post('/{refund}/confirm', [RefundController::class, 'confirm'])
+                ->middleware(['permission:financials.refunds.approve', 'throttle:20,1']);
+            Route::post('/{refund}/fail', [RefundController::class, 'fail'])
+                ->middleware(['permission:financials.refunds.approve', 'throttle:20,1']);
         });
 
-        // Stage 4C: Credit notes (commercial document adjustments)
-        Route::prefix('admin/credit-notes')->group(function () {
-            Route::get('/', [CreditNoteController::class, 'index'])->middleware('permission:financials.credit_notes.view');
-            Route::get('/eligible-documents', [CreditNoteController::class, 'eligibleDocuments'])->middleware('permission:financials.credit_notes.view,financials.credit_notes.create');
-            Route::get('/eligible-documents/{commercialDocument}', [CreditNoteController::class, 'document'])->middleware('permission:financials.credit_notes.view,financials.credit_notes.create');
-            Route::post('/', [CreditNoteController::class, 'store'])->middleware(['permission:financials.credit_notes.create', 'throttle:30,1']);
-            Route::get('/{creditNote}', [CreditNoteController::class, 'show'])->middleware('permission:financials.credit_notes.view');
-            Route::get('/{creditNote}/history', [CreditNoteController::class, 'history'])->middleware('permission:financials.credit_notes.view');
-            Route::patch('/{creditNote}', [CreditNoteController::class, 'update'])->middleware(['permission:financials.credit_notes.create', 'throttle:30,1']);
-            Route::post('/{creditNote}/submit', [CreditNoteController::class, 'submit'])->middleware(['permission:financials.credit_notes.submit', 'throttle:30,1']);
-            Route::post('/{creditNote}/approve', [CreditNoteController::class, 'approve'])->middleware(['permission:financials.credit_notes.approve', 'throttle:30,1']);
-            Route::post('/{creditNote}/issue', [CreditNoteController::class, 'issue'])->middleware(['permission:financials.credit_notes.issue', 'throttle:30,1']);
-            Route::post('/{creditNote}/apply', [CreditNoteController::class, 'apply'])->middleware(['permission:financials.credit_notes.apply', 'throttle:20,1']);
-            Route::post('/{creditNote}/cancel', [CreditNoteController::class, 'cancel'])->middleware(['permission:financials.credit_notes.cancel', 'throttle:20,1']);
-=======
-        Route::prefix('admin/deposits')->group(function () {
-            Route::get('/', [AdminDepositController::class, 'index'])->middleware('permission:financials.deposits.view,financials.deposits.manage');
-            Route::get('/payers', [AdminDepositController::class, 'payers'])->middleware('permission:financials.deposits.manage');
-            Route::post('/', [AdminDepositController::class, 'store'])->middleware(['permission:financials.deposits.manage', 'throttle:20,1']);
-            Route::get('/{deposit}', [AdminDepositController::class, 'show'])->whereNumber('deposit')->middleware('permission:financials.deposits.view,financials.deposits.manage');
-            Route::post('/{deposit}/verify', [AdminDepositController::class, 'verify'])->whereNumber('deposit')->middleware(['permission:financials.deposits.manage', 'throttle:20,1']);
-            Route::post('/{deposit}/reject', [AdminDepositController::class, 'reject'])->whereNumber('deposit')->middleware(['permission:financials.deposits.manage', 'throttle:20,1']);
->>>>>>> d475002 (Clean up test data and publish environment config)
+        // Stage 4C: Credit notes
+        Route::prefix('admin/financials/credit-notes')->group(function () {
+            $viewNotes = 'permission:financials.credit_notes.view,financials.credit_notes.create,financials.credit_notes.approve';
+            Route::get('/eligible-invoices', [CreditNoteController::class, 'eligibleInvoices'])
+                ->middleware('permission:financials.credit_notes.view,financials.credit_notes.create');
+            Route::get('/', [CreditNoteController::class, 'index'])->middleware($viewNotes);
+            Route::post('/', [CreditNoteController::class, 'store'])
+                ->middleware(['permission:financials.credit_notes.create', 'throttle:20,1']);
+            Route::get('/{creditNote}', [CreditNoteController::class, 'show'])->middleware($viewNotes);
+            Route::post('/{creditNote}/issue', [CreditNoteController::class, 'issue'])
+                ->middleware(['permission:financials.credit_notes.approve', 'throttle:20,1']);
+            Route::post('/{creditNote}/void', [CreditNoteController::class, 'void'])
+                ->middleware(['permission:financials.credit_notes.approve', 'throttle:20,1']);
+        });
+
+        // Stage 4C: Customer credit reversals
+        Route::prefix('admin/financials/credit-reversals')->group(function () {
+            $viewReversals = 'permission:financials.credit_reversals.view,financials.credit_reversals.initiate,financials.credit_reversals.approve';
+            Route::get('/eligible', [CreditReversalController::class, 'eligible'])
+                ->middleware('permission:financials.credit_reversals.view,financials.credit_reversals.initiate');
+            Route::get('/', [CreditReversalController::class, 'index'])->middleware($viewReversals);
+            Route::get('/{ledgerEntry}/preview', [CreditReversalController::class, 'preview'])->middleware($viewReversals);
+            Route::post('/', [CreditReversalController::class, 'store'])
+                ->middleware(['permission:financials.credit_reversals.initiate', 'throttle:20,1']);
+            Route::post('/{creditReversal}/approve', [CreditReversalController::class, 'approve'])
+                ->middleware(['permission:financials.credit_reversals.approve', 'throttle:20,1']);
+            Route::post('/{creditReversal}/reject', [CreditReversalController::class, 'reject'])
+                ->middleware(['permission:financials.credit_reversals.approve', 'throttle:20,1']);
         });
 
         // Phase 9: Staff & User Management

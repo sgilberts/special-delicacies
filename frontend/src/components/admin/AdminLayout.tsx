@@ -24,6 +24,9 @@ import {
   WalletCards,
   MessageCircle,
   FileText,
+  RotateCcw,
+  FileMinus,
+  Undo2,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -129,21 +132,19 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   if (hasAnyPermission(userPermissions, ["financials.deposits.view", "financials.deposits.manage", "financials.customer_credit.view", "financials.customer_credit.manage"], user?.roles)) {
     financeItems.push({ label: "Deposits & Credit", to: "/admin/customer-credit", icon: WalletCards });
   }
-  if (hasAnyPermission(userPermissions, ["financials.refunds.view"], user?.roles)) {
-    financeItems.push({ label: "Refunds", to: "/admin/refunds", icon: WalletCards });
+  if (hasAnyPermission(userPermissions, ["financials.refunds.view", "financials.refunds.initiate", "financials.refunds.approve"], user?.roles)) {
+    financeItems.push({ label: "Refunds", to: "/admin/refunds", icon: RotateCcw });
+  }
+  if (hasAnyPermission(userPermissions, ["financials.credit_notes.view", "financials.credit_notes.create", "financials.credit_notes.approve"], user?.roles)) {
+    financeItems.push({ label: "Credit Notes", to: "/admin/credit-notes", icon: FileMinus });
+  }
+  if (hasAnyPermission(userPermissions, ["financials.credit_reversals.view", "financials.credit_reversals.initiate", "financials.credit_reversals.approve"], user?.roles)) {
+    financeItems.push({ label: "Credit Reversals", to: "/admin/credit-reversals", icon: Undo2 });
   }
   if (financeItems.length > 0) sections.push({ heading: "Finance", items: financeItems });
 
-  if (hasAnyPermission(userPermissions, ["commercial_documents.view", "commercial_documents.manage", "financials.credit_notes.view"], user?.roles)) {
-    sections.push({
-      heading: "Commercial",
-      items: [
-        { label: "Quotations & Invoices", to: "/admin/commercial-documents", icon: FileText },
-        ...(hasAnyPermission(userPermissions, ["financials.credit_notes.view"], user?.roles)
-          ? [{ label: "Credit Notes", to: "/admin/credit-notes", icon: FileText }]
-          : []),
-      ],
-    });
+  if (hasAnyPermission(userPermissions, ["commercial_documents.view", "commercial_documents.manage"], user?.roles)) {
+    sections.push({ heading: "Commercial", items: [{ label: "Quotations & Invoices", to: "/admin/commercial-documents", icon: FileText }] });
   }
 
   if (isSuperAdmin || userPermissions.some((permission) => ["chat.view_assigned", "chat.view_all"].includes(permission))) {
