@@ -180,23 +180,36 @@ class Stage5ReservationFoundationTest extends TestCase
     {
         $table = RestaurantTable::create(['table_number' => 'T-77', 'capacity' => 4]);
 
+        // Stage 5.5 adds deposit tables that reference `reservations`, so the
+        // dependent migrations are rolled back first (reverse order), exactly as
+        // `migrate:rollback` would in a real deployment.
+        $paths = [
+            'database/migrations/2026_11_28_000010_add_reservation_deposit_permissions.php',
+            'database/migrations/2026_11_28_000009_create_reservation_deposit_foundation.php',
+            'database/migrations/2026_11_28_000003_create_reservations_tables.php',
+        ];
+
         $rollback = Artisan::call('migrate:rollback', [
-            '--path' => 'database/migrations/2026_11_28_000003_create_reservations_tables.php',
+            '--path' => $paths,
             '--realpath' => false,
         ]);
         $this->assertSame(0, $rollback, Artisan::output());
         $this->assertFalse(Schema::hasTable('reservations'));
         $this->assertFalse(Schema::hasTable('reservation_table_allocations'));
         $this->assertFalse(Schema::hasTable('reservation_status_histories'));
+        $this->assertFalse(Schema::hasTable('reservation_deposit_obligations'));
+        $this->assertFalse(Schema::hasTable('reservation_deposit_policies'));
         $this->assertTrue(Schema::hasTable('restaurant_tables'));
         $this->assertDatabaseHas('restaurant_tables', ['id' => $table->id, 'table_number' => 'T-77']);
 
         $migrate = Artisan::call('migrate', [
-            '--path' => 'database/migrations/2026_11_28_000003_create_reservations_tables.php',
+            '--path' => $paths,
             '--realpath' => false,
         ]);
         $this->assertSame(0, $migrate, Artisan::output());
         $this->assertTrue(Schema::hasTable('reservations'));
+        $this->assertTrue(Schema::hasTable('reservation_deposit_policies'));
+        $this->assertTrue(Schema::hasTable('reservation_deposit_obligations'));
         $this->assertDatabaseHas('restaurant_tables', ['id' => $table->id, 'table_number' => 'T-77']);
     }
 }

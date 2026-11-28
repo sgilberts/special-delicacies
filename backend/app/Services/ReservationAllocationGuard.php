@@ -42,10 +42,14 @@ class ReservationAllocationGuard
      * Standalone entry point: opens its own transaction so the lock is held for
      * the duration of the check.
      */
-    public function assertTableAvailable(int $restaurantTableId, DateTimeInterface $start, DateTimeInterface $end): void
-    {
-        DB::transaction(function () use ($restaurantTableId, $start, $end): void {
-            $this->assertTableAvailableInTransaction($restaurantTableId, $start, $end);
+    public function assertTableAvailable(
+        int $restaurantTableId,
+        DateTimeInterface $start,
+        DateTimeInterface $end,
+        ?int $ignoreReservationId = null
+    ): void {
+        DB::transaction(function () use ($restaurantTableId, $start, $end, $ignoreReservationId): void {
+            $this->assertTableAvailableInTransaction($restaurantTableId, $start, $end, $ignoreReservationId);
         });
     }
 
@@ -53,9 +57,18 @@ class ReservationAllocationGuard
      * Call inside the caller's transaction, together with the allocation write.
      * The row lock is released when that transaction ends, which is what makes
      * the check authoritative.
+     *
+     * Stage 5.4 passes `$ignoreReservationId` when a reservation is rescheduled
+     * or re-confirmed: its own live allocation is being replaced in the same
+     * transaction and must not conflict with itself. Every other reservation's
+     * allocation still blocks, so the check is not weakened.
      */
-    public function assertTableAvailableInTransaction(int $restaurantTableId, DateTimeInterface $start, DateTimeInterface $end): void
-    {
+    public function assertTableAvailableInTransaction(
+        int $restaurantTableId,
+        DateTimeInterface $start,
+        DateTimeInterface $end,
+        ?int $ignoreReservationId = null
+    ): void {
         $timezone = (string) config('app.timezone', 'Africa/Accra');
         $startsAt = CarbonImmutable::instance($start)->setTimezone($timezone);
         $endsAt = CarbonImmutable::instance($end)->setTimezone($timezone);
@@ -100,6 +113,7 @@ class ReservationAllocationGuard
         $reservationConflict = ReservationTableAllocation::query()
             ->where('restaurant_table_id', $table->id)
             ->whereNull('released_at')
+            ->when($ignoreReservationId !== null, fn ($query) => $query->where('reservation_id', '!=', $ignoreReservationId))
             ->where('occupancy_start', '<', $endsAt)
             ->where('occupancy_end', '>', $startsAt)
             ->whereHas('reservation', fn ($query) => $query->whereIn('status', Reservation::OCCUPYING_STATUSES))

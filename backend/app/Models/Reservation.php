@@ -83,6 +83,54 @@ class Reservation extends Model
         self::STATUS_NO_SHOW,
     ];
 
+    /**
+     * Stage 5.4 — the explicit transition table.
+     *
+     * Every lifecycle write goes through ReservationLifecycleService, which
+     * refuses any transition missing from this table. A request may be taken
+     * into review or confirmed directly; only a confirmed booking can complete
+     * or no-show; terminal statuses never change again. No deposit, expiry or
+     * check-in status is invented here — the approved design's deposit states
+     * belong to Stage 5.5.
+     */
+    public const TRANSITIONS = [
+        self::STATUS_REQUESTED => [
+            self::STATUS_UNDER_REVIEW,
+            self::STATUS_CONFIRMED,
+            self::STATUS_CANCELLED,
+        ],
+        self::STATUS_UNDER_REVIEW => [
+            self::STATUS_CONFIRMED,
+            self::STATUS_CANCELLED,
+        ],
+        self::STATUS_CONFIRMED => [
+            self::STATUS_COMPLETED,
+            self::STATUS_CANCELLED,
+            self::STATUS_NO_SHOW,
+        ],
+        self::STATUS_CANCELLED => [],
+        self::STATUS_COMPLETED => [],
+        self::STATUS_NO_SHOW => [],
+    ];
+
+    public function isTerminal(): bool
+    {
+        return in_array($this->status, self::TERMINAL_STATUSES, true);
+    }
+
+    public function canTransitionTo(string $status): bool
+    {
+        return in_array($status, self::TRANSITIONS[$this->status] ?? [], true);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function allowedTransitions(): array
+    {
+        return self::TRANSITIONS[$this->status] ?? [];
+    }
+
     protected function casts(): array
     {
         return [

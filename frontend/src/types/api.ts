@@ -213,6 +213,143 @@ export interface TableQrCode {
   };
 }
 
+/** Stage 5.4 — reservation lifecycle. */
+export type ReservationStatus =
+  | "requested"
+  | "under_review"
+  | "confirmed"
+  | "cancelled"
+  | "completed"
+  | "no_show";
+
+export interface ReservationCustomerRef {
+  id: number;
+  name: string;
+  email: string | null;
+  phone: string | null;
+}
+
+export interface ReservationVenueRef {
+  id: number;
+  name: string;
+  code: string;
+}
+
+export interface ReservationTableRef {
+  allocation_id: number;
+  table_id: number;
+  table_number: string | null;
+  capacity: number | null;
+}
+
+export interface ReservationAllocationRow {
+  id: number;
+  table_id: number;
+  table_number: string | null;
+  capacity: number | null;
+  occupancy_start: string | null;
+  occupancy_end: string | null;
+  released_at: string | null;
+}
+
+export interface ReservationHistoryRow {
+  id: number;
+  previous_status: string | null;
+  new_status: string;
+  action: string | null;
+  reason: string | null;
+  changed_by: { id: number; name: string } | null;
+  created_at: string | null;
+}
+
+export interface ReservationSummary {
+  id: number;
+  reference: string;
+  status: ReservationStatus;
+  category: string;
+  customer: ReservationCustomerRef | null;
+  venue: ReservationVenueRef | null;
+  reservation_date: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  guest_count: number;
+  requested_table_count: number;
+  tables: ReservationTableRef[];
+  created_at: string | null;
+}
+
+export interface ReservationDetail extends ReservationSummary {
+  organisation: { id: number; name: string } | null;
+  special_instructions: string | null;
+  internal_notes: string | null;
+  created_by: { id: number; name: string } | null;
+  updated_at: string | null;
+  is_terminal: boolean;
+  allowed_transitions: ReservationStatus[];
+  allocations: ReservationAllocationRow[];
+  status_history: ReservationHistoryRow[];
+}
+
+/** Stage 5.5 — deposit configuration attached to a reservation. */
+export interface ReservationDepositPolicy {
+  id: number;
+  name: string;
+  description: string | null;
+  status: "draft" | "active" | "inactive";
+  basis: "percentage" | "fixed_amount";
+  percentage_basis_points: number | null;
+  percentage: string | null;
+  fixed_amount_minor: number | null;
+  fixed_amount: string | null;
+  minimum_amount_minor: number | null;
+  maximum_amount_minor: number | null;
+  currency: string;
+  category: string | null;
+  venue_id: number | null;
+  effective_from: string | null;
+  effective_to: string | null;
+  activated_at: string | null;
+  deactivated_at: string | null;
+}
+
+/** Stage 5.5 — an immutable deposit obligation. It is not a payment. */
+export interface ReservationDepositObligation {
+  id: number;
+  reservation_id: number;
+  policy_id: number;
+  trigger: string;
+  status: "open" | "superseded" | "cancelled";
+  basis: "percentage" | "fixed_amount";
+  percentage_basis_points: number | null;
+  booking_value_minor: number | null;
+  guest_count: number;
+  required_amount_minor: number;
+  required_amount: string;
+  outstanding_amount_minor: number;
+  payment_recorded: boolean;
+  currency: string;
+  created_at: string | null;
+  superseded_at: string | null;
+  cancelled_at: string | null;
+  cancellation_reason: string | null;
+}
+
+export interface ReservationDepositPosition {
+  policy_applies: boolean;
+  required: boolean;
+  policy: ReservationDepositPolicy | null;
+  policy_error: string | null;
+  obligation: ReservationDepositObligation | null;
+}
+
+/** Minimal customer shape the booking form may search. */
+export interface ReservationCustomerOption {
+  id: number;
+  name: string;
+  phone: string;
+  email: string | null;
+}
+
 export interface TableStats {
   total: number;
   active: number;
