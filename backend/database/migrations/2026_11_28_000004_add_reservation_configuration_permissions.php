@@ -7,9 +7,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * Stage 5.2 — reservation configuration permissions.
  *
- * Registers the capabilities only. Existing users and roles are deliberately
- * not granted anything here; the project owner assigns access through the
- * existing Roles & Permissions screen.
+ * Registers the capabilities only. Role assignment happens in
+ * 2026_11_28_000005 (existing databases) and in RoleAndPermissionSeeder
+ * (durable state): `admin` receives all six as restaurant configuration,
+ * `super-admin` keeps full access, and no other staff role is granted them.
  */
 return new class extends Migration
 {

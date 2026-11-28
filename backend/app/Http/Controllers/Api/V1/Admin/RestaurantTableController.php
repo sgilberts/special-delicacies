@@ -113,12 +113,13 @@ class RestaurantTableController extends Controller
 
         $data = $request->validated();
 
-        // D-5B safeguard: a table occupied by a live dine-in order must not be
-        // taken out of reservation service until that order reaches a terminal
-        // status. Existing `is_active` (QR ordering) semantics are unchanged.
+        // D-5B safeguard: while a dine-in order is active the table must stay
+        // in reservation service. Every attempted transition to a non-available
+        // operational status is rejected, whatever the previous status was —
+        // the guard is the active order, not the current status. Existing
+        // `is_active` (QR ordering) semantics are unchanged.
         if (isset($data['operational_status'])
             && $data['operational_status'] !== RestaurantTable::OPERATIONAL_AVAILABLE
-            && $table->operational_status === RestaurantTable::OPERATIONAL_AVAILABLE
             && $table->hasActiveDineInOrder()) {
             return response()->json([
                 'success' => false,

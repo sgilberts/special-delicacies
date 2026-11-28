@@ -8,6 +8,8 @@ use App\Models\RestaurantTable;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\Venue;
+use App\Models\VenueOperatingHour;
+use App\Models\VenueSpecialHour;
 use Database\Seeders\RestaurantSettingSeeder;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -17,6 +19,16 @@ use Tests\TestCase;
 class Stage5VenueTableConfigurationTest extends TestCase
 {
     use RefreshDatabase;
+
+    /** Stage 5.2 capabilities provisioned by migration 2026_11_28_000004. */
+    private const RESERVATION_CONFIGURATION_PERMISSIONS = [
+        'venues.view',
+        'venues.create',
+        'venues.update',
+        'venues.delete',
+        'venues.configuration.manage',
+        'tables.availability.manage',
+    ];
 
     private User $admin;
     private User $waiter;
@@ -198,12 +210,103 @@ class Stage5VenueTableConfigurationTest extends TestCase
 
         $this->putJson("/api/v1/admin/tables/{$table->id}", [
             'operational_status' => RestaurantTable::OPERATIONAL_MAINTENANCE,
-        ])->assertUnprocessable();
+        ])->assertUnprocessable()
+            ->assertJsonPath('message', 'This table has an active dine-in order. Complete or cancel the order before taking the table out of service.');
 
         $this->assertSame(RestaurantTable::OPERATIONAL_AVAILABLE, $table->refresh()->operational_status);
 
         // The restriction lifts only when the order reaches a terminal status.
         $order->update(['status' => Order::STATUS_COMPLETED]);
+
+        $this->putJson("/api/v1/admin/tables/{$table->id}", [
+            'operational_status' => RestaurantTable::OPERATIONAL_MAINTENANCE,
+        ])->assertOk()
+            ->assertJsonPath('data.operational_status', RestaurantTable::OPERATIONAL_MAINTENANCE);
+    }
+
+    public function test_available_table_with_active_dine_in_order_cannot_become_out_of_service(): void
+    {
+        Sanctum::actingAs($this->admin);
+        $table = RestaurantTable::create(['table_number' => 'T-31', 'capacity' => 4]);
+        $this->activeDineInOrder($table);
+
+        $this->putJson("/api/v1/admin/tables/{$table->id}", [
+            'operational_status' => RestaurantTable::OPERATIONAL_OUT_OF_SERVICE,
+        ])->assertUnprocessable();
+
+        $this->assertSame(RestaurantTable::OPERATIONAL_AVAILABLE, $table->refresh()->operational_status);
+    }
+
+    public function test_non_available_table_with_active_dine_in_order_cannot_change_operational_status(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        // Maintenance → Out of Service.
+        $maintenanceTable = RestaurantTable::create([
+            'table_number' => 'T-32',
+            'capacity' => 4,
+            'operational_status' => RestaurantTable::OPERATIONAL_MAINTENANCE,
+        ]);
+        $this->activeDineInOrder($maintenanceTable);
+
+        $this->putJson("/api/v1/admin/tables/{$maintenanceTable->id}", [
+            'operational_status' => RestaurantTable::OPERATIONAL_OUT_OF_SERVICE,
+        ])->assertUnprocessable();
+
+        $this->assertSame(RestaurantTable::OPERATIONAL_MAINTENANCE, $maintenanceTable->refresh()->operational_status);
+
+        // Out of Service → Maintenance is refused for the same reason.
+        $outOfServiceTable = RestaurantTable::create([
+            'table_number' => 'T-33',
+            'capacity' => 4,
+            'operational_status' => RestaurantTable::OPERATIONAL_OUT_OF_SERVICE,
+        ]);
+        $this->activeDineInOrder($outOfServiceTable);
+
+        $this->putJson("/api/v1/admin/tables/{$outOfServiceTable->id}", [
+            'operational_status' => RestaurantTable::OPERATIONAL_MAINTENANCE,
+        ])->assertUnprocessable();
+
+        $this->assertSame(RestaurantTable::OPERATIONAL_OUT_OF_SERVICE, $outOfServiceTable->refresh()->operational_status);
+    }
+
+    public function test_table_status_change_is_allowed_once_the_active_order_is_cancelled(): void
+    {
+        Sanctum::actingAs($this->admin);
+        $table = RestaurantTable::create(['table_number' => 'T-34', 'capacity' => 4]);
+        $order = $this->activeDineInOrder($table, Order::STATUS_PREPARING);
+
+        $this->putJson("/api/v1/admin/tables/{$table->id}", [
+            'operational_status' => RestaurantTable::OPERATIONAL_OUT_OF_SERVICE,
+        ])->assertUnprocessable();
+
+        $order->update(['status' => Order::STATUS_CANCELLED]);
+
+        $this->putJson("/api/v1/admin/tables/{$table->id}", [
+            'operational_status' => RestaurantTable::OPERATIONAL_OUT_OF_SERVICE,
+        ])->assertOk()
+            ->assertJsonPath('data.operational_status', RestaurantTable::OPERATIONAL_OUT_OF_SERVICE);
+    }
+
+    public function test_table_status_changes_are_unrestricted_without_an_active_dine_in_order(): void
+    {
+        Sanctum::actingAs($this->admin);
+        $table = RestaurantTable::create(['table_number' => 'T-35', 'capacity' => 4]);
+
+        $this->putJson("/api/v1/admin/tables/{$table->id}", [
+            'operational_status' => RestaurantTable::OPERATIONAL_MAINTENANCE,
+        ])->assertOk();
+
+        $this->putJson("/api/v1/admin/tables/{$table->id}", [
+            'operational_status' => RestaurantTable::OPERATIONAL_OUT_OF_SERVICE,
+        ])->assertOk();
+
+        $this->putJson("/api/v1/admin/tables/{$table->id}", [
+            'operational_status' => RestaurantTable::OPERATIONAL_AVAILABLE,
+        ])->assertOk();
+
+        // A completed dine-in order is terminal and does not occupy the table.
+        $this->activeDineInOrder($table, Order::STATUS_COMPLETED);
 
         $this->putJson("/api/v1/admin/tables/{$table->id}", [
             'operational_status' => RestaurantTable::OPERATIONAL_MAINTENANCE,
@@ -242,11 +345,14 @@ class Stage5VenueTableConfigurationTest extends TestCase
             'reason' => 'Christmas Day hours',
         ])->assertCreated()->assertJsonPath('data.is_closed', false);
 
-        $this->assertDatabaseHas('venue_special_hours', [
-            'venue_id' => $venue->id,
-            'date' => '2026-12-25',
-            'reason' => 'Christmas Day hours',
-        ]);
+        // MySQL stores `date` in a DATE column while SQLite keeps the datetime
+        // string Eloquent writes for a `date` cast, so compare the cast
+        // attribute (date only) instead of the raw column value. The assertion
+        // is equally strict on both drivers.
+        $specialHour = VenueSpecialHour::where('venue_id', $venue->id)->sole();
+        $this->assertSame('2026-12-25', $specialHour->date->toDateString());
+        $this->assertSame('Christmas Day hours', $specialHour->reason);
+        $this->assertFalse($specialHour->is_closed);
 
         $this->postJson("/api/v1/admin/venues/{$venue->id}/closures", [
             'closure_type' => 'maintenance',
@@ -265,6 +371,74 @@ class Stage5VenueTableConfigurationTest extends TestCase
             ->assertJsonCount(7, 'data.operating_hours')
             ->assertJsonCount(1, 'data.special_hours')
             ->assertJsonCount(1, 'data.closures');
+    }
+
+    public function test_operating_hours_reject_a_closing_time_that_is_not_after_the_opening_time(): void
+    {
+        Sanctum::actingAs($this->admin);
+        $venue = $this->createVenue();
+
+        // Overnight service is not supported in Stage 5.2, so 18:00 → 02:00 is
+        // rejected instead of being stored as an unreadable interval.
+        $overnight = $this->putJson("/api/v1/admin/venues/{$venue->id}/operating-hours", [
+            'hours' => [
+                ['day_of_week' => 0, 'opens_at' => '18:00', 'closes_at' => '02:00', 'is_closed' => false],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('hours.0.closes_at');
+
+        $this->assertStringContainsString('later than the opening time', $overnight->json('errors')['hours.0.closes_at'][0]);
+
+        // A closing time equal to the opening time carries no service window.
+        $this->putJson("/api/v1/admin/venues/{$venue->id}/operating-hours", [
+            'hours' => [
+                ['day_of_week' => 0, 'opens_at' => '12:00', 'closes_at' => '12:00', 'is_closed' => false],
+            ],
+        ])->assertUnprocessable()->assertJsonValidationErrors('hours.0.closes_at');
+
+        $this->assertDatabaseCount('venue_operating_hours', 0);
+
+        // A valid same-day window is still accepted.
+        $this->putJson("/api/v1/admin/venues/{$venue->id}/operating-hours", [
+            'hours' => [
+                ['day_of_week' => 0, 'opens_at' => '11:00', 'closes_at' => '22:00', 'is_closed' => false],
+            ],
+        ])->assertOk();
+
+        $hour = VenueOperatingHour::where('venue_id', $venue->id)->where('day_of_week', 0)->sole();
+        $this->assertSame('11:00', substr($hour->opens_at, 0, 5));
+        $this->assertSame('22:00', substr($hour->closes_at, 0, 5));
+    }
+
+    public function test_closed_days_and_special_hours_validate_service_windows(): void
+    {
+        Sanctum::actingAs($this->admin);
+        $venue = $this->createVenue();
+
+        // A closed day has no window to validate.
+        $this->putJson("/api/v1/admin/venues/{$venue->id}/operating-hours", [
+            'hours' => [
+                ['day_of_week' => 1, 'opens_at' => null, 'closes_at' => null, 'is_closed' => true],
+            ],
+        ])->assertOk();
+
+        // Special hours follow the same same-day rule.
+        $this->postJson("/api/v1/admin/venues/{$venue->id}/special-hours", [
+            'date' => '2026-12-25',
+            'opens_at' => '18:00',
+            'closes_at' => '02:00',
+            'is_closed' => false,
+            'reason' => 'Christmas Day hours',
+        ])->assertUnprocessable()->assertJsonValidationErrors('closes_at');
+
+        $this->assertDatabaseCount('venue_special_hours', 0);
+
+        $this->postJson("/api/v1/admin/venues/{$venue->id}/special-hours", [
+            'date' => '2026-12-25',
+            'opens_at' => '13:00',
+            'closes_at' => '18:00',
+            'is_closed' => false,
+            'reason' => 'Christmas Day hours',
+        ])->assertCreated();
     }
 
     public function test_table_unavailability_periods_are_managed(): void
@@ -304,5 +478,81 @@ class Stage5VenueTableConfigurationTest extends TestCase
 
         $this->deleteJson("/api/v1/admin/venues/{$venue->id}")->assertOk();
         $this->assertDatabaseMissing('venues', ['id' => $venue->id]);
+    }
+
+    public function test_admin_role_holds_reservation_configuration_permissions_and_can_use_them(): void
+    {
+        $adminRole = Role::where('slug', 'admin')->firstOrFail();
+
+        foreach (self::RESERVATION_CONFIGURATION_PERMISSIONS as $slug) {
+            $this->assertTrue(
+                $adminRole->permissions()->where('slug', $slug)->exists(),
+                "The admin role must hold {$slug}."
+            );
+        }
+
+        $admin = User::factory()->create();
+        $admin->roles()->attach($adminRole);
+        Sanctum::actingAs($admin);
+
+        $this->getJson('/api/v1/admin/venues')->assertOk();
+
+        $venueId = $this->postJson('/api/v1/admin/venues', $this->venuePayload(['code' => 'ADMIN-V']))
+            ->assertCreated()
+            ->json('data.id');
+
+        $this->putJson("/api/v1/admin/venues/{$venueId}/operating-hours", [
+            'hours' => [
+                ['day_of_week' => 0, 'opens_at' => '11:00', 'closes_at' => '22:00', 'is_closed' => false],
+            ],
+        ])->assertOk();
+
+        $this->postJson('/api/v1/admin/tables', [
+            'table_number' => 'T-ADMIN',
+            'capacity' => 4,
+            'venue_id' => $venueId,
+        ])->assertCreated();
+
+        $this->deleteJson("/api/v1/admin/venues/{$venueId}")->assertUnprocessable();
+    }
+
+    public function test_unrelated_staff_roles_are_not_granted_reservation_configuration_permissions(): void
+    {
+        foreach (['waiter-waitress', 'kitchen-staff', 'delivery-staff'] as $roleSlug) {
+            $role = Role::where('slug', $roleSlug)->firstOrFail();
+
+            foreach (self::RESERVATION_CONFIGURATION_PERMISSIONS as $slug) {
+                $this->assertFalse(
+                    $role->permissions()->where('slug', $slug)->exists(),
+                    "The {$roleSlug} role must not hold {$slug}."
+                );
+            }
+        }
+
+        $kitchen = User::factory()->create();
+        $kitchen->roles()->attach(Role::where('slug', 'kitchen-staff')->firstOrFail());
+        Sanctum::actingAs($kitchen);
+
+        $this->getJson('/api/v1/admin/venues')->assertForbidden();
+        $this->postJson('/api/v1/admin/venues', $this->venuePayload())->assertForbidden();
+    }
+
+    public function test_reservation_configuration_permission_seeding_is_repeatable(): void
+    {
+        $adminPermissions = fn (): int => Role::where('slug', 'admin')->firstOrFail()->permissions()->count();
+        $before = $adminPermissions();
+
+        $this->seed(RoleAndPermissionSeeder::class);
+        $this->seed(RoleAndPermissionSeeder::class);
+
+        $this->assertSame($before, $adminPermissions(), 'Re-seeding must not change the admin permission set.');
+
+        $adminRole = Role::where('slug', 'admin')->firstOrFail();
+        $superAdminRole = Role::where('slug', 'super-admin')->firstOrFail();
+
+        foreach (self::RESERVATION_CONFIGURATION_PERMISSIONS as $slug) {
+            $this->assertTrue($adminRole->permissions()->where('slug', $slug)->exists());
+            $this->assertTrue($superAdminRole->permissions()->where('slug', $slug)->exists());
+        }
     }
 }

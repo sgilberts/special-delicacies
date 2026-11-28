@@ -18,6 +18,7 @@ import api from "@/lib/api";
 import { useToast } from "@/components/ui/useToast";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
+import { apiErrorMessage } from "@/lib/apiErrorMessage";
 import type { ApiResponse, PaginationMeta, Venue, VenueClosure, VenueOperatingHour, VenueSpecialHour } from "@/types/api";
 
 const VENUE_TYPES = [
@@ -126,6 +127,7 @@ export default function AdminVenuesPage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<Venue | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [configVenue, setConfigVenue] = useState<Venue | null>(null);
   const [configTab, setConfigTab] = useState<"hours" | "special" | "closures">("hours");
@@ -205,14 +207,19 @@ export default function AdminVenuesPage() {
   const handleDelete = async () => {
     if (!deleting) return;
     setDeletingBusy(true);
+    setDeleteError(null);
     try {
       await api.delete(`/admin/venues/${deleting.id}`);
       success(`Venue ${deleting.name} deleted.`);
       setDeleting(null);
       fetchVenues();
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      toastError(e?.response?.data?.message || "Failed to delete venue.");
+      // A 422 delete guard is a refusal, not a failure: show the backend's own
+      // reason in the dialog (which stays open) as well as in the toast, so the
+      // message survives the toast's auto-dismiss.
+      const message = apiErrorMessage(err, "Failed to delete venue.");
+      setDeleteError(message);
+      toastError(message);
     } finally {
       setDeletingBusy(false);
     }
@@ -436,7 +443,7 @@ export default function AdminVenuesPage() {
                   </button>
                 )}
                 {canManage && (
-                  <button type="button" onClick={() => setDeleting(venue)} className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-danger)]" title="Delete venue">
+                  <button type="button" onClick={() => { setDeleteError(null); setDeleting(venue); }} className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-danger)]" title="Delete venue">
                     <Trash2 className="w-4 h-4" />
                   </button>
                 )}
@@ -624,6 +631,9 @@ export default function AdminVenuesPage() {
               <AlertTriangle className="w-5 h-5 text-[var(--color-danger)] flex-shrink-0 mt-0.5" />
               <p className="text-sm text-[var(--color-text)]">Delete venue "{deleting.name}"? Venues with tables or reservations cannot be deleted — deactivate them instead.</p>
             </div>
+            {deleteError && (
+              <p role="alert" className="text-sm font-medium text-[var(--color-danger)]">{deleteError}</p>
+            )}
             <div className="flex gap-3">
               <button type="button" onClick={handleDelete} disabled={deletingBusy} className="flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-bold text-white bg-[var(--color-danger)] disabled:opacity-60">
                 {deletingBusy && <Loader2 className="w-4 h-4 animate-spin" />} Delete

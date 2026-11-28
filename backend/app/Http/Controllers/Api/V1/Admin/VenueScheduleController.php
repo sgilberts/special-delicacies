@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -39,6 +40,19 @@ class VenueScheduleController extends Controller
             'hours.*.closes_at' => ['nullable', 'date_format:H:i'],
             'hours.*.is_closed' => ['boolean'],
         ]);
+
+        // Stage 5.2 supports same-day service windows only, so a closing time
+        // that is not later than the opening time is rejected instead of being
+        // stored as an interval the future availability engine cannot read.
+        $windowErrors = [];
+        foreach ($validated['hours'] as $index => $row) {
+            if ($message = $this->invalidServiceWindow($row)) {
+                $windowErrors["hours.{$index}.closes_at"] = $message;
+            }
+        }
+        if ($windowErrors !== []) {
+            throw ValidationException::withMessages($windowErrors);
+        }
 
         $oldHours = $venue->operatingHours()->get(['day_of_week', 'opens_at', 'closes_at', 'is_closed'])
             ->keyBy('day_of_week')
@@ -92,6 +106,10 @@ class VenueScheduleController extends Controller
             'is_closed' => ['boolean'],
             'reason' => ['nullable', 'string', 'max:160'],
         ]);
+
+        if ($message = $this->invalidServiceWindow($validated)) {
+            throw ValidationException::withMessages(['closes_at' => $message]);
+        }
 
         $specialHour = VenueSpecialHour::create($validated + ['venue_id' => $venue->id]);
 
@@ -196,5 +214,34 @@ class VenueScheduleController extends Controller
         );
 
         return response()->json(['success' => true, 'message' => 'Closure removed successfully.']);
+    }
+
+    /**
+     * Stage 5.2 opening-hours decision: overnight service is NOT supported in
+     * this stage, so an opening window must close later on the same day. A row
+     * with no times, or a closed day, carries no window to validate.
+     *
+     * @param  array<string, mixed>  $row
+     * @return string|null the validation message, or null when the window is valid
+     */
+    private function invalidServiceWindow(array $row): ?string
+    {
+        if ((bool) ($row['is_closed'] ?? false)) {
+            return null;
+        }
+
+        $opensAt = $row['opens_at'] ?? null;
+        $closesAt = $row['closes_at'] ?? null;
+
+        if ($opensAt === null || $closesAt === null) {
+            return null;
+        }
+
+        // `H:i` values compare correctly as strings.
+        if ($closesAt <= $opensAt) {
+            return 'The closing time must be later than the opening time. Overnight opening hours are not supported.';
+        }
+
+        return null;
     }
 }
