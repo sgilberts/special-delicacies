@@ -290,6 +290,58 @@ export interface ReservationDetail extends ReservationSummary {
   status_history: ReservationHistoryRow[];
 }
 
+/** Stage 5.5 — deposit configuration attached to a reservation. */
+export interface ReservationDepositPolicy {
+  id: number;
+  name: string;
+  description: string | null;
+  status: "draft" | "active" | "inactive";
+  basis: "percentage" | "fixed_amount";
+  percentage_basis_points: number | null;
+  percentage: string | null;
+  fixed_amount_minor: number | null;
+  fixed_amount: string | null;
+  minimum_amount_minor: number | null;
+  maximum_amount_minor: number | null;
+  currency: string;
+  category: string | null;
+  venue_id: number | null;
+  effective_from: string | null;
+  effective_to: string | null;
+  activated_at: string | null;
+  deactivated_at: string | null;
+}
+
+/** Stage 5.5 — an immutable deposit obligation. It is not a payment. */
+export interface ReservationDepositObligation {
+  id: number;
+  reservation_id: number;
+  policy_id: number;
+  trigger: string;
+  status: "open" | "superseded" | "cancelled";
+  basis: "percentage" | "fixed_amount";
+  percentage_basis_points: number | null;
+  booking_value_minor: number | null;
+  guest_count: number;
+  required_amount_minor: number;
+  required_amount: string;
+  outstanding_amount_minor: number;
+  payment_recorded: boolean;
+  currency: string;
+  created_at: string | null;
+  superseded_at: string | null;
+  cancelled_at: string | null;
+  cancellation_reason: string | null;
+}
+
+export interface ReservationDepositPosition {
+  policy_applies: boolean;
+  required: boolean;
+  policy: ReservationDepositPolicy | null;
+  policy_error: string | null;
+  obligation: ReservationDepositObligation | null;
+}
+
 /** Minimal customer shape the booking form may search. */
 export interface ReservationCustomerOption {
   id: number;

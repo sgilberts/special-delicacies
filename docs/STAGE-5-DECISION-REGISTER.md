@@ -189,6 +189,84 @@ If no `venue_operating_hours` row exists for the requested weekday, availability
 
 ---
 
+## D-5E — Deposit calculation basis
+
+**Status:** OPEN — blocks any deposit calculation.
+
+**What was implemented (foundation only):** `reservation_deposit_policies.basis` supports `percentage` (basis points of `booking_value`) and `fixed_amount` (integer pesewas). Per-person and other bases are not implemented. No policy exists, so nothing is calculated.
+
+**Options**
+- **A (recommended):** percentage of the reservation's booking value. Reuses the agreed `booking_value`, scales with the booking, and matches the Stage 5.0 design. Implication: a deposit-bearing reservation needs a booking value; a reservation without one cannot produce a percentage deposit.
+- **B:** fixed amount per reservation. Simple and predictable, but unrelated to booking size, so a large booking can carry a trivial deposit.
+- **C:** amount per guest. Needs `guest_count` only; not implemented, but `guest_count` is snapshotted on every obligation so it can be added additively.
+- **D:** another owner-defined basis.
+
+**Decision needed:** the basis, and for a percentage basis the percentages themselves (D-2).
+
+---
+
+## D-5F — Deposit applicability
+
+**Status:** OPEN — blocks activating any policy.
+
+**What was implemented (foundation only):** each policy carries an optional `category` and an optional `venue_id` (`NULL` = any) plus an effective window. The resolver refuses to choose when more than one active policy matches. Party-size thresholds and other criteria are not modelled.
+
+**Options**
+- **A (recommended):** category-based, with an optional venue override. Category is derived from the tables actually allocated, so it is stable at confirmation.
+- **B:** all reservations.
+- **C:** selected venues only.
+- **D:** party-size thresholds, alone or combined.
+
+**Decision needed:** which criteria, and their precedence if several could apply. Until decided, a policy must not be activated.
+
+---
+
+## D-5G — Deposit timing
+
+**Status:** OPEN — blocks wiring deposit creation into the lifecycle.
+
+**What was implemented (foundation only):** nothing is wired. The obligation table has a `trigger` column (`manual`, `confirmation`) so a confirmation hook can be added without a schema change. No deadline field exists and none was invented.
+
+**Options**
+- **A (recommended):** obligation created at confirmation; confirmation is not blocked by an unpaid deposit in Stage 5.5.
+- **B:** within a specified period after confirmation (needs the period, and what happens when it elapses — D-4).
+- **C:** by a specified date before the reservation.
+- **D:** another approved rule.
+
+**Decision needed:** the trigger and, for B/C, the deadline and the consequence of missing it.
+
+---
+
+## D-5H — Cancellation and deposit treatment
+
+**Status:** OPEN — blocks any refund, forfeiture, transfer or credit behaviour.
+
+**What was implemented (foundation only):** an obligation has `open`, `superseded` and `cancelled` lifecycle states only. Cancelling a reservation does **not** change its obligation. No refund, forfeiture, partial retention or transfer exists.
+
+**Decision needed:** whether deposits are refundable and until when; whether cancellation fees apply; whether a deposit may be partially retained; whether it may be transferred to another reservation. Refunds, forfeitures and credit adjustments require approved rules and the existing financial workflow.
+
+---
+
+## D-5I — Deposit exceptions and waivers
+
+**Status:** OPEN — blocks any waiver capability.
+
+**What was implemented (foundation only):** no waiver field, endpoint, permission or audit event exists, and no role has been granted waiver authority.
+
+**Decision needed:** whether staff may waive a deposit; which roles may approve a waiver; whether a reason is mandatory; how the waiver is audited. Recommended, not applied: `super-admin` only, mandatory reason, audited as `reservation.deposit.waiver_approved`, obligation moved to `cancelled` with the reason.
+
+---
+
+## D-5J — Deposit policy permission grants
+
+**Status:** OPEN — blocks granting the new permissions to any role.
+
+**What was implemented:** the migration creates `reservations.deposits.policy.view` and `reservations.deposits.policy.manage` and writes **no** `permission_role` row. Because `super-admin` holds implicit access, only a super-admin can reach the policy endpoints today; `admin` and every operational role are denied. Viewing a reservation's deposit position uses the existing `reservations.view` permission.
+
+**Decision needed:** confirm that `super-admin` is the only role that may view and manage deposit policies, or name the additional roles and the approval requirement.
+
+---
+
 ## Summary
 
 | ID | Topic | Blocking | Affected stages |
@@ -198,6 +276,12 @@ If no `venue_operating_hours` row exists for the requested weekday, availability
 | D-3 | Quotation-derived reservations | No | 5.5 |
 | D-4 | Temporary holds | No | 5.3, 5.4 |
 | D-5 | Table registry and dine-in interaction | Yes (5.2) | 5.2, 5.3 |
+| D-5E | Deposit calculation basis | Yes | 5.5, 5.6 |
+| D-5F | Deposit applicability | Yes | 5.5, 5.6 |
+| D-5G | Deposit timing | Yes | 5.5, 5.6 |
+| D-5H | Cancellation and deposit treatment | Yes | 5.5, 5.6 |
+| D-5I | Deposit exceptions and waivers | Yes | 5.5, 5.6 |
+| D-5J | Deposit policy permission grants | Yes (grants only) | 5.5 |
 | D-6 | Invoice-purpose receipt creation | No | 5.6 |
 | D-7 | Stage 4D scope confirmation | Yes (5.6) | 5.6, 5.10 |
 | D-8 | Payable extension approach | Yes | 5.6 |
@@ -205,3 +289,5 @@ If no `venue_operating_hours` row exists for the requested weekday, availability
 | D-10 | Notification delivery | No | 5.9 |
 
 **Recommended sequence:** answer D-5 to unblock 5.1/5.2, then D-2/D-3/D-4 before 5.5, and D-1/D-7/D-8 before 5.6. Stages 5.1–5.4 can begin on approval of this report and D-5 alone.
+
+**Stage 5.5 status:** the discovery report (`docs/STAGE-5.5-DISCOVERY-REPORT.md`) and a policy-neutral foundation are complete. D-5E to D-5J must be answered before any deposit policy can be created, activated or calculated, and before any role receives the deposit policy permissions.

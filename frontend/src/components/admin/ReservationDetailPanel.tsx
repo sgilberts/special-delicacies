@@ -11,6 +11,7 @@ import {
   X,
 } from "lucide-react";
 import { useConfirm, usePrompt } from "@/components/ui/ConfirmDialog";
+import ReservationDepositPanel from "@/components/admin/ReservationDepositPanel";
 import {
   formatReservationWindow,
   formatTimestamp,
@@ -148,6 +149,8 @@ export default function ReservationDetailPanel({
               {activeTables.length > 0 ? ` · ${activeTables.map((t) => `Table ${t.table_number}`).join(", ")}` : ""}
             </p>
           </div>
+
+          <ReservationDepositPanel reservationId={reservation.id} />
 
           <div className="rounded-xl border border-[var(--color-border)] p-3">
             <p className="text-xs font-bold uppercase tracking-wide text-[var(--color-text-secondary)]">Customer</p>

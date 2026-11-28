@@ -12,6 +12,8 @@ use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController;
 use App\Http\Controllers\Api\V1\Admin\MenuCategoryController;
 use App\Http\Controllers\Api\V1\Admin\ReservationAvailabilityController;
 use App\Http\Controllers\Api\V1\Admin\ReservationController;
+use App\Http\Controllers\Api\V1\Admin\ReservationDepositController;
+use App\Http\Controllers\Api\V1\Admin\ReservationDepositPolicyController;
 use App\Http\Controllers\Api\V1\Admin\RestaurantTableController;
 use App\Http\Controllers\Api\V1\Admin\MenuItemController;
 use App\Http\Controllers\Api\V1\Admin\MenuOverviewController;
@@ -399,6 +401,30 @@ Route::prefix('v1')->group(function () {
         Route::post('/admin/reservations/{id}/no-show', [ReservationController::class, 'noShow'])
             ->whereNumber('id')
             ->middleware('permission:reservations.complete');
+
+        // Stage 5.5: deposit foundation. Read-only deposit position on a
+        // reservation; it is part of the reservation record, so it needs no new
+        // permission. Policy administration is gated on the new deposit slugs,
+        // which no role holds yet (D-5J) — only super-admin's implicit access
+        // reaches it. No route creates an obligation and no lifecycle transition
+        // touches deposits.
+        Route::get('/admin/reservations/{id}/deposit', [ReservationDepositController::class, 'show'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.view');
+
+        Route::get('/admin/reservation-deposit-policies', [ReservationDepositPolicyController::class, 'index'])
+            ->middleware('permission:reservations.deposits.policy.view,reservations.deposits.policy.manage');
+        Route::post('/admin/reservation-deposit-policies', [ReservationDepositPolicyController::class, 'store'])
+            ->middleware('permission:reservations.deposits.policy.manage');
+        Route::put('/admin/reservation-deposit-policies/{id}', [ReservationDepositPolicyController::class, 'update'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.deposits.policy.manage');
+        Route::post('/admin/reservation-deposit-policies/{id}/activate', [ReservationDepositPolicyController::class, 'activate'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.deposits.policy.manage');
+        Route::post('/admin/reservation-deposit-policies/{id}/deactivate', [ReservationDepositPolicyController::class, 'deactivate'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.deposits.policy.manage');
 
         // Phase 9: Central Administration Dashboard
         Route::get('/admin/dashboard/stats', [AdminDashboardController::class, 'stats'])
