@@ -90,6 +90,36 @@ If B: the hold duration per category, and whether staff may extend it.
 
 **Superseded:** the earlier open questions in this register (separate registry vs extension; whether live orders block availability; per-venue table-number uniqueness). The owner resolved the first two by approving D-5A/D-5B. Table `table_number` remains globally unique in Stages 5.1/5.2 to avoid changing existing QR behaviour.
 
+**Implemented in Stage 5.3:** `ReservationAvailabilityService` excludes any table holding an active dine-in order and reports `dine_in_occupancy`; `ReservationAllocationGuard` re-checks the same condition inside the allocating transaction with a `FOR UPDATE` read. Elapsed time never releases the block — only `completed` or `cancelled` does. No override or API bypass exists. The remaining scoping question is recorded as D-5C.
+
+---
+
+## D-5C — Availability engine modelling assumptions
+
+**Status:** OPEN (non-blocking) — Stage 5.3 is implemented on the assumptions below; the owner should confirm or amend them.
+
+Stage 5.3 could not derive these from existing code or from D-5A/D-5B, so it chose the conservative reading and documented it rather than inventing a business policy silently.
+
+**1. Dine-in occupancy is scoped to its service date.**
+A dine-in order carries no scheduled end. The engine treats an active order as occupying its table for the remainder of the venue-local date on which it was placed: it blocks any request for that table on that date and does not block requests for later dates. The alternative — blocking every future period while the order stays open — would make a table unbookable indefinitely because one guest has not been marked completed.
+
+**Decision needed:** confirm the service-date scoping, or define a different occupancy window (for example, until the venue closes).
+
+**2. Venues without operating hours are not bookable.**
+If no `venue_operating_hours` row exists for the requested weekday, availability returns `operating_hours_not_configured` rather than assuming the venue is open all day. This is fail-closed: staff see an explicit configuration gap instead of a booking the venue cannot honour.
+
+**Decision needed:** confirm fail-closed, or state the default service window a venue should inherit when none is configured.
+
+**3. Provisional reservations hold their tables.**
+`requested`, `under_review` and `confirmed` reservations (`Reservation::OCCUPYING_STATUSES`) block the period they were allocated; `cancelled`, `completed` and `no_show` (`Reservation::TERMINAL_STATUSES`) do not. This prevents a provisional request from being double-booked while staff evaluate it.
+
+**Decision needed:** confirm that an unconfirmed `requested` reservation should hold the table, or state that only `confirmed` reservations occupy.
+
+**4. New permission.**
+`reservations.availability.view` was registered as a distinct capability (granted to `admin` and `super-admin`) rather than reusing `venues.view`, because it reports live table occupancy and will be needed by front-desk staff in Stage 5.4 without granting venue configuration rights.
+
+**Decision needed:** confirm the permission split and whether a front-desk role should receive it.
+
 ---
 
 ## D-6 — Creating invoice-purpose receipts

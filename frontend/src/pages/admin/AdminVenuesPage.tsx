@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import api from "@/lib/api";
+import VenueAvailabilityPanel from "@/components/admin/VenueAvailabilityPanel";
 import { useToast } from "@/components/ui/useToast";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
@@ -111,6 +112,7 @@ export default function AdminVenuesPage() {
   const { user } = useAuth();
   const canManage = hasAnyPermission(user?.permissions, ["venues.create", "venues.update", "venues.delete"], user?.roles);
   const canConfigure = hasAnyPermission(user?.permissions, ["venues.configuration.manage"], user?.roles);
+  const canCheckAvailability = hasAnyPermission(user?.permissions, ["reservations.availability.view"], user?.roles);
 
   const [venues, setVenues] = useState<Venue[]>([]);
   const [meta, setMeta] = useState<PaginationMeta>({ current_page: 1, last_page: 1, per_page: 15, total: 0 });
@@ -374,6 +376,8 @@ export default function AdminVenuesPage() {
           </button>
         )}
       </div>
+
+      {canCheckAvailability && <VenueAvailabilityPanel venues={venues} />}
 
       <div className="flex flex-col sm:flex-row gap-3">
         <input
