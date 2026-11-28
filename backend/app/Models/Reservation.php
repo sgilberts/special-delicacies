@@ -63,6 +63,26 @@ class Reservation extends Model
         self::STATUS_NO_SHOW,
     ];
 
+    /**
+     * Stage 5.3 — statuses whose table allocations hold the occupied period.
+     *
+     * A provisional request or review still reserves the table so the same
+     * period cannot be double-allocated while staff evaluate it. Terminal
+     * statuses below release the period.
+     */
+    public const OCCUPYING_STATUSES = [
+        self::STATUS_REQUESTED,
+        self::STATUS_UNDER_REVIEW,
+        self::STATUS_CONFIRMED,
+    ];
+
+    /** Stage 5.3 — terminal statuses; their allocations never block availability. */
+    public const TERMINAL_STATUSES = [
+        self::STATUS_CANCELLED,
+        self::STATUS_COMPLETED,
+        self::STATUS_NO_SHOW,
+    ];
+
     protected function casts(): array
     {
         return [

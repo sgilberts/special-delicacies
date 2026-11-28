@@ -161,6 +161,42 @@ export interface Venue {
   updated_at?: string;
 }
 
+/** Stage 5.3 — reservation availability evaluation. */
+export interface AvailabilityReason {
+  code: string;
+  message: string;
+}
+
+export interface AvailabilityTable {
+  id: number;
+  table_number: string;
+  capacity: number;
+  table_type: string | null;
+  operational_status: string;
+}
+
+export interface UnavailableAvailabilityTable extends AvailabilityTable {
+  reasons: AvailabilityReason[];
+}
+
+export interface ReservationAvailabilityResult {
+  available: boolean;
+  venue: { id: number; name: string; code: string };
+  period: {
+    date: string;
+    start_time: string;
+    end_time: string;
+    starts_at: string;
+    ends_at: string;
+    timezone: string;
+  };
+  party_size: number;
+  blockers: AvailabilityReason[];
+  eligible_tables: AvailabilityTable[];
+  unavailable_tables: UnavailableAvailabilityTable[];
+  counts: { eligible: number; unavailable: number; total: number };
+}
+
 export interface TableQrCode {
   id: number;
   restaurant_table_id: number;

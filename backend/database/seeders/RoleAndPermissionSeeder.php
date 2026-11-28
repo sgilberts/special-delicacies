@@ -177,6 +177,12 @@ class RoleAndPermissionSeeder extends Seeder
             ['name' => 'Manage Venue Configuration', 'slug' => 'venues.configuration.manage', 'description' => 'Manage operating hours, special hours, closures and maintenance periods'],
             ['name' => 'Manage Table Availability', 'slug' => 'tables.availability.manage', 'description' => 'Manage temporarily unavailable table periods and maintenance'],
 
+            // Stage 5.3 reservation availability evaluation. Restaurant
+            // configuration, not finance: `admin` receives it through the
+            // non-financial filter below and `super-admin` through the full
+            // catalogue. No other staff role is granted it.
+            ['name' => 'Check Reservation Availability', 'slug' => 'reservations.availability.view', 'description' => 'Evaluate table availability for a requested reservation period'],
+
             // Delivery permissions (Phase 8)
             [
                 'name'        => 'View Delivery Orders',

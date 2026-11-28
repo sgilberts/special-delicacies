@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminTableQrController;
 use App\Http\Controllers\Api\V1\Admin\AdminWebsiteContentController;
 use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController;
 use App\Http\Controllers\Api\V1\Admin\MenuCategoryController;
+use App\Http\Controllers\Api\V1\Admin\ReservationAvailabilityController;
 use App\Http\Controllers\Api\V1\Admin\RestaurantTableController;
 use App\Http\Controllers\Api\V1\Admin\MenuItemController;
 use App\Http\Controllers\Api\V1\Admin\MenuOverviewController;
@@ -354,6 +355,10 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:tables.availability.manage,tables.manage');
         Route::delete('/admin/tables/{tableId}/unavailability/{periodId}', [TableUnavailabilityController::class, 'destroy'])
             ->middleware('permission:tables.availability.manage,tables.manage');
+
+        // Stage 5.3: reservation availability evaluation (read-only).
+        Route::get('/admin/reservations/availability', [ReservationAvailabilityController::class, 'show'])
+            ->middleware('permission:reservations.availability.view');
 
         // Phase 9: Central Administration Dashboard
         Route::get('/admin/dashboard/stats', [AdminDashboardController::class, 'stats'])
