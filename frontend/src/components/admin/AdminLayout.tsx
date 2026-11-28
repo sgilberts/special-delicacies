@@ -5,6 +5,7 @@ import {
   FolderTree,
   Utensils,
   Table2,
+  CalendarClock,
   QrCode,
   LogOut,
   Menu,
@@ -183,6 +184,9 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   if (menuItems.length) sections.push({ heading: "Menu Management", items: menuItems });
 
   const restaurantItems: NavItem[] = [];
+  if (isSuperAdmin || userPermissions.some((permission) => ["reservations.view", "reservations.create"].includes(permission))) {
+    restaurantItems.push({ label: "Reservations", to: "/admin/reservations", icon: CalendarClock });
+  }
   if (isSuperAdmin || userPermissions.some((permission) => ["venues.view", "venues.create", "venues.update", "venues.configuration.manage"].includes(permission))) {
     restaurantItems.push({ label: "Venues & Booking", to: "/admin/venues", icon: Building2 });
   }

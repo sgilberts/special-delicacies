@@ -179,6 +179,16 @@ If no `venue_operating_hours` row exists for the requested weekday, availability
 
 ---
 
+## D-5D — Staff roles for the reservation lifecycle permissions
+
+**Status:** OPEN (non-blocking; Stage 5.4 ships with the conservative grant).
+
+**What was implemented:** the eight Stage 5.4 slugs (`reservations.view`, `reservations.create`, `reservations.update`, `reservations.review`, `reservations.confirm`, `reservations.allocate.modify`, `reservations.cancel`, `reservations.complete`) are granted to `admin` and `super-admin` only, matching Stages 5.2 and 5.3. No other staff role's access was widened, so waiters currently cannot see the reservation register even though §8 of the Stage 5.0 design suggested they might.
+
+**Decision needed:** whether `waiter-waitress` (or any other operational role) should receive any of these. Granting `reservations.view`, `.create` or `.cancel` widens who can see guest contact details and move bookings. Recommended, not applied: `reservations.view`, `reservations.create` and `reservations.cancel` for `waiter-waitress`, leaving confirm, allocate and complete with administrators.
+
+---
+
 ## Summary
 
 | ID | Topic | Blocking | Affected stages |

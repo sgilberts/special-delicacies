@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminWebsiteContentController;
 use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController;
 use App\Http\Controllers\Api\V1\Admin\MenuCategoryController;
 use App\Http\Controllers\Api\V1\Admin\ReservationAvailabilityController;
+use App\Http\Controllers\Api\V1\Admin\ReservationController;
 use App\Http\Controllers\Api\V1\Admin\RestaurantTableController;
 use App\Http\Controllers\Api\V1\Admin\MenuItemController;
 use App\Http\Controllers\Api\V1\Admin\MenuOverviewController;
@@ -357,8 +358,47 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:tables.availability.manage,tables.manage');
 
         // Stage 5.3: reservation availability evaluation (read-only).
+        // MUST stay before /admin/reservations/{id}, which is numeric-only.
         Route::get('/admin/reservations/availability', [ReservationAvailabilityController::class, 'show'])
             ->middleware('permission:reservations.availability.view');
+
+        // Stage 5.4: reservation lifecycle. Every write is delegated to
+        // ReservationLifecycleService, which owns the transition table and the
+        // Stage 5.3 allocation guard.
+        Route::get('/admin/reservations', [ReservationController::class, 'index'])
+            ->middleware('permission:reservations.view');
+        Route::post('/admin/reservations', [ReservationController::class, 'store'])
+            ->middleware('permission:reservations.create');
+        // Booking-form customer lookup; MUST stay before /{id}.
+        Route::get('/admin/reservations/customers', [ReservationController::class, 'customers'])
+            ->middleware('permission:reservations.create,reservations.update');
+        // Booking-form venue options; MUST stay before /{id}.
+        Route::get('/admin/reservations/venues', [ReservationController::class, 'venues'])
+            ->middleware('permission:reservations.create,reservations.update,reservations.allocate.modify');
+        Route::get('/admin/reservations/{id}', [ReservationController::class, 'show'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.view');
+        Route::put('/admin/reservations/{id}', [ReservationController::class, 'update'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.update');
+        Route::post('/admin/reservations/{id}/review', [ReservationController::class, 'review'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.review');
+        Route::post('/admin/reservations/{id}/confirm', [ReservationController::class, 'confirm'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.confirm');
+        Route::post('/admin/reservations/{id}/reschedule', [ReservationController::class, 'reschedule'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.allocate.modify');
+        Route::post('/admin/reservations/{id}/cancel', [ReservationController::class, 'cancel'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.cancel');
+        Route::post('/admin/reservations/{id}/complete', [ReservationController::class, 'complete'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.complete');
+        Route::post('/admin/reservations/{id}/no-show', [ReservationController::class, 'noShow'])
+            ->whereNumber('id')
+            ->middleware('permission:reservations.complete');
 
         // Phase 9: Central Administration Dashboard
         Route::get('/admin/dashboard/stats', [AdminDashboardController::class, 'stats'])

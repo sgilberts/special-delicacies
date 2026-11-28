@@ -19,6 +19,7 @@ const AdminMenuOverviewPage = lazy(() => import("@/pages/admin/AdminMenuOverview
 const AdminCategoriesPage = lazy(() => import("@/pages/admin/AdminCategoriesPage"));
 const AdminMenuItemsPage = lazy(() => import("@/pages/admin/AdminMenuItemsPage"));
 const AdminTablesPage = lazy(() => import("@/pages/admin/AdminTablesPage"));
+const AdminReservationsPage = lazy(() => import("@/pages/admin/AdminReservationsPage"));
 const AdminVenuesPage = lazy(() => import("@/pages/admin/AdminVenuesPage"));
 const AdminQrCodesPage = lazy(() => import("@/pages/admin/AdminQrCodesPage"));
 const WaiterDashboard = lazy(() => import("@/pages/admin/WaiterDashboard"));
@@ -118,6 +119,7 @@ function App() {
         <Route path="items" element={<AdminMenuItemsPage />} />
         <Route path="venues" element={<AdminVenuesPage />} />
         <Route path="tables" element={<AdminTablesPage />} />
+        <Route path="reservations" element={<AdminReservationsPage />} />
         <Route path="qr-codes" element={<AdminQrCodesPage />} />
 
         {/* Phase 7 & 8 Operations */}

@@ -50,6 +50,10 @@ class ReservationAvailabilityService
     /**
      * Evaluate availability for one venue and one requested period.
      *
+     * `$ignoreReservationId` (Stage 5.4) excludes one reservation's own live
+     * allocations from the overlap check, so a reschedule can evaluate the
+     * period it is moving to before releasing what it already holds.
+     *
      * @return array{
      *     available: bool,
      *     venue: array{id: int, name: string, code: string},
@@ -61,8 +65,13 @@ class ReservationAvailabilityService
      *     counts: array{eligible: int, unavailable: int, total: int}
      * }
      */
-    public function check(Venue $venue, DateTimeInterface $start, DateTimeInterface $end, int $partySize): array
-    {
+    public function check(
+        Venue $venue,
+        DateTimeInterface $start,
+        DateTimeInterface $end,
+        int $partySize,
+        ?int $ignoreReservationId = null
+    ): array {
         $timezone = (string) config('app.timezone', 'Africa/Accra');
         $startsAt = CarbonImmutable::instance($start)->setTimezone($timezone);
         $endsAt = CarbonImmutable::instance($end)->setTimezone($timezone);
@@ -118,9 +127,12 @@ class ReservationAvailabilityService
             ->get(['id', 'restaurant_table_id', 'starts_at', 'ends_at'])
             ->groupBy('restaurant_table_id');
 
+        // Stage 5.4: a reservation being rescheduled must not conflict with the
+        // allocation it is about to replace. Every other reservation still does.
         $reservationConflicts = ReservationTableAllocation::query()
             ->whereIn('restaurant_table_id', $tableIds)
             ->whereNull('released_at')
+            ->when($ignoreReservationId !== null, fn ($query) => $query->where('reservation_id', '!=', $ignoreReservationId))
             ->where('occupancy_start', '<', $endsAt)
             ->where('occupancy_end', '>', $startsAt)
             ->whereHas('reservation', fn ($query) => $query->whereIn('status', Reservation::OCCUPYING_STATUSES))

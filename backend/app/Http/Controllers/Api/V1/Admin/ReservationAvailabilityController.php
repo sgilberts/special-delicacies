@@ -32,6 +32,10 @@ class ReservationAvailabilityController extends Controller
             'start_time' => ['required', 'date_format:H:i'],
             'end_time' => ['required', 'date_format:H:i'],
             'party_size' => ['required', 'integer', 'min:1', 'max:65535'],
+            // Stage 5.4: a reschedule evaluates the period it is moving to, so
+            // the reservation's own allocation must not report a conflict with
+            // itself. Still advisory — the allocation guard decides under lock.
+            'reservation_id' => ['nullable', 'integer', 'exists:reservations,id'],
         ]);
 
         if ($validated['end_time'] <= $validated['start_time']) {
@@ -71,7 +75,13 @@ class ReservationAvailabilityController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $this->availability->check($venue, $startsAt, $endsAt, (int) $validated['party_size']),
+            'data' => $this->availability->check(
+                $venue,
+                $startsAt,
+                $endsAt,
+                (int) $validated['party_size'],
+                isset($validated['reservation_id']) ? (int) $validated['reservation_id'] : null
+            ),
         ]);
     }
 }

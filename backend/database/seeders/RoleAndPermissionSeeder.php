@@ -183,6 +183,19 @@ class RoleAndPermissionSeeder extends Seeder
             // catalogue. No other staff role is granted it.
             ['name' => 'Check Reservation Availability', 'slug' => 'reservations.availability.view', 'description' => 'Evaluate table availability for a requested reservation period'],
 
+            // Stage 5.4 reservation lifecycle. Operations, not finance, so
+            // `admin` receives them through the non-financial filter below and
+            // `super-admin` through the full catalogue. No other staff role is
+            // granted them, so existing staff access is not broadened.
+            ['name' => 'View Reservations', 'slug' => 'reservations.view', 'description' => 'View the reservation register and reservation details'],
+            ['name' => 'Create Reservations', 'slug' => 'reservations.create', 'description' => 'Create a reservation on behalf of an existing customer'],
+            ['name' => 'Update Reservations', 'slug' => 'reservations.update', 'description' => 'Edit permitted reservation details such as party size and notes'],
+            ['name' => 'Review Reservations', 'slug' => 'reservations.review', 'description' => 'Move a reservation request into review'],
+            ['name' => 'Confirm Reservations', 'slug' => 'reservations.confirm', 'description' => 'Confirm an eligible reservation'],
+            ['name' => 'Reschedule Reservations', 'slug' => 'reservations.allocate.modify', 'description' => 'Reschedule a reservation or change its table allocation'],
+            ['name' => 'Cancel Reservations', 'slug' => 'reservations.cancel', 'description' => 'Cancel a reservation with a recorded reason'],
+            ['name' => 'Complete Reservations', 'slug' => 'reservations.complete', 'description' => 'Mark a reservation completed or as a no-show'],
+
             // Delivery permissions (Phase 8)
             [
                 'name'        => 'View Delivery Orders',
