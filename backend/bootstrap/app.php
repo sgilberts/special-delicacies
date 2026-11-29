@@ -3,6 +3,7 @@
 use App\Exceptions\AmbiguousDepositPolicyException;
 use App\Http\Middleware\EnsureUserHasPermission;
 use App\Http\Middleware\EnsureUserHasRole;
+use App\Http\Middleware\ForceJsonResponse;
 use App\Http\Middleware\ResolveRememberedApiToken;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -19,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->api(prepend: [ForceJsonResponse::class]);
         $middleware->appendToGroup('api', [ResolveRememberedApiToken::class]);
         $middleware->alias([
             'permission' => EnsureUserHasPermission::class,
@@ -26,6 +28,14 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // API clients must always receive a JSON error envelope, whatever the
+        // Accept header says. Without this an unauthenticated API request is
+        // redirected to a non-existent web login route and surfaces as a 500
+        // instead of the 401 it is.
+        $exceptions->shouldRenderJsonWhen(function (Request $request, \Throwable $exception): bool {
+            return $request->is('api/*') || $request->expectsJson();
+        });
+
         // D-5L: an ambiguous deposit policy set is a controlled conflict — not
         // a 500, and never a silently chosen or combined policy. Candidate
         // policies are returned only to a caller who may administer them, so

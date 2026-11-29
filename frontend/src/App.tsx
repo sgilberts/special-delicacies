@@ -1,4 +1,4 @@
-﻿import { Routes, Route, Navigate } from "react-router-dom";
+﻿import { Routes, Route } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useLocation } from "react-router-dom";
 import ChatWidget from "@/components/public/ChatWidget";
@@ -10,6 +10,7 @@ const GalleryPage = lazy(() => import("@/pages/public/GalleryPage"));
 const ContactPage = lazy(() => import("@/pages/public/ContactPage"));
 const PaymentResultPage = lazy(() => import("@/pages/public/PaymentResultPage"));
 const OrderTrackingPage = lazy(() => import("@/pages/public/OrderTrackingPage"));
+const NotFoundPage = lazy(() => import("@/pages/public/NotFoundPage"));
 
 // Admin Imports (Phase 4 Menu Management & Phase 5 Tables/QR)
 import AdminLayout from "@/components/admin/AdminLayout";
@@ -161,13 +162,16 @@ function App() {
         <Route path="customers" element={<ProtectedRoute requiredPermissions={["customers.view"]}><AdminCustomersPage /></ProtectedRoute>} />
         <Route path="chat" element={<AdminChatPage />} />
         <Route path="chat/settings" element={<AdminChatSettingsPage />} />
+
+        {/* Unknown administrative path: keep the portal shell and explain the 404 */}
+        <Route path="*" element={<NotFoundPage />} />
       </Route>
 
       {/* Public Table QR Landing Route */}
       <Route path="/table/:token" element={<QrLandingPage />} />
       <Route path="/table" element={<QrLandingPage />} />
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
     </Suspense>
     {!location.pathname.startsWith("/admin") && <ChatWidget />}
