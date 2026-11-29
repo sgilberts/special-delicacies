@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\AmbiguousDepositPolicyException;
 use App\Models\Reservation;
 use App\Models\ReservationDepositPolicy;
 use DomainException;
@@ -12,11 +13,19 @@ use DomainException;
  * Applicability criteria are still an owner decision (D-5F), so the resolver
  * only reads the selectors the policy itself declares: an optional category and
  * an optional venue (NULL meaning "any"), narrowed by the policy's effective
- * window measured against the reservation date.
+ * window.
  *
- * It never picks between candidates. If two active policies both match, that is
- * a configuration fault: the resolver refuses instead of silently choosing one,
- * so a deposit amount can never depend on row order.
+ * D-5K: the window is measured against the reservation date — never against the
+ * row's creation date, the activation date or the date a staff member processes
+ * the booking. Both boundaries are inclusive. Nothing here reads `created_at`,
+ * so a reservation created inside a window but dining outside it is not
+ * eligible, and one created before the window but dining inside it is.
+ *
+ * D-5L: it never picks between candidates and never combines them. If two
+ * active policies both match, that is a configuration fault: the resolver
+ * refuses with AmbiguousDepositPolicyException instead of silently choosing
+ * one, so a deposit amount can never depend on row order or on a precedence
+ * rule nobody approved.
  */
 class ReservationDepositPolicyResolver
 {
@@ -46,9 +55,7 @@ class ReservationDepositPolicyResolver
             ->get();
 
         if ($matches->count() > 1) {
-            throw new DomainException(
-                'More than one active deposit policy matches this reservation; deactivate the overlapping policies.'
-            );
+            throw new AmbiguousDepositPolicyException($matches);
         }
 
         return $matches->first();

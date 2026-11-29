@@ -11,6 +11,7 @@
     "test:customers": "node --experimental-strip-types --test tests/customer-management.test.mjs",
     "test:venues": "node --experimental-strip-types --test tests/venue-configuration.test.mjs",
     "test:reservations": "node --experimental-strip-types --test tests/reservation-lifecycle.test.mjs",
+    "test:routing": "node --experimental-strip-types --test tests/routing.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

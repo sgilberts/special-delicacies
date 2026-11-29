@@ -5,63 +5,40 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const distDir = path.resolve(__dirname, '../dist');
 const indexHtml = path.join(distDir, 'index.html');
+const manifestPath = path.resolve(__dirname, '../spa-routes.json');
 
 if (fs.existsSync(indexHtml)) {
-  const apacheRules = `Options -MultiViews\nRewriteEngine On\nRewriteCond %{REQUEST_FILENAME} -f [OR]\nRewriteCond %{REQUEST_FILENAME} -d\nRewriteRule ^ - [L]\nRewriteRule ^table/([a-fA-F0-9]{64})/?$ table/index.html?token=$1 [QSA,L]\nRewriteRule ^ index.html [L]\n`;
+  // The fallback list lives in spa-routes.json so a new page cannot be added to
+  // App.tsx without it being reachable on a static host. tests/routing.test.mjs
+  // fails when the manifest and the router drift apart.
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const staticRoutes = manifest.static ?? [];
+
+  // Apache: serve real files/directories, never answer API requests with the
+  // SPA shell, and fall back to index.html for every other frontend route.
+  const apacheRules = [
+    'Options -MultiViews',
+    'RewriteEngine On',
+    'RewriteCond %{REQUEST_FILENAME} -f [OR]',
+    'RewriteCond %{REQUEST_FILENAME} -d',
+    'RewriteRule ^ - [L]',
+    'RewriteRule ^api(/|$) - [L]',
+    'RewriteRule ^table/([a-fA-F0-9]{64})/?$ table/index.html?token=$1 [QSA,L]',
+    'RewriteRule ^ index.html [L]',
+    '',
+  ].join('\n');
   fs.writeFileSync(path.join(distDir, '.htaccess'), apacheRules);
-  const routes = [
-    'about',
-    'menu',
-    'gallery',
-    'contact',
-    'payment/result',
-    'track-order',
-    'account',
-    'account/login',
-    'account/register',
-    'account/organisations',
-    'account/documents',
-    'account/password/forgot',
-    'account/password/reset',
-    'admin',
-    'admin/login',
-    'admin/password/forgot',
-    'admin/password/reset',
-    'admin/categories',
-    'admin/items',
-    'admin/tables',
-    'admin/qr-codes',
-    'admin/waiter',
-    'admin/kitchen',
-    'admin/reverb',
-    'admin/delivery',
-    'admin/delivery-zones',
-    'admin/menu-overview',
-    'admin/staff',
-    'admin/roles',
-    'admin/orders',
-    'admin/settings',
-    'admin/content',
-    'admin/audit-logs',
-    'admin/profile',
-    'admin/financials',
-    'admin/payment-allocations',
-    'admin/commercial-documents',
-    'admin/customer-credit',
-    'admin/chat',
-    'delivery',
-    'delivery/checkout',
-    'delivery/confirmation',
-    'table',
-  ];
-  for (const route of routes) {
+
+  for (const route of staticRoutes) {
     const routeDir = path.join(distDir, route);
     if (!fs.existsSync(routeDir)) {
       fs.mkdirSync(routeDir, { recursive: true });
     }
     fs.copyFileSync(indexHtml, path.join(routeDir, 'index.html'));
   }
-  // Also create 404.html pointing to index.html for servers that support it
+
+  // Servers that support a custom 404 document get the SPA shell, which then
+  // routes dynamic detail URLs (/admin/... only exists as a parameter route).
   fs.copyFileSync(indexHtml, path.join(distDir, '404.html'));
-  console.log('Postbuild: Route fallback directories and 404.html generated successfully.');
+  console.log(`Postbuild: ${staticRoutes.length} static route fallbacks, 404.html and .htaccess generated successfully.`);
 }

@@ -166,6 +166,8 @@ Worked examples used in the tests:
 - Each obligation stores `policy_snapshot` (the full policy configuration and the calculation inputs) plus denormalised snapshot columns. Changing a policy never rewrites an existing obligation — verified by test.
 - The **obligation table is the snapshot of record.** The latent `reservations.deposit_*` columns are left untouched so there is exactly one source of truth.
 
+> **Owner decision (28 November 2026):** the two rules above — the window measured against the reservation date, and an ambiguous match refused rather than resolved — were the implementation assumptions this section proposed. The owner has now approved them as **D-5K** and **D-5L** in `docs/STAGE-5-DECISION-REGISTER.md`. Enforcement evidence is in `docs/STAGE-5.5-FINAL-VERIFICATION-REPORT.md`. Nothing else in this report is changed by that approval: D-5E to D-5J remain open.
+
 ### 4.4 Duplicate prevention
 
 `reservation_deposit_obligations` has a unique key on `(reservation_id, policy_id, trigger)`. The service also locks the reservation row and returns the existing **open** obligation when the same event is requested twice, so a retried request cannot produce two obligations. Verified by test.
@@ -283,6 +285,8 @@ Full entries are in `docs/STAGE-5-DECISION-REGISTER.md`. None is decided.
 
 D-2 (the actual percentages per category) remains open and is the numeric input to D-5E; Stage 5.5 does not answer it.
 
+**Decided since this report:** the two implementation assumptions recorded in §4.3 are now owner-approved as **D-5K** (the effective window is measured against the reservation date) and **D-5L** (an ambiguous match is refused, with diagnostics restricted to deposit policy administrators). Every decision in the table above — D-5E, D-5F, D-5G, D-5H, D-5I and D-5J — is still `OPEN`, so the recommendations remain recommendations and no policy may be created, activated or calculated.
+
 ---
 
 ## 11. Recommended default policy — a recommendation, not a setting
@@ -343,5 +347,7 @@ The owner is asked to:
 2. Answer **D-5F** (applicability), **D-5G** (timing), **D-5H** (cancellation treatment) and **D-5I** (waivers).
 3. Approve or amend **D-5J** before any role receives the policy permissions.
 4. Confirm the two implementation assumptions in §4.3: the effective window is measured against the **reservation date**, and an ambiguous policy set is refused rather than resolved by precedence.
+
+**Status update (28 November 2026):** item 4 is answered. The owner approved both assumptions as **D-5K** and **D-5L**, and they are now enforced and tested. Items 1, 2 and 3 are still outstanding: D-5E, D-5F, D-5G, D-5H, D-5I and D-5J remain `OPEN`.
 
 Until those answers exist, deposits remain unconfigured and disabled.

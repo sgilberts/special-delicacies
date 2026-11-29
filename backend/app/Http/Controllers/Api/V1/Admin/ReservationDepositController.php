@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Reservation;
 use App\Services\ReservationDepositObligationService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * Stage 5.5 — read-only deposit position on a reservation.
@@ -21,13 +22,13 @@ class ReservationDepositController extends Controller
         protected ReservationDepositObligationService $obligations
     ) {}
 
-    public function show(int $id): JsonResponse
+    public function show(Request $request, int $id): JsonResponse
     {
         $reservation = Reservation::query()->findOrFail($id);
 
         return response()->json([
             'success' => true,
-            'data' => $this->obligations->position($reservation),
+            'data' => $this->obligations->position($reservation, $request->user()),
         ]);
     }
 }

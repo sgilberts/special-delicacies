@@ -334,11 +334,32 @@ export interface ReservationDepositObligation {
   cancellation_reason: string | null;
 }
 
+/**
+ * Stage 5.5 / D-5L — an ambiguous policy set. The backend refuses to choose or
+ * combine policies, so no amount is ever derived from this state. `candidates`
+ * is populated only for a viewer who may administer deposit policies.
+ */
+export interface ReservationDepositPolicyConflictCandidate {
+  id: number;
+  name: string;
+  category: string | null;
+  venue_id: number | null;
+  effective_from: string | null;
+  effective_to: string | null;
+}
+
+export interface ReservationDepositPolicyConflict {
+  code: string;
+  message: string;
+  candidates: ReservationDepositPolicyConflictCandidate[];
+}
+
 export interface ReservationDepositPosition {
   policy_applies: boolean;
   required: boolean;
   policy: ReservationDepositPolicy | null;
   policy_error: string | null;
+  policy_conflict: ReservationDepositPolicyConflict | null;
   obligation: ReservationDepositObligation | null;
 }
 

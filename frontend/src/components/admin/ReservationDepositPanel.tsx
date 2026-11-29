@@ -69,6 +69,28 @@ export default function ReservationDepositPanel({ reservationId }: ReservationDe
         </p>
       ) : error ? (
         <p className="mt-2 text-sm text-[var(--color-text-secondary)]">{error}</p>
+      ) : position?.policy_conflict ? (
+        <div className="mt-2 space-y-1.5">
+          <p className="flex items-start gap-2 text-sm font-semibold text-[var(--color-warning)]">
+            <AlertTriangle className="mt-0.5 w-4 h-4 shrink-0" />
+            {position.policy_conflict.message}
+          </p>
+          <p className="text-xs text-[var(--color-text-secondary)]">
+            No deposit amount has been calculated for this reservation.
+          </p>
+          {position.policy_conflict.candidates.length > 0 && (
+            <ul className="space-y-1 text-xs text-[var(--color-text-secondary)]">
+              {position.policy_conflict.candidates.map((candidate) => (
+                <li key={candidate.id}>
+                  #{candidate.id} {candidate.name}
+                  {candidate.effective_from || candidate.effective_to
+                    ? ` · ${candidate.effective_from ?? "no start"} → ${candidate.effective_to ?? "no end"}`
+                    : " · no effective window"}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       ) : position?.policy_error ? (
         <p className="mt-2 flex items-start gap-2 text-sm text-[var(--color-warning)]">
           <AlertTriangle className="mt-0.5 w-4 h-4 shrink-0" />

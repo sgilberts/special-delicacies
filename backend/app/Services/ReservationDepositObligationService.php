@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\AmbiguousDepositPolicyException;
 use App\Models\Reservation;
 use App\Models\ReservationDepositObligation;
 use App\Models\User;
@@ -110,15 +111,28 @@ class ReservationDepositObligationService
     /**
      * Read-only deposit position for the staff reservation detail.
      *
+     * An ambiguous policy set is reported as a conflict, never as an amount:
+     * `policy_applies` stays false and no obligation is invented. The candidate
+     * policies are attached only for a viewer who may administer deposit
+     * policies (D-5L); everyone else gets the message alone.
+     *
      * @return array<string, mixed>
      */
-    public function position(Reservation $reservation): array
+    public function position(Reservation $reservation, ?User $viewer = null): array
     {
         $policy = null;
         $policyError = null;
+        $policyConflict = null;
 
         try {
             $policy = $this->resolver->resolve($reservation);
+        } catch (AmbiguousDepositPolicyException $exception) {
+            $policyError = $exception->getMessage();
+            $policyConflict = [
+                'code' => AmbiguousDepositPolicyException::CODE,
+                'message' => $exception->getMessage(),
+                'candidates' => $this->maySeePolicyDiagnostics($viewer) ? $exception->candidates() : [],
+            ];
         } catch (DomainException $exception) {
             $policyError = $exception->getMessage();
         }
@@ -133,7 +147,21 @@ class ReservationDepositObligationService
             'required' => $obligation !== null && $obligation->isOpen(),
             'policy' => ReservationDepositPresenter::policy($policy),
             'policy_error' => $policyError,
+            'policy_conflict' => $policyConflict,
             'obligation' => ReservationDepositPresenter::obligation($obligation),
         ];
+    }
+
+    /**
+     * D-5L: policy-conflict diagnostics are administration detail. They are
+     * shown only to a viewer who holds a deposit policy permission; a super
+     * administrator's implicit access covers both slugs.
+     */
+    private function maySeePolicyDiagnostics(?User $viewer): bool
+    {
+        return $viewer !== null && $viewer->hasAnyPermission([
+            'reservations.deposits.policy.view',
+            'reservations.deposits.policy.manage',
+        ]);
     }
 }
