@@ -5,7 +5,7 @@
 **Opened:** 28 November 2026
 **Owner:** Project owner (final authority on business policy and stage acceptance)
 
-Each entry records a decision that Stage 5 cannot make on its own. Nothing below is treated as approved. Where a decision blocks work, the affected stage stops rather than inventing a policy.
+Each entry records a decision that Stage 5 cannot make on its own. Nothing below is treated as approved until its status reads `DECIDED`; every `OPEN` entry still stops the work it blocks rather than inventing a policy.
 
 **Status values:** `OPEN` (blocking), `OPEN (non-blocking)`, `DECIDED` (recorded with date and owner answer).
 
@@ -267,6 +267,52 @@ If no `venue_operating_hours` row exists for the requested weekday, availability
 
 ---
 
+## D-5K — Deposit policy effective window
+
+**Status:** DECIDED — approved by the owner on 28 November 2026.
+
+**Owner decision:** the effective window of a reservation deposit policy is measured against the **reservation date**. The date the reservation was created, the date a staff member processes it, and the policy's activation date are never substitutes. Activating a policy must not automatically generate obligations for existing reservations, and changing a policy must not silently alter historical obligations.
+
+**Exact implementation rule**
+
+1. A policy is eligible for a reservation only when the reservation's `reservation_date` falls inside `[effective_from, effective_to]`, both boundaries inclusive, with a `NULL` boundary meaning "open-ended".
+2. Eligibility reads `reservations.reservation_date` only. No resolver, service or presenter reads `reservations.created_at`, `reservation_deposit_policies.activated_at` or any staff-processing timestamp when deciding eligibility.
+3. Activation (`ReservationDepositPolicyService::activate`) changes policy lifecycle state only: it writes no obligation and does not touch any reservation.
+4. An obligation snapshots the policy configuration — including `effective_from` and `effective_to` — at the moment it is recorded. An activated policy is immutable, so a window change is a new policy plus deactivation of the old one, and the recorded obligation keeps the window it was calculated under.
+
+**Technical implications**
+
+- Implemented in `App\Services\ReservationDepositPolicyResolver`.
+- Verified by `Tests\Feature\Stage55DepositDecisionTest`: reservation date inside / before / after the window, inclusive boundaries, the creation date never overriding the reservation date in either direction, activation creating no obligation for an existing reservation, and a replacement window not rewriting a recorded obligation.
+- Both the reservation date and the policy window are `DATE` columns, so no timezone conversion is involved in the comparison.
+- Consequence to keep in mind: a policy activated today can still apply to a reservation dated inside its window that was created earlier — eligibility is a property of the reservation date, not of when the booking was made.
+
+---
+
+## D-5L — Ambiguous policy resolution
+
+**Status:** DECIDED — approved by the owner on 28 November 2026.
+
+**Owner decision:** the system must refuse an ambiguous policy match. It must never select the newest, oldest or highest-value policy, never combine matching policies, and never apply an undocumented precedence rule. The refusal is a controlled error, and policy-conflict diagnostics reach only appropriately authorised administrators.
+
+**Exact implementation rule**
+
+1. A policy is resolved only when **exactly one** active policy matches. Zero matches means no deposit: the obligation service refuses with a validation error and no amount is produced.
+2. Two or more matches raise `App\Exceptions\AmbiguousDepositPolicyException`. There is no tie-break: `orderBy('id')` orders the diagnostic list only, it never selects a row, and no code path sums or averages matching policies.
+3. The API renders that exception as `409 Conflict` with `code: deposit_policy_ambiguous` and a stable message — never a 500 and never a silently chosen policy.
+4. `diagnostics.candidates` (id, name, category, venue, effective window) is included only when the authenticated caller holds `reservations.deposits.policy.view` or `reservations.deposits.policy.manage`; `super-admin` has implicit access. Every other caller receives the message with an empty candidate list.
+5. The read-only position endpoint reports the conflict as `policy_conflict` with `policy_applies: false`, `required: false` and no obligation, so an ambiguous configuration can never display an amount.
+6. Activation still refuses to create a second overlapping active policy, so ambiguity is normally prevented before it occurs; the resolver refusal remains the second line of defence for rows written outside the service.
+
+**Technical implications**
+
+- Implemented in `ReservationDepositPolicyResolver`, `AmbiguousDepositPolicyException`, `ReservationDepositObligationService::position()`, `ReservationDepositController::show()` and the exception renderer in `bootstrap/app.php`.
+- Candidate diagnostics deliberately exclude amounts and percentages: they are not needed to resolve the conflict, and D-5E remains undecided.
+- Verified by `Tests\Feature\Stage55DepositDecisionTest`: no match, one match, two matching active policies, overlapping effective windows, the position payload with and without diagnostics, and the controlled conflict response with and without diagnostics.
+- No role grant was needed or made. The diagnostics reuse the D-5J permission slugs, which no role holds yet, so D-5J remains pending.
+
+---
+
 ## Summary
 
 | ID | Topic | Blocking | Affected stages |
@@ -282,6 +328,8 @@ If no `venue_operating_hours` row exists for the requested weekday, availability
 | D-5H | Cancellation and deposit treatment | Yes | 5.5, 5.6 |
 | D-5I | Deposit exceptions and waivers | Yes | 5.5, 5.6 |
 | D-5J | Deposit policy permission grants | Yes (grants only) | 5.5 |
+| D-5K | Deposit policy effective window — **DECIDED** | No | 5.5 |
+| D-5L | Ambiguous policy resolution — **DECIDED** | No | 5.5 |
 | D-6 | Invoice-purpose receipt creation | No | 5.6 |
 | D-7 | Stage 4D scope confirmation | Yes (5.6) | 5.6, 5.10 |
 | D-8 | Payable extension approach | Yes | 5.6 |
@@ -290,4 +338,4 @@ If no `venue_operating_hours` row exists for the requested weekday, availability
 
 **Recommended sequence:** answer D-5 to unblock 5.1/5.2, then D-2/D-3/D-4 before 5.5, and D-1/D-7/D-8 before 5.6. Stages 5.1–5.4 can begin on approval of this report and D-5 alone.
 
-**Stage 5.5 status:** the discovery report (`docs/STAGE-5.5-DISCOVERY-REPORT.md`) and a policy-neutral foundation are complete. D-5E to D-5J must be answered before any deposit policy can be created, activated or calculated, and before any role receives the deposit policy permissions.
+**Stage 5.5 status:** the discovery report (`docs/STAGE-5.5-DISCOVERY-REPORT.md`) and a policy-neutral foundation are complete. **D-5K and D-5L are decided and enforced** (see `docs/STAGE-5.5-FINAL-VERIFICATION-REPORT.md`). D-5E to D-5J remain `OPEN` and must be answered before any deposit policy can be created, activated or calculated, and before any role receives the deposit policy permissions. No policy is configured and no obligation can be created while they are open.
