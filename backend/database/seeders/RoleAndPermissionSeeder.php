@@ -279,6 +279,14 @@ class RoleAndPermissionSeeder extends Seeder
             ['name' => 'Archive Customers', 'slug' => 'customers.archive', 'description' => 'Archive a customer while preserving financial and audit history'],
             ['name' => 'Restore Customers', 'slug' => 'customers.restore', 'description' => 'Restore an archived customer to active status'],
             ['name' => 'View Customer Financials', 'slug' => 'customers.view_financials', 'description' => 'View a customer\'s payments, deposits, invoices, refunds and credit balance'],
+
+            // Phase 13: corporate weekly ordering. Narrowly scoped; financial
+            // figures remain behind the existing financial permissions.
+            ['name' => 'View Weekly Menus', 'slug' => 'weekly_menus.view', 'description' => 'View corporate weekly menus'],
+            ['name' => 'Manage Weekly Menus', 'slug' => 'weekly_menus.manage', 'description' => 'Create, edit, publish and archive corporate weekly menus'],
+            ['name' => 'View Corporate Orders', 'slug' => 'corporate_orders.view', 'description' => 'View corporate weekly meal orders, recipients and balances'],
+            ['name' => 'Manage Corporate Orders', 'slug' => 'corporate_orders.manage', 'description' => 'Update corporate order planning, internal notes and invoices'],
+            ['name' => 'Approve Corporate Orders', 'slug' => 'corporate_orders.approve', 'description' => 'Record restaurant-side approval decisions on corporate orders'],
         ];
 
         $permissionModels = [];
@@ -336,6 +344,8 @@ class RoleAndPermissionSeeder extends Seeder
                     'orders.view',
                     'orders.prepare',
                     'orders.ready',
+                    'weekly_menus.view',
+                    'corporate_orders.view',
                 ],
             ],
             'delivery-staff' => [
