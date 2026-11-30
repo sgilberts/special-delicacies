@@ -8,6 +8,7 @@ use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Http\Middleware\ResolveRememberedApiToken;
+use App\Services\ApiTokenSession;
 use Illuminate\Http\Request;
 use Tests\TestCase;
 
@@ -74,6 +75,41 @@ class RememberMeAuthenticationTest extends TestCase
         $token = $user->tokens()->latest('id')->firstOrFail();
         $this->assertTrue($token->expires_at->isFuture());
         $this->assertLessThanOrEqual(now()->addHours(8)->timestamp, $token->expires_at->timestamp);
+    }
+
+    public function test_staff_remember_cookie_authenticates_api_requests_through_the_http_stack(): void
+    {
+        $user = User::factory()->create(['email' => 'stack@example.test', 'password' => bcrypt('correct horse battery')]);
+        $user->roles()->attach(Role::where('slug', 'super-admin')->firstOrFail());
+
+        $login = $this->postJson('/api/v1/auth/login', ['email' => $user->email, 'password' => 'correct horse battery', 'remember' => true])->assertOk();
+        $cookie = $login->getCookie(ApiTokenSession::STAFF_COOKIE, false);
+        $this->assertNotNull($cookie);
+
+        // Browsers send the URL-encoded cookie value and PHP decodes it before the
+        // application reads it. The request must authenticate from the cookie alone
+        // (no bearer header), which requires the resolver middleware to run ahead
+        // of the auth middleware.
+        $this->withCredentials()
+            ->withUnencryptedCookie(ApiTokenSession::STAFF_COOKIE, rawurldecode($cookie->getValue()))
+            ->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.email', $user->email);
+    }
+
+    public function test_customer_remember_cookie_authenticates_api_requests_through_the_http_stack(): void
+    {
+        $customer = Customer::create(['name' => 'Customer Test', 'phone' => '0240000002', 'email' => 'customer-stack@example.test', 'password' => bcrypt('correct horse battery'), 'is_active' => true]);
+
+        $login = $this->postJson('/api/v1/customers/login', ['email' => $customer->email, 'password' => 'correct horse battery', 'remember' => true])->assertOk();
+        $cookie = $login->getCookie(ApiTokenSession::CUSTOMER_COOKIE, false);
+        $this->assertNotNull($cookie);
+
+        $this->withCredentials()
+            ->withUnencryptedCookie(ApiTokenSession::CUSTOMER_COOKIE, rawurldecode($cookie->getValue()))
+            ->getJson('/api/v1/customer/profile')
+            ->assertOk()
+            ->assertJsonPath('data.email', $customer->email);
     }
 
 }
