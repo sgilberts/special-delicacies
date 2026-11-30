@@ -148,6 +148,15 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
     sections.push({ heading: "Commercial", items: [{ label: "Quotations & Invoices", to: "/admin/commercial-documents", icon: FileText }] });
   }
 
+  const cateringItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["catering.requests.view", "catering.quotations.manage", "catering.orders.view", "catering.orders.confirm"], user?.roles)) {
+    cateringItems.push({ label: "Catering Requests", to: "/admin/catering", icon: ClipboardList });
+  }
+  if (hasAnyPermission(userPermissions, ["catering.production.view", "catering.fulfilment.manage"], user?.roles)) {
+    cateringItems.push({ label: "Catering Production", to: "/admin/catering/production", icon: ChefHat });
+  }
+  if (cateringItems.length > 0) sections.push({ heading: "Catering", items: cateringItems });
+
   // Customer Support groups the customer record and the support inbox. Each
   // item appears only for the capability it needs, so a customer administrator
   // without chat access still gets the section.

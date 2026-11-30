@@ -35,6 +35,11 @@
 - [Stage 4D Testing and Acceptance Strategy](STAGE-4D-TESTING-AND-ACCEPTANCE-STRATEGY.md) — Invariants, per-module acceptance, permissions, exports, performance, responsive acceptance.
 - [Stage 4D Owner Decision Register](STAGE-4D-OWNER-DECISION-REGISTER.md) — D1–D14 with options, recommendations, blocking status and approval record.
 
+## Phase 12 — Event catering and bulk orders
+
+- [Phase 12 Design](PHASE-12-EVENT-CATERING-AND-BULK-ORDERS-DESIGN.md) — Existing components reused, schema additions, lifecycle mapping, permissions, missing business rules and test strategy.
+- [Phase 12 Implementation Report](PHASE-12-EVENT-CATERING-AND-BULK-ORDERS-IMPLEMENTATION-REPORT.md) — Workflows, migrations, payment/confirmation evidence, test and build results, limitations and requirement classification.
+
 ## Historical phase references
 
 Files named `PHASE-*.md` preserve decisions and implementation details from their original development phase. Some phase statements predate later updates. Use the current operating documents and `php artisan route:list --path=api` as the source of truth for the present system behavior.

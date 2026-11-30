@@ -10,6 +10,8 @@ const GalleryPage = lazy(() => import("@/pages/public/GalleryPage"));
 const ContactPage = lazy(() => import("@/pages/public/ContactPage"));
 const PaymentResultPage = lazy(() => import("@/pages/public/PaymentResultPage"));
 const OrderTrackingPage = lazy(() => import("@/pages/public/OrderTrackingPage"));
+const CateringRequestPage = lazy(() => import("@/pages/public/CateringRequestPage"));
+const CateringTrackPage = lazy(() => import("@/pages/public/CateringTrackPage"));
 
 // Admin Imports (Phase 4 Menu Management & Phase 5 Tables/QR)
 import AdminLayout from "@/components/admin/AdminLayout";
@@ -56,6 +58,10 @@ const OrganisationsPage = lazy(() => import("@/pages/customer/OrganisationsPage"
 const OrganisationDetailPage = lazy(() => import("@/pages/customer/OrganisationDetailPage"));
 const CustomerDocumentsPage = lazy(() => import("@/pages/customer/CustomerDocumentsPage"));
 const CustomerDocumentDetailPage = lazy(() => import("@/pages/customer/CustomerDocumentDetailPage"));
+const CustomerCateringPage = lazy(() => import("@/pages/customer/CustomerCateringPage"));
+const CustomerCateringDetailPage = lazy(() => import("@/pages/customer/CustomerCateringDetailPage"));
+const AdminCateringPage = lazy(() => import("@/pages/admin/AdminCateringPage"));
+const AdminCateringProductionPage = lazy(() => import("@/pages/admin/AdminCateringProductionPage"));
 const AdminCommercialDocumentsPage = lazy(() => import("@/pages/admin/AdminCommercialDocumentsPage"));
 const AdminCustomerCreditPage = lazy(() => import("@/pages/admin/AdminCustomerCreditPage"));
 const AdminRefundsPage = lazy(() => import("@/pages/admin/AdminRefundsPage"));
@@ -76,6 +82,8 @@ function App() {
         <Route path="menu" element={<MenuPage />} />
         <Route path="gallery" element={<GalleryPage />} />
         <Route path="contact" element={<ContactPage />} />
+        <Route path="catering" element={<CateringRequestPage />} />
+        <Route path="catering/track" element={<CateringTrackPage />} />
         <Route path="account/login" element={<CustomerLoginPage />} />
         <Route path="account/register" element={<CustomerRegisterPage />} />
         <Route path="account/password/forgot" element={<PasswordRecoveryPage accountType="customer" />} />
@@ -87,6 +95,8 @@ function App() {
         <Route path="account/deposits" element={<CustomerProtectedRoute><CustomerDepositsPage /></CustomerProtectedRoute>} />
         <Route path="account/documents" element={<CustomerProtectedRoute><CustomerDocumentsPage /></CustomerProtectedRoute>} />
         <Route path="account/documents/:documentType/:documentId" element={<CustomerProtectedRoute><CustomerDocumentDetailPage /></CustomerProtectedRoute>} />
+        <Route path="account/catering" element={<CustomerProtectedRoute><CustomerCateringPage /></CustomerProtectedRoute>} />
+        <Route path="account/catering/:reference" element={<CustomerProtectedRoute><CustomerCateringDetailPage /></CustomerProtectedRoute>} />
       </Route>
 
       {/* Phase 8: Public Delivery Ordering (outside PublicLayout for full-screen UX) */}
@@ -153,6 +163,8 @@ function App() {
         <Route path="payment-allocations" element={<ProtectedRoute requiredPermissions={["financials.allocations.view", "financials.allocations.manage"]}><AdminPaymentAllocationsPage /></ProtectedRoute>} />
         <Route path="customer-credit" element={<ProtectedRoute requiredPermissions={["financials.deposits.view", "financials.deposits.manage", "financials.customer_credit.view", "financials.customer_credit.manage"]}><AdminCustomerCreditPage /></ProtectedRoute>} />
         <Route path="commercial-documents" element={<ProtectedRoute requiredPermissions={["commercial_documents.view"]}><AdminCommercialDocumentsPage /></ProtectedRoute>} />
+        <Route path="catering" element={<ProtectedRoute requiredPermissions={["catering.requests.view", "catering.orders.view", "catering.production.view", "catering.quotations.manage"]}><AdminCateringPage /></ProtectedRoute>} />
+        <Route path="catering/production" element={<ProtectedRoute requiredPermissions={["catering.production.view", "catering.fulfilment.manage", "catering.orders.view"]}><AdminCateringProductionPage /></ProtectedRoute>} />
         <Route path="refunds" element={<ProtectedRoute requiredPermissions={["financials.refunds.view", "financials.refunds.initiate", "financials.refunds.approve"]}><AdminRefundsPage /></ProtectedRoute>} />
         <Route path="credit-notes" element={<ProtectedRoute requiredPermissions={["financials.credit_notes.view", "financials.credit_notes.create", "financials.credit_notes.approve"]}><AdminCreditNotesPage /></ProtectedRoute>} />
         <Route path="credit-reversals" element={<ProtectedRoute requiredPermissions={["financials.credit_reversals.view", "financials.credit_reversals.initiate", "financials.credit_reversals.approve"]}><AdminCreditReversalsPage /></ProtectedRoute>} />

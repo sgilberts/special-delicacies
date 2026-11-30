@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'customer_id',
     'organisation_id',
     'commercial_document_id',
+    'catering_request_id',
     'idempotency_key',
     'order_type',
     'restaurant_table_id',
