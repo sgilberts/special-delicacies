@@ -80,7 +80,9 @@ class CommercialDocumentService
             $locked->issued_by = $actor->id;
             $locked->updated_by = $actor->id;
             $locked->save();
-            $this->record($locked, $actor, null, 'issued', $old, $locked->status, $request);
+            // Append-only revision snapshot: the issued amounts and line items are
+            // frozen into the history trail even if later documents reference them.
+            $this->record($locked, $actor, null, 'issued', $old, $locked->status, $request, ['snapshot' => $this->snapshot($locked)]);
             return $locked->fresh(['lines', 'customer', 'organisation']);
         });
     }
@@ -143,6 +145,117 @@ class CommercialDocumentService
             $this->record($locked, $actor, null, $action, $old, $locked->status, $request, $reason ? ['reason' => $reason] : null);
             return $locked->fresh(['lines', 'customer', 'organisation']);
         });
+    }
+
+    /**
+     * Promote an accepted quotation into an invoice.
+     *
+     * The quotation is preserved untouched (status, revisions and history); the
+     * invoice is created as a draft that copies the quotation's line snapshots,
+     * totals and terms, and points back at the quotation through
+     * related_document_id. Repeated requests return the existing invoice, and a
+     * row lock on the quotation serialises concurrent promotions.
+     *
+     * @throws DomainException
+     */
+    public function promoteQuotation(User $actor, CommercialDocument $quotation, Request $request): CommercialDocument
+    {
+        return DB::transaction(function () use ($actor, $quotation, $request): CommercialDocument {
+            /** @var CommercialDocument $locked */
+            $locked = CommercialDocument::query()->lockForUpdate()->with('lines')->findOrFail($quotation->id);
+
+            if ($locked->document_type !== CommercialDocument::TYPE_QUOTATION) {
+                throw new DomainException('Only quotations can be promoted to an invoice.');
+            }
+
+            $existing = CommercialDocument::query()
+                ->where('related_document_id', $locked->id)
+                ->where('document_type', CommercialDocument::TYPE_INVOICE)
+                ->whereNotIn('status', [CommercialDocument::STATUS_CANCELLED, CommercialDocument::STATUS_VOIDED])
+                ->orderBy('id')
+                ->first();
+            if ($existing) {
+                return $existing->fresh(['lines', 'customer', 'organisation']);
+            }
+
+            if ($locked->status !== CommercialDocument::STATUS_ACCEPTED) {
+                throw new DomainException('Only an accepted quotation can be promoted to an invoice.');
+            }
+
+            $invoice = CommercialDocument::create([
+                'document_type' => CommercialDocument::TYPE_INVOICE,
+                'status' => CommercialDocument::STATUS_DRAFT,
+                'related_document_id' => $locked->id,
+                'customer_id' => $locked->customer_id,
+                'organisation_id' => $locked->organisation_id,
+                'currency' => $locked->currency,
+                'subtotal' => $locked->subtotal,
+                'discount_amount' => $locked->discount_amount,
+                'discount_description' => $locked->discount_description,
+                'tax_amount' => $locked->tax_amount,
+                'total' => $locked->total,
+                'notes' => $locked->notes,
+                'terms' => $locked->terms,
+                'created_by' => $actor->id,
+                'updated_by' => $actor->id,
+            ]);
+            $invoice->document_number = $this->numberFor($invoice);
+            $invoice->save();
+
+            foreach ($locked->lines as $line) {
+                $invoice->lines()->create([
+                    'menu_item_id' => $line->menu_item_id,
+                    'description' => $line->description,
+                    'detail' => $line->detail,
+                    'unit_of_measure' => $line->unit_of_measure,
+                    'quantity' => $line->quantity,
+                    'unit_price' => $line->unit_price,
+                    'discount_amount' => $line->discount_amount,
+                    'line_subtotal' => $line->line_subtotal,
+                    'tax_rate' => $line->tax_rate,
+                    'tax_amount' => $line->tax_amount,
+                    'line_total' => $line->line_total,
+                    'position' => $line->position,
+                ]);
+            }
+
+            $this->record($invoice, $actor, null, 'promoted_from_quotation', null, CommercialDocument::STATUS_DRAFT, $request, [
+                'quotation_id' => $locked->id,
+                'quotation_number' => $locked->document_number,
+                'snapshot' => $this->snapshot($invoice->fresh('lines')),
+            ]);
+            $this->record($locked, $actor, null, 'promoted_to_invoice', $locked->status, $locked->status, $request, [
+                'invoice_id' => $invoice->id,
+                'invoice_number' => $invoice->document_number,
+            ]);
+
+            return $invoice->fresh(['lines', 'customer', 'organisation']);
+        });
+    }
+
+    /** Append-only snapshot of the amounts and line items at an audit point. */
+    private function snapshot(CommercialDocument $document): array
+    {
+        $document->loadMissing('lines');
+
+        return [
+            'document_number' => $document->document_number,
+            'document_type' => $document->document_type,
+            'status' => $document->status,
+            'currency' => $document->currency,
+            'subtotal' => $document->subtotal,
+            'discount_amount' => $document->discount_amount,
+            'tax_amount' => $document->tax_amount,
+            'total' => $document->total,
+            'lines' => $document->lines->map(fn ($line) => [
+                'description' => $line->description,
+                'quantity' => $line->quantity,
+                'unit_price' => $line->unit_price,
+                'discount_amount' => $line->discount_amount,
+                'tax_amount' => $line->tax_amount,
+                'line_total' => $line->line_total,
+            ])->values()->all(),
+        ];
     }
 
     public function expireIfNeeded(CommercialDocument $document, ?Request $request = null): bool

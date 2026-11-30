@@ -15,8 +15,10 @@ import {
   AlertCircle,
   Loader2,
   CreditCard,
+  Building2,
 } from "lucide-react";
 import api, { cachedGet } from "@/lib/api";
+import customerApi from "@/lib/customerApi";
 import type { ApiResponse, DeliveryZone, PlacedOrder } from "@/types/api";
 import type { CartEntry } from "./DeliveryPage";
 import LoadingSpinner from "@/components/public/LoadingSpinner";
@@ -119,6 +121,9 @@ export default function DeliveryCheckoutPage() {
   const [gatewayName, setGatewayName] = useState("Paystack");
   const [paymentMethod, setPaymentMethod] = useState<"cash" | "gateway">("cash");
   const [customerEmail, setCustomerEmail] = useState("");
+  // DEC-03: organisations the signed-in customer may order for. Empty for guests.
+  const [organisations, setOrganisations] = useState<{ id: number; name: string; role: string }[]>([]);
+  const [organisationId, setOrganisationId] = useState("");
 
   const {
     register,
@@ -180,6 +185,22 @@ export default function DeliveryCheckoutPage() {
     return () => { cancelled = true; };
   }, [navigate]);
 
+  // Organisation ordering is optional: only signed-in customers who hold an
+  // order-placing role in an organisation see the selector. Guests continue
+  // with an ordinary personal order.
+  useEffect(() => {
+    if (!sessionStorage.getItem("special_delicacies_customer_token")) return;
+    let cancelled = false;
+    customerApi
+      .get<{ data: { id: number; name: string; role: string }[] }>("/customer/organisations")
+      .then((response) => {
+        if (cancelled) return;
+        setOrganisations(response.data.data.filter((organisation) => organisation.role === "owner" || organisation.role === "administrator"));
+      })
+      .catch(() => { /* Personal checkout still works without organisation data. */ });
+    return () => { cancelled = true; };
+  }, []);
+
   // Computed order totals
   const subtotal = useMemo(
     () => cartItems.reduce((sum, e) => sum + parseCurrency(e.item.price) * e.quantity, 0),
@@ -229,6 +250,7 @@ export default function DeliveryCheckoutPage() {
         delivery_address: values.delivery_address?.trim(),
       } : {}),
       customer_notes: values.customer_notes?.trim() || undefined,
+      ...(organisationId ? { organisation_id: Number(organisationId) } : {}),
       items: cartItems.map((e) => ({
         menu_item_id: e.menu_item_id,
         quantity: e.quantity,
@@ -332,6 +354,32 @@ export default function DeliveryCheckoutPage() {
                 <div className="flex items-start gap-3 px-4 py-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
                   <AlertCircle size={18} className="text-red-500 flex-shrink-0 mt-0.5" />
                   <p className="text-sm text-red-700 dark:text-red-400">{apiError}</p>
+                </div>
+              )}
+
+              {/* Section: Organisation (only for customers who may order for one) */}
+              {organisations.length > 0 && (
+                <div className="bg-white dark:bg-stone-800 rounded-xl p-5 border border-stone-200 dark:border-stone-700 space-y-3">
+                  <h2 className="font-semibold text-stone-900 dark:text-stone-100 flex items-center gap-2 text-sm uppercase tracking-wide">
+                    <Building2 size={15} style={{ color: "var(--color-accent)" }} />
+                    Who is this order for?
+                  </h2>
+                  <select
+                    aria-label="Order owner"
+                    value={organisationId}
+                    onChange={(event) => setOrganisationId(event.target.value)}
+                    className={`${inputClass} ${inputNormal}`}
+                  >
+                    <option value="">Myself (personal order)</option>
+                    {organisations.map((organisation) => (
+                      <option key={organisation.id} value={organisation.id}>{organisation.name}</option>
+                    ))}
+                  </select>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    {organisationId
+                      ? `This order will be placed for ${organisations.find((organisation) => String(organisation.id) === organisationId)?.name ?? "the selected organisation"}.`
+                      : "This order stays personal to your customer account."}
+                  </p>
                 </div>
               )}
 

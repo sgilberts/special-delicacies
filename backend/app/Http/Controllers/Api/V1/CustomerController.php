@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerAuditLog;
+use App\Models\Order;
+use App\Models\Organisation;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,6 +15,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use App\Services\ApiTokenSession;
 use App\Services\GhanaPhoneNumber;
+use App\Services\OrganisationOrderService;
 use Symfony\Component\HttpFoundation\Response;
 
 class CustomerController extends Controller
@@ -144,12 +147,49 @@ class CustomerController extends Controller
     {
         /** @var Customer $customer */
         $customer = $request->user();
-        $orders = $customer->orders()->with(['items', 'statusHistories'])->latest()->paginate(min(max($request->integer('per_page', 15), 1), 50));
+        $query = Order::query()->with(['items', 'statusHistories', 'organisation:id,name,reference']);
+        app(OrganisationOrderService::class)->applyCustomerVisibility($query, $customer);
+        $orders = $query->latest()->paginate(min(max($request->integer('per_page', 15), 1), 50));
 
-        return response()->json(['success' => true, 'data' => $orders->getCollection()->map(fn ($order) => [
+        return response()->json([
+            'success' => true,
+            'data' => $orders->getCollection()->map(fn (Order $order) => $this->orderRow($order)),
+            'meta' => $this->orderMeta($orders),
+        ]);
+    }
+
+    /**
+     * Organisation order history. The route middleware enforces an active
+     * membership plus the orders.view organisation permission.
+     */
+    public function organisationOrders(Request $request, Organisation $organisation): JsonResponse
+    {
+        $orders = Order::query()
+            ->where('organisation_id', $organisation->id)
+            ->with(['items', 'statusHistories', 'organisation:id,name,reference'])
+            ->latest()
+            ->paginate(min(max($request->integer('per_page', 15), 1), 50));
+
+        return response()->json([
+            'success' => true,
+            'data' => $orders->getCollection()->map(fn (Order $order) => $this->orderRow($order)),
+            'meta' => $this->orderMeta($orders),
+        ]);
+    }
+
+    private function orderRow(Order $order): array
+    {
+        return [
             'id' => $order->id,
             'order_number' => $order->order_number,
             'order_type' => $order->order_type,
+            'ownership' => $order->organisation_id ? 'organisation' : 'personal',
+            'organisation' => $order->organisation ? [
+                'id' => $order->organisation->id,
+                'name' => $order->organisation->name,
+                'reference' => $order->organisation->reference,
+            ] : null,
+            'commercial_document_id' => $order->commercial_document_id,
             'status' => $order->status,
             'payment_status' => $order->payment_status,
             'subtotal' => $order->subtotal,
@@ -168,12 +208,17 @@ class CustomerController extends Controller
                 'status' => $history->new_status,
                 'created_at' => $history->created_at,
             ]),
-        ]), 'meta' => [
+        ];
+    }
+
+    private function orderMeta($orders): array
+    {
+        return [
             'current_page' => $orders->currentPage(),
             'last_page' => $orders->lastPage(),
             'per_page' => $orders->perPage(),
             'total' => $orders->total(),
-        ]]);
+        ];
     }
 
     public function logout(Request $request): JsonResponse

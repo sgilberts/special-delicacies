@@ -35,4 +35,27 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | SMS OTP delivery (DEC-08)
+    |--------------------------------------------------------------------------
+    |
+    | Customer phone verification is delivered through Arkesel. Set
+    | SMS_PROVIDER=arkesel and provide the API key and registered sender ID to
+    | enable delivery; when they are absent the application refuses to send
+    | (UnavailableSmsOtpDelivery) instead of pretending a code was delivered.
+    |
+    */
+    'sms' => [
+        'provider' => env('SMS_PROVIDER', 'none'),
+        'endpoint' => env('ARKESEL_SMS_ENDPOINT', 'https://sms.arkesel.com/api/v2/sms/send'),
+        'timeout' => (int) env('SMS_TIMEOUT_SECONDS', 10),
+        'connect_timeout' => (int) env('SMS_CONNECT_TIMEOUT_SECONDS', 5),
+        'arkesel' => [
+            'api_key' => env('ARKESEL_SMS_API_KEY'),
+            'sender_id' => env('ARKESEL_SMS_SENDER_ID'),
+            'sandbox' => filter_var(env('ARKESEL_SMS_SANDBOX', false), FILTER_VALIDATE_BOOLEAN),
+        ],
+    ],
+
 ];
