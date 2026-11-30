@@ -260,6 +260,22 @@ class SchoolQuotationService
             }
         }
 
+        // One delivery charge per actual delivery occurrence, exactly as the
+        // invoice charges it: a quotation the school accepts must total the same
+        // as the invoice it is promoted to. Collection occurrences are free.
+        foreach (SchoolMealOrderService::deliveryBreakdown($schoolOrder) as $delivery) {
+            $feeMinor = PaymentAllocationService::toMinorUnits((string) $delivery['delivery_fee']);
+            if ($feeMinor <= 0) {
+                continue;
+            }
+            $lines[] = [
+                'description' => 'Delivery — '.$delivery['service_date'].($delivery['delivery_zone'] ? ' — '.$delivery['delivery_zone'] : ''),
+                'detail' => trim(($delivery['delivery_location'] ?? $delivery['delivery_address'] ?? 'Delivery').' · occurrence #'.$delivery['id']),
+                'quantity' => 1,
+                'unit_price' => PaymentAllocationService::formatMinorUnits($feeMinor),
+            ];
+        }
+
         return $lines;
     }
 
