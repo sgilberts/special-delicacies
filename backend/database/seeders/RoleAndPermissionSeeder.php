@@ -287,6 +287,17 @@ class RoleAndPermissionSeeder extends Seeder
             ['name' => 'View Corporate Orders', 'slug' => 'corporate_orders.view', 'description' => 'View corporate weekly meal orders, recipients and balances'],
             ['name' => 'Manage Corporate Orders', 'slug' => 'corporate_orders.manage', 'description' => 'Update corporate order planning, internal notes and invoices'],
             ['name' => 'Approve Corporate Orders', 'slug' => 'corporate_orders.approve', 'description' => 'Record restaurant-side approval decisions on corporate orders'],
+
+            // Phase 15: reservations and venue booking. Listed here so a re-seed
+            // keeps the grant matrix defined by the Phase 15 migration instead of
+            // syncing these permissions away from the admin and waiter roles.
+            ['name' => 'View Reservations', 'slug' => 'reservations.view', 'description' => 'View reservations, allocations and the booking calendar'],
+            ['name' => 'Manage Reservations', 'slug' => 'reservations.manage', 'description' => 'Create, modify, reallocate and complete reservations'],
+            ['name' => 'Approve Reservations', 'slug' => 'reservations.approve', 'description' => 'Approve, decline and confirm reservation requests and whole-venue bookings'],
+            ['name' => 'Cancel Reservations', 'slug' => 'reservations.cancel', 'description' => 'Cancel reservations and release their resources'],
+            ['name' => 'Manage Reservation Resources', 'slug' => 'reservations.resources.manage', 'description' => 'Manage tables, seating areas and booking eligibility'],
+            ['name' => 'View Reservation Financials', 'slug' => 'reservations.financials.view', 'description' => 'View reservation prices, deposits, payments and balances'],
+            ['name' => 'Manage Reservation Deposits', 'slug' => 'reservations.deposits.manage', 'description' => 'Set category deposit defaults, override a reservation deposit and set reservation prices'],
         ];
 
         $permissionModels = [];
@@ -333,6 +344,9 @@ class RoleAndPermissionSeeder extends Seeder
                     'orders.confirm',
                     'orders.deliver',
                     'orders.complete',
+                    'reservations.view',
+                    'reservations.manage',
+                    'reservations.cancel',
                 ],
             ],
             'kitchen-staff' => [

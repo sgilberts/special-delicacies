@@ -101,4 +101,27 @@ class ReservationAuthorizationTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.hold_minutes', 45);
     }
+
+    /**
+     * A fresh install runs migrations and then seeds the roles. The seeder syncs
+     * each role to its own list, so it must carry the Phase 15 reservation
+     * permissions or the documented grant matrix is lost on deployment.
+     */
+    public function test_the_shipped_role_seeder_keeps_the_reservation_permission_matrix(): void
+    {
+        $this->seed(\Database\Seeders\RoleAndPermissionSeeder::class);
+
+        $admin = \App\Models\Role::where('slug', 'admin')->firstOrFail();
+        $waiter = \App\Models\Role::where('slug', 'waiter-waitress')->firstOrFail();
+
+        $this->assertTrue($admin->hasPermission('reservations.approve'));
+        $this->assertTrue($admin->hasPermission('reservations.deposits.manage'));
+
+        $this->assertTrue($waiter->hasPermission('reservations.view'));
+        $this->assertTrue($waiter->hasPermission('reservations.manage'));
+        $this->assertTrue($waiter->hasPermission('reservations.cancel'));
+        $this->assertFalse($waiter->hasPermission('reservations.approve'));
+        $this->assertFalse($waiter->hasPermission('reservations.financials.view'));
+        $this->assertFalse($waiter->hasPermission('reservations.deposits.manage'));
+    }
 }
