@@ -115,6 +115,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/invoices', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'invoice');
             Route::get('/invoices/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'invoice');
             Route::get('/invoices/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'invoice');
+            Route::get('/invoices/{commercialDocument}/payment-schedule', [CustomerCommercialDocumentController::class, 'schedule'])->defaults('type', 'invoice');
             Route::get('/credit', [CustomerCreditController::class, 'index']);
             Route::get('/deposits', [CustomerDepositController::class, 'index']);
             Route::get('/deposits/options', [CustomerDepositController::class, 'options']);
@@ -132,6 +133,8 @@ Route::prefix('v1')->group(function () {
             Route::patch('/', [OrganisationController::class, 'update'])->middleware(EnsureOrganisationPermission::class.':profile.update');
             Route::patch('/status', [OrganisationController::class, 'updateStatus'])->middleware(EnsureOrganisationPermission::class.':status.manage');
             Route::get('/members', [OrganisationController::class, 'members'])->middleware(EnsureOrganisationPermission::class.':members.view');
+            // DEC-03: organisation order history, gated by the orders.view organisation permission.
+            Route::get('/orders', [CustomerController::class, 'organisationOrders'])->middleware(EnsureOrganisationPermission::class.':orders.view');
             Route::get('/invitations', [OrganisationInvitationController::class, 'organisationIndex'])->middleware(EnsureOrganisationPermission::class.':members.manage');
             Route::post('/invitations', [OrganisationInvitationController::class, 'invite'])->middleware([EnsureOrganisationPermission::class.':members.manage', 'throttle:10,1']);
             Route::delete('/invitations/{invitation}', [OrganisationInvitationController::class, 'cancel'])->middleware(EnsureOrganisationPermission::class.':members.manage');
@@ -515,6 +518,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/{commercialDocument}/issue', [CommercialDocumentController::class, 'issue'])->middleware('permission:commercial_documents.issue');
             Route::post('/{commercialDocument}/cancel', [CommercialDocumentController::class, 'cancel'])->middleware('permission:commercial_documents.manage');
             Route::post('/{commercialDocument}/void', [CommercialDocumentController::class, 'void'])->middleware('permission:commercial_documents.void');
+            Route::post('/{commercialDocument}/promote', [CommercialDocumentController::class, 'promote'])->middleware(['permission:commercial_documents.manage', 'throttle:30,1']);
+            Route::get('/{commercialDocument}/payment-schedule', [CommercialDocumentController::class, 'paymentSchedule'])->middleware('permission:commercial_documents.view');
+            Route::put('/{commercialDocument}/payment-schedule', [CommercialDocumentController::class, 'updatePaymentSchedule'])->middleware(['permission:commercial_documents.manage', 'throttle:30,1']);
         });
 
         // Phase 9: Restaurant Website Content Management

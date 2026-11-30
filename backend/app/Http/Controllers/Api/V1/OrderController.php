@@ -102,13 +102,17 @@ class OrderController extends Controller
             }
 
             $orderData = $request->validated();
+            if (! empty($orderData['organisation_id'])
+                && ! ($authenticated instanceof Customer && $authenticated->is_active)) {
+                return response()->json(['success' => false, 'message' => 'Sign in with your customer account to place an organisation order.'], 403);
+            }
             if ($authenticated instanceof Customer && $authenticated->is_active) {
                 $orderData['customer_id'] = $authenticated->id;
             }
 
             $order = $this->orderService->createOrder($orderData, $authenticated instanceof User ? $authenticated : null);
 
-            $order->load(['items', 'table', 'statusHistories']);
+            $order->load(['items', 'table', 'statusHistories', 'organisation:id,name,reference']);
             $checkoutUrl = null;
             if ($order->payment_method === Order::PAYMENT_METHOD_GATEWAY && $order->payment_status !== Order::PAYMENT_STATUS_PAID) {
                 $checkoutUrl = $this->paymentService->initialize($order);

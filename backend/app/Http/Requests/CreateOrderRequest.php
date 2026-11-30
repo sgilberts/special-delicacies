@@ -61,6 +61,8 @@ class CreateOrderRequest extends FormRequest
             'delivery_fee_payment_method' => ['sometimes', 'required_if:order_type,'.Order::TYPE_DELIVERY, 'in:online,cash_on_delivery'],
             'delivery_address' => ['required_if:order_type,'.Order::TYPE_DELIVERY, 'nullable', 'string', 'max:500'],
             'customer_notes' => ['nullable', 'string', 'max:1000'],
+            'organisation_id' => ['nullable', 'integer', 'exists:organisations,id'],
+            'commercial_document_id' => ['nullable', 'integer', 'exists:commercial_documents,id'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.menu_item_id' => ['required', 'integer', 'exists:menu_items,id'],
             'items.*.quantity' => ['required', 'integer', 'min:1'],

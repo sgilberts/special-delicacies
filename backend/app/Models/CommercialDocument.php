@@ -53,4 +53,12 @@ class CommercialDocument extends Model
     public function creditNotes(): HasMany { return $this->hasMany(self::class, 'related_document_id'); }
     public function lines(): HasMany { return $this->hasMany(CommercialDocumentLine::class)->orderBy('position'); }
     public function histories(): HasMany { return $this->hasMany(CommercialDocumentHistory::class)->orderBy('created_at')->orderBy('id'); }
+    public function paymentSchedules(): HasMany { return $this->hasMany(CommercialDocumentPaymentSchedule::class)->orderBy('position')->orderBy('id'); }
+    public function orders(): HasMany { return $this->hasMany(Order::class); }
+
+    /** Invoice promoted from this quotation, if one was created. */
+    public function promotedInvoice(): HasOne
+    {
+        return $this->hasOne(self::class, 'related_document_id')->where('document_type', self::TYPE_INVOICE);
+    }
 }

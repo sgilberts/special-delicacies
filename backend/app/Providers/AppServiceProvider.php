@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Contracts\SmsOtpDelivery;
+use App\Services\Sms\ArkeselSmsOtpDelivery;
 use App\Services\UnavailableSmsOtpDelivery;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -16,7 +17,27 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        $this->app->bind(SmsOtpDelivery::class, UnavailableSmsOtpDelivery::class);
+        // DEC-08: Arkesel is the only configured SMS OTP provider. Without the
+        // provider selection and its credentials the app refuses to send rather
+        // than falling back to a fake successful delivery.
+        $this->app->bind(SmsOtpDelivery::class, function (): SmsOtpDelivery {
+            $provider = strtolower(trim((string) config('services.sms.provider', '')));
+            $apiKey = trim((string) config('services.sms.arkesel.api_key', ''));
+            $senderId = trim((string) config('services.sms.arkesel.sender_id', ''));
+
+            if ($provider === 'arkesel' && $apiKey !== '' && $senderId !== '') {
+                return new ArkeselSmsOtpDelivery(
+                    $apiKey,
+                    $senderId,
+                    (string) config('services.sms.endpoint'),
+                    (bool) config('services.sms.arkesel.sandbox', false),
+                    (int) config('services.sms.timeout', 10),
+                    (int) config('services.sms.connect_timeout', 5),
+                );
+            }
+
+            return new UnavailableSmsOtpDelivery();
+        });
     }
 
     /**

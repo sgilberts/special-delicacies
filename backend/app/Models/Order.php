@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'order_number',
     'customer_id',
+    'organisation_id',
+    'commercial_document_id',
     'idempotency_key',
     'order_type',
     'restaurant_table_id',
@@ -129,6 +131,26 @@ class Order extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    /**
+     * Organisation that owns this order. NULL for personal and guest orders.
+     * The association is fixed at creation and is never reassigned.
+     */
+    public function organisation(): BelongsTo
+    {
+        return $this->belongsTo(Organisation::class);
+    }
+
+    /** Canonical commercial document this order settles, when one was selected. */
+    public function commercialDocument(): BelongsTo
+    {
+        return $this->belongsTo(CommercialDocument::class);
+    }
+
+    public function isOrganisationOrder(): bool
+    {
+        return $this->organisation_id !== null;
     }
 
     /**

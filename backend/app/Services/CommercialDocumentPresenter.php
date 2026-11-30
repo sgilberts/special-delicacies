@@ -16,6 +16,7 @@ class CommercialDocumentPresenter
             'document_number' => $document->document_number,
             'document_type' => $document->document_type,
             'status' => $document->status,
+            'related_document_id' => $document->related_document_id,
             'customer' => $document->customer ? ['id' => $document->customer->id, 'name' => $document->customer->name, 'email' => $document->customer->email, 'phone' => $document->customer->phone] : null,
             'organisation' => $document->organisation ? ['id' => $document->organisation->id, 'name' => $document->organisation->name, 'reference' => $document->organisation->reference] : null,
             'issue_date' => $document->issue_date?->toDateString(),
