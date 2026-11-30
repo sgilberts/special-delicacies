@@ -17,7 +17,10 @@ use Illuminate\Support\Facades\DB;
 
 class CommercialDocumentService
 {
-    public function __construct(private readonly OrganisationAuthorization $organisationAuthorization) {}
+    public function __construct(
+        private readonly OrganisationAuthorization $organisationAuthorization,
+        private readonly CommercialDocumentNotifier $notifier,
+    ) {}
 
     public function create(User $actor, array $input, Request $request): CommercialDocument
     {
@@ -83,7 +86,14 @@ class CommercialDocumentService
             // Append-only revision snapshot: the issued amounts and line items are
             // frozen into the history trail even if later documents reference them.
             $this->record($locked, $actor, null, 'issued', $old, $locked->status, $request, ['snapshot' => $this->snapshot($locked)]);
-            return $locked->fresh(['lines', 'customer', 'organisation']);
+
+            // Phase 16 — customer delivery of the issued document. The notifier
+            // logs and swallows transport failures, so a delivery problem can
+            // never roll back an issue or corrupt the document.
+            $fresh = $locked->fresh(['lines', 'customer', 'organisation']);
+            $this->notifier->issued($fresh);
+
+            return $fresh;
         });
     }
 

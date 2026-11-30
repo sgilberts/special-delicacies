@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\CustomerAddressController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\CustomerCreditController;
 use App\Http\Controllers\Api\V1\CustomerDepositController;
+use App\Http\Controllers\Api\V1\CustomerPaymentController;
 use App\Http\Controllers\Api\V1\CustomerCommercialDocumentController;
 use App\Http\Controllers\Api\V1\OrganisationController;
 use App\Http\Controllers\Api\V1\OrganisationInvitationController;
@@ -241,6 +242,10 @@ Route::prefix('v1')->group(function () {
             Route::get('/invoices/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'invoice');
             Route::get('/invoices/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'invoice');
             Route::get('/invoices/{commercialDocument}/payment-schedule', [CustomerCommercialDocumentController::class, 'schedule'])->defaults('type', 'invoice');
+            // Phase 16: verified payment history and receipts for the customer's
+            // own account and organisations where financial access is granted.
+            Route::get('/payments', [CustomerPaymentController::class, 'index']);
+            Route::get('/payments/{payment}/receipt', [CustomerPaymentController::class, 'receipt'])->whereNumber('payment');
             Route::get('/credit', [CustomerCreditController::class, 'index']);
             Route::get('/deposits', [CustomerDepositController::class, 'index']);
             Route::get('/deposits/options', [CustomerDepositController::class, 'options']);

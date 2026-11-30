@@ -106,6 +106,16 @@ export default function AdminCommercialDocumentsPage() {
   async function saveSchedule(event: FormEvent) {
     event.preventDefault();
     if (!selected) return;
+    // Changing terms on a document that already carries a schedule is an
+    // amendment: the backend preserves the previous milestones and the reason
+    // in the append-only document history.
+    const isAmendment = (schedule?.schedules.length ?? 0) > 0 && selected.status !== "draft";
+    let reason: string | null = null;
+    if (isAmendment) {
+      const input = window.prompt("Reason for amending the agreed payment schedule?");
+      if (input === null) return;
+      reason = input.trim() || null;
+    }
     setBusy(true); setError(""); setNotice("");
     try {
       const schedules = scheduleRows.map(row => {
@@ -116,8 +126,8 @@ export default function AdminCommercialDocumentsPage() {
           ...(value.endsWith("%") ? { percentage: value.slice(0, -1).trim() } : { amount: value || "0.00" }),
         };
       });
-      const response = await api.put<{ data: Schedule }>(`/admin/commercial-documents/${selected.id}/payment-schedule`, { schedules });
-      setSchedule(response.data.data); setNotice(`Payment schedule saved for ${selected.document_number}.`);
+      const response = await api.put<{ data: Schedule }>(`/admin/commercial-documents/${selected.id}/payment-schedule`, { schedules, reason });
+      setSchedule(response.data.data); setNotice(`Payment schedule ${isAmendment ? "amended" : "saved"} for ${selected.document_number}.`);
     } catch (exception: unknown) { const message = (exception as { response?: { data?: { message?: string } } }).response?.data?.message; setError(message || "Could not save the payment schedule. Scheduled amounts must add up to the document total."); }
     finally { setBusy(false); }
   }
@@ -135,8 +145,8 @@ export default function AdminCommercialDocumentsPage() {
           <input aria-label="Amount or percentage" placeholder="e.g. 300.00 or 30%" value={row.value} onChange={event => setScheduleRows(rows => rows.map((item, position) => position === index ? { ...item, value: event.target.value } : item))} className="min-h-10 rounded-lg border bg-[var(--color-input-background)] px-2 text-sm" style={{ borderColor: "var(--color-border)" }} />
           <button type="button" onClick={() => setScheduleRows(rows => rows.length > 1 ? rows.filter((_, position) => position !== index) : rows)} className="min-h-10 rounded-lg border px-3 text-sm" style={{ borderColor: "var(--color-border)" }}>Remove</button>
         </div>)}
-        <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setScheduleRows(rows => [...rows, { kind: "instalment", due_date: "", value: "" }])} className="min-h-10 rounded-lg border px-3 text-sm font-semibold" style={{ borderColor: "var(--color-border)" }}>Add row</button><button disabled={busy} className="min-h-10 rounded-lg bg-[var(--color-accent)] px-4 text-sm font-bold text-white disabled:opacity-50">Save schedule</button></div>
-        <p className="text-xs text-[var(--color-text-secondary)]">Enter a fixed amount (300.00) or a percentage of the total (30%). Scheduled amounts must add up to {selected.currency} {selected.total}.</p>
+        <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setScheduleRows(rows => [...rows, { kind: "instalment", due_date: "", value: "" }])} className="min-h-10 rounded-lg border px-3 text-sm font-semibold" style={{ borderColor: "var(--color-border)" }}>Add row</button><button disabled={busy} className="min-h-10 rounded-lg bg-[var(--color-accent)] px-4 text-sm font-bold text-white disabled:opacity-50">{(schedule?.schedules.length ?? 0) > 0 && selected.status !== "draft" ? "Amend schedule" : "Save schedule"}</button></div>
+        <p className="text-xs text-[var(--color-text-secondary)]">Enter a fixed amount (300.00) or a percentage of the total (30%). Scheduled amounts must add up to {selected.currency} {selected.total}; the last percentage milestone absorbs any rounding remainder. Paid amounts always come from verified payments, never from this plan.</p>
       </form>}
     </div>;
   }
