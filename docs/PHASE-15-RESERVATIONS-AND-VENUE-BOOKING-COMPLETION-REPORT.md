@@ -1,8 +1,12 @@
 # Phase 15 — Reservations, Table Management and Whole-Venue Booking — Completion Report
 
-**Branch:** `reservation-booking-module`
+**Branch:** `reservation-booking-module` (implementation), then `finalize-reservation-policy` (Phase 15.10 finalization)
 **Baseline:** Phase 14 accepted; HEAD `17c728a` with a clean working tree at the start of this phase.
-**Classification:** **CONDITIONALLY READY** (see §33).
+**Classification:** **CONDITIONALLY READY** (see §33 for the implementation phase and §47 for the final Phase 15.10 classification).
+
+> **Part II (§34–§47)** records the Phase 15.10 finalization: PR #28 review, the reservation business-policy decisions, the outstanding authenticated browser acceptance, hold-expiration and payment evidence, and the final acceptance classification. Where Part II states a different verification status from §26–§30, Part II is authoritative because it was produced later against the merged code.
+>
+> The policy analysis itself lives in `docs/PHASE-15-RESERVATION-BUSINESS-POLICY-DECISIONS.md`.
 
 ---
 
@@ -198,3 +202,209 @@ All previously accepted phases remain intact (full regression suite green). Chan
 **CONDITIONALLY READY**
 
 Core reservation workflows, availability/conflict rules, whole-venue exclusivity, multi-day bookings, configurable deposit calculation, verified-payment logic, authorization, audit and regression tests pass with evidence (SQLite feature tests, MySQL 8.4 parallel-process concurrency tests, frontend build, browser verification of the public journey). The remaining items are explicitly documented and non-blocking for owner review: owner policy decisions (§30), no live gateway transaction, login-gated admin/customer screens not browser-verified, real-time broadcasting not demonstrated, and reminders not implemented. No formal owner acceptance is claimed.
+
+---
+
+# Part II — Phase 15.10 finalization
+
+**Task:** finalize the reservation business policies, complete the outstanding acceptance verification and produce the evidence for the owner's acceptance decision.
+**Constraint honoured:** Phase 16 not started, PR #28 not modified or merged again, nothing deployed, no policy value changed without approval.
+
+## 34. Repository and branch state
+
+- Working branch: `finalize-reservation-policy`, based on `486dc0a` (`Merge pull request #28 from sgilberts/reservation-booking-module`), which is also the current `main`.
+- Working tree at the start of the task: **clean**. No uncommitted work existed to preserve, and no reset, clean, stash, revert, force-push or history rewrite was used.
+- The Phase 15 implementation and its report were present and unchanged; the migrations `2026_11_30_400001`–`400003` were already applied in the sandbox database.
+- Stage 4A allocations, Stage 4B deposits/credit and Stage 4C refunds/credit notes are present and were exercised by the regression suite (§43).
+
+## 35. PR #28 review
+
+| Item | Value |
+| --- | --- |
+| Title | Implement Phase 15: Reservation & Venue Booking Module |
+| State | **MERGED** at 2026-11-30T22:28:09Z (before this task; it was not merged, modified or reopened here) |
+| Source → target | `reservation-booking-module` → `main` |
+| Head commit | `d657ae05c2f4171cb585893e4bf824b2eee0d48f` — “Implement Phase 15 reservation booking system” |
+| Merge commit | `486dc0a` |
+| Size | 54 files, +7,426 / −19 |
+| New migrations | 3, all additive (`400001` resources/categories/locks, `400002` reservations/allocations/events/deposit changes + `payment_transactions` link, `400003` reservation permissions) |
+| Financial changes | `payment_transactions.order_id` relaxed to nullable, new nullable `reservation_id` + index, purpose `reservation_deposit`; `GatewayPaymentService` reservation deposit initialise/verify/webhook branches. No new ledger, no change to Stage 4A/4B/4C tables |
+| Authorization changes | 7 new permissions, granted to admin/super-admin, waiter view/manage/cancel; middleware on every new route; financial fields stripped server-side |
+| Phase 16 content | **None** — no quotation-engine, payment-orchestration or accounting work is present in the diff |
+| Unexpected/unrelated changes | Only additive edits to existing files: `RestaurantTable` fields, table request validation, `routes/api.php`, `routes/console.php`, `DatabaseSeeder`, `App.tsx`, `AdminLayout`, `PublicHeader`, `AdminTablesPage`, `types/api.ts`. Nothing was removed or renamed |
+| Remaining risk in the diff | The seeder defect in §36 (found in this task, fixed here); no reservation broadcast events; deposit percentages ship at 0 % |
+
+## 36. Defect found and fixed in this task
+
+**Defect — a fresh install strips the reservation permissions from the admin and waiter roles.**
+`RoleAndPermissionSeeder` re-syncs every role to a hard-coded permission list. That list did not contain any `reservations.*` slug, so after `migrate` + `db:seed` (the exact sequence the environment's `setup` service runs) the `admin` and `waiter-waitress` roles lost the Phase 15 grants created by migration `400003`. Only `super-admin` kept them, because it receives every permission row in the database.
+
+Reproduction before the fix, in the running application: the seeded waiter account received `403` on `GET /api/v1/admin/reservations`, `GET /api/v1/admin/reservations/settings` and every reservation action — i.e. the approved permission matrix did not survive deployment.
+
+**Fix (2 files):**
+
+- `backend/database/seeders/RoleAndPermissionSeeder.php` — the seven Phase 15 permissions added to the catalogue, and `reservations.view`, `reservations.manage`, `reservations.cancel` added to the waiter role.
+- `backend/tests/Feature/ReservationAuthorizationTest.php` — `test_the_shipped_role_seeder_keeps_the_reservation_permission_matrix()` seeds the shipped seeder and asserts admin has `reservations.approve` / `reservations.deposits.manage`, waiter has view/manage/cancel, and waiter does **not** have approve, financials or deposit management.
+
+**Verification after the fix** (`ReservationAuthorizationTest`: 7 passed, 31 assertions; and against the running application after re-seeding roles):
+
+| Check | Result |
+| --- | --- |
+| Waiter `GET /admin/reservations` | `200`, 5 rows, `financials` stripped on every row |
+| Waiter `GET /admin/reservations/settings` | `200` |
+| Waiter `PUT /admin/reservations/settings` | `403` |
+| Waiter `PUT /admin/reservations/{id}/deposit` | `403` |
+| Waiter `POST /admin/seating-areas` | `403` |
+| Browser: waiter opens list and reservation drawer | list and drawer open; **no** FINANCIALS block, **no** DEPOSIT OVERRIDE controls |
+
+No permission was granted to make a screen reachable: the fix restores the matrix that the Phase 15 migration and design document already define, and the waiter is still denied approval, financials and deposit configuration.
+
+## 37. Business policy decisions
+
+Full analysis, source references, database fields, recommendations, financial implications and the exact owner questions are in **`docs/PHASE-15-RESERVATION-BUSINESS-POLICY-DECISIONS.md`**.
+
+| Policy | Current value | Classification | Owner decision |
+| --- | --- | --- | --- |
+| Deposit percentages | 0.00 % on all three categories; `quote` pricing | Category default **CONFIGURABLE**, per-reservation override + snapshot **IMPLEMENTED** | **Required** |
+| Hold duration | 30 minutes | **IMPLEMENTED** + **CONFIGURABLE** | **Required** (confirm or change) |
+| Setup/cleanup buffers | 0 minutes global; per-category supported at booking | **IMPLEMENTED**; per-resource buffers **REQUIRES IMPLEMENTATION**; search/creation buffer inconsistency **REQUIRES IMPLEMENTATION (small)** | **Required** |
+| Cancellation / refund / forfeiture | customer deadline 24 h; no automatic refund or forfeiture; Stage 4C reuse | Cancellation **IMPLEMENTED**; forfeiture **REQUIRES IMPLEMENTATION** | **Required** |
+| Guest deposit refund | blocked by the Stage 4C identified-payer guard | Traceability **IMPLEMENTED**; linking **REQUIRES IMPLEMENTATION** | **Required** |
+| Multi-day venue pricing | staff-set total, optional `quotation_id` | **IMPLEMENTED**; per-day pricing **REQUIRES IMPLEMENTATION** | **Required** |
+| Table combinations | atomic multi-table allocation, cross-area allowed unless an area is chosen | **IMPLEMENTED** | **Required** |
+
+**Configuration changes made: none.** Every provisional value (30-minute hold, 0-minute buffer, 0 % deposits, `quote` pricing, 24-hour deadline, 60/240-minute duration, 365-day advance, 30-day venue length) is unchanged. The only code change in this part is the seeder permission fix in §36.
+
+## 38. Authenticated browser acceptance
+
+Preview browser against the sandbox stack (`web` host port 3000, `api` host port 8000), desktop preset and mobile preset.
+
+**Customer (authenticated test account, created through the app's own registration endpoint and signed in through `/account/login`):**
+
+| Check | Status |
+| --- | --- |
+| Customer reservation list (`/account/reservations`) | **pass** — the booking appeared with type, date, guests, status and payment label |
+| Reservation detail (`/account/reservations/{reference}`) | **pass** — status, allocation, financial block, manage actions |
+| Reservation status page (`/reservations/{reference}`) | **pass** — `Confirmed` for a 0 % booking; `Awaiting deposit` with the hold deadline for a deposit booking |
+| Deposit status | **pass** — total GH₵ 200.00, deposit 20 % = GH₵ 40.00, outstanding GH₵ 40.00, “Deposit pending” |
+| Access restrictions | **pass** — own list `200`; another customer's reservation `404` with no data leak; guest lookup without a token `403/404`; wrong token `404` |
+| Customer modification | **pass** — “Send request” created a modification request and showed the confirmation notice |
+| Customer cancellation | **pass** — cancelled from the detail page; page reported “Your reservation has been cancelled.” and status showed `Cancelled` |
+| Responsive behaviour | **pass** — mobile preset, no horizontal overflow, layout intact |
+
+**Staff (separate accounts, existing seeded roles, no extra permissions granted):**
+
+| Check | Status |
+| --- | --- |
+| Reservation administration list + stats | **pass** (super-admin and waiter) |
+| Calendar (7-day, day-grouped entries) | **pass** |
+| Reservation detail drawer | **pass** (contact, allocation, hold, financials, history) |
+| Approval of a pending whole-venue request | **pass** — history showed `submitted → pending` then `approved → confirmed` |
+| Decline / rejection | **not automatically verified** — the drawer uses a native `window.prompt` for the reason, which the automation cannot answer; the decline path is covered by `ReservationBookingTest::test_staff_approve_decline_and_complete_reservations` |
+| Table allocation and reallocation | **pass** — allocation changed from `Garden T-A2` to `Garden T-A1, Garden T-A2` and the change was recorded |
+| Deposit override | **pass** — 0 % → 25 % with reason, applied and recorded in the drawer's history |
+| Price override | **not automatically verified in the browser** — covered by `ReservationDepositTest::test_price_and_deposit_changes_are_recorded_as_history` |
+| Seating-area and resource management | **pass** — an area and two bookable tables were created through the UI and appeared on `/admin/tables` |
+| Permission-denied behaviour | **pass** — waiter list/drawer open with no financial block and no deposit controls; settings write, deposit write and seating-area create all `403` |
+
+## 39. Hold-expiration evidence
+
+Controlled data only; the record was created for the test and deleted afterwards.
+
+1. With the table category temporarily set to per-guest GH₵ 100 / 20 % deposit, a booking (`RSV-261130-XUDPCK`) was created for GH₵ 200 with a GH₵ 40 deposit: status `awaiting_payment`, `hold_expires_at = 23:16`, and the customer status page showed “Your table is temporarily held until 23:16. Pay the deposit to confirm it.” — the hold is never presented as a confirmation.
+2. With the hold still live, the table was blocked for that window.
+3. The hold was moved into the past for that record only. Availability immediately reported the table **available** again (release is status-derived, not sweep-dependent), and `reservations:expire-holds` reported “Expired 1 reservation hold(s)”.
+4. After the sweep: status `expired`, `expired_at` set, events `submitted → awaiting_payment` then `hold_expired → expired`; the table remained available for a new booking.
+5. Concurrent payment and expiry: covered by `ReservationConcurrencyTest::test_duplicate_payment_callbacks_credit_the_deposit_once` (MySQL 8.4.13, forked processes) and by the late-payment behaviour in `ReservationDepositTest::test_a_late_payment_is_recorded_but_never_auto_confirms_an_expired_hold` — money is recorded, the reservation never auto-confirms, and staff/customer are notified.
+
+## 40. Payment verification evidence
+
+| Scenario | Evidence |
+| --- | --- |
+| Payment initiation | `ReservationDepositTest` with `Http::fake` — one pending `reservation_deposit` transaction, checkout URL returned |
+| Gateway return handling | the status page verifies server-side on return; a redirect alone confirms nothing (code + test) |
+| Server-side verification | requires paid status, exact reference, `GHS`, exact minor-unit amount |
+| Successful deposit recording | `test_verified_deposit_confirms_the_reservation_once_only` — status `confirmed`, `payment_status = deposit_paid`, `amount_paid = 40.00`, outstanding `0.00`, `order_id` null |
+| Failed payment | `test_a_failed_provider_charge_never_reduces_the_balance` — transaction `failed`, balance unchanged |
+| Amount mismatch | `test_a_provider_amount_mismatch_is_not_credited` — not credited |
+| Duplicate callback / verify | credited once (SQLite and MySQL concurrency tests) |
+| Correct references | reservation ↔ transaction link asserted; a deposit cannot be applied to a different reservation (`test_a_deposit_cannot_be_applied_to_a_different_reservation`) |
+| Deposit balance | recomputed from succeeded reservation-deposit rows only |
+
+**Limitation:** no gateway credentials exist in this environment (Paystack, Hubtel and Korapay keys are all absent), so no provider sandbox was called and no real transaction exists. These are **provider-fake tests**, not real gateway verification.
+
+## 41. Real-time broadcasting findings
+
+**NOT VERIFIED — and the capability does not exist for reservations.** There are no `Reservation*` classes under `app/Events` and no `broadcast()`, `event()` or `ShouldBroadcast` usage in any reservation service, controller or command. Reservation screens refresh on demand (list `Refresh`, calendar `Load`, status page reload on return). The sandbox additionally runs `BROADCAST_CONNECTION=log` with `VITE_BROADCAST_DRIVER=none`, so no WebSocket delivery could occur even if events existed. Nothing in this report should be read as evidence that real-time reservation updates work.
+
+## 42. Notification findings
+
+- **Composed:** yes — `ReservationNotifier` builds customer and staff messages for submitted, awaiting deposit, approved, declined, confirmed, modified, cancelled, hold expired, deposit verified, late payment and completed.
+- **Delivered to a test transport:** the sandbox `MAIL_MAILER=log`; the application log contains the composed reservation messages (e.g. “A new reservation request is awaiting review.”).
+- **Stored as records:** no — there is no notification table; notifications exist only as mail messages.
+- **Delivered to a real provider:** **no**. No email or SMS left the sandbox, and no real customer notification was sent.
+- A mail failure is caught and logged so it never blocks a booking.
+
+## 43. Regression and financial integrity
+
+| Suite | Command | Result |
+| --- | --- | --- |
+| Full backend suite (SQLite in-memory) | `php artisan test` | **735 passed, 5 skipped, 4,256 assertions, 0 failures** on the final run (skips = MySQL-only concurrency tests; the baseline before the seeder fix and its regression test was 734 / 4,248) |
+| Reservation feature suite | `php artisan test --filter=Reservation` | 49 tests, 205 assertions, 0 failures |
+| MySQL concurrency (forked processes) | `phpunit.mysql.xml` + `BASE44_MYSQL_TEST_DATABASE=special_delicacies_mysql_test`, `--filter=ReservationConcurrencyTest` | **5 passed, 12 assertions** |
+| MySQL hold / late payment / single credit | same config, `--filter="expired_hold\|late_payment\|verified_deposit_confirms"` | **3 passed, 24 assertions** |
+| Reservation authorization | `--filter=ReservationAuthorizationTest` | **7 passed, 31 assertions** |
+
+Database engine for the MySQL runs: **MySQL 8.4.13** (`mysql:8.4`), disposable database `special_delicacies_mysql_test`. SQLite results are not presented as concurrency proof.
+
+Financial-integrity properties confirmed by those tests: no duplicate payment transactions (one transaction per deposit intent, duplicate callbacks idempotent), no credit before server-side verification, no double allocation of the same funds (balance recomputed from succeeded rows), the existing payment authorization path is reused rather than bypassed, the Stage 4A allocation model is untouched, and refunds only ever go through the Stage 4C workflow (`Stage4bcCrossStageInvariantTest::test_refund_reservation_interacts_with_allocations_and_credit` passes). Concurrency protections (`reservation_locks` row lock + `lockForUpdate`) are unchanged.
+
+Frontend checks from the implementation phase remain valid (build and lint unchanged in this part; this part changed no frontend file).
+
+## 44. Protected database safety
+
+- The protected database `special_delicacies_db` was **never connected to, queried, migrated, seeded or modified**. It does not even exist on the sandbox MySQL server (databases present: `information_schema`, `mysql`, `performance_schema`, `special_delicacies`, `special_delicacies_mysql_test`, `sys`).
+- All destructive test work ran against in-memory SQLite or the disposable `special_delicacies_mysql_test`; `Tests\TestCase` refuses any other target.
+- The sandbox preview database `special_delicacies` was used for the browser checks. Every record created for them was deleted afterwards (5 reservations and their allocations, events, deposit changes and payment rows, 1 customer and its audit row, 2 tables, 1 seating area), and the temporarily changed category configuration was restored to `quote` / 0.00 %.
+- `admin_audit_logs` entries written by those staff actions were left in place deliberately: the audit trail is append-only and is not test data to be erased.
+
+## 45. Verification status matrix
+
+| Area | Status |
+| --- | --- |
+| Table/seating-area management | Implemented and browser-verified |
+| Whole-venue booking, multi-day allocation | Implemented; approval browser-verified; multi-day blocking test-verified |
+| Availability and conflict prevention | Implemented and test-verified (SQLite + MySQL 8.4.13) |
+| Deposit percentage, override, snapshot, rounding | Implemented; override browser-verified; snapshot/rounding test-verified |
+| Deposit payment initiation / verification / failure / duplicate | Implemented; tested with provider fakes only |
+| Hold expiration and late payment | Implemented and verified (browser + MySQL) |
+| Customer workflows (list, detail, status, deposit, modify, cancel, isolation) | Implemented and browser-verified as an authenticated customer |
+| Staff workflows (list, calendar, detail, approve, reallocate, deposit override, resources, permissions) | Implemented and browser-verified as super-admin and waiter; decline and price override test-verified only |
+| Real-time broadcasting | **Not implemented / NOT VERIFIED** |
+| Notification delivery to a real provider | **NOT VERIFIED** (log mailer only) |
+| Theme variants (dark/system) | Not separately captured |
+| Protected database | Confirmed untouched |
+
+## 46. Remaining owner decisions, defects and limitations
+
+**Owner decisions (all eight are listed with recommendations in the policy document):** deposit percentages and whether they are mandatory; hold duration; buffers; cancellation/refund/forfeiture rules; guest refund linkage; multi-day pricing method; cross-area table combinations. No policy was changed or assumed.
+
+**Open defects / limitations:**
+
+1. **Availability search vs creation buffer mismatch** — search uses the global buffer, creation prefers the category buffer. Submission is authoritative, so no double booking is possible, but a category buffer larger than the global one can surface a late conflict. Requires a small fix before a category buffer is configured.
+2. **Guest deposit refunds remain impossible** until a guest booking is linked to a customer account (Stage 4C identified-payer guard).
+3. **Venue bookings can be confirmed with a GH₵ 0 total** because no price is required before approval.
+4. **No reservation broadcast events** exist, so no screen receives live reservation updates.
+5. **Minor presentation issue:** an expired hold still displays the payment label “Deposit pending” in the staff drawer next to status `Expired`.
+6. **Public content polling:** the public layout re-fetches `/api/v1/content` repeatedly (11 requests in ~3 s observed during browser checks). It is unrelated to reservations and was not changed in this task.
+7. No gateway credentials, no production scheduler, and no real mail provider in this environment.
+
+## 47. Final acceptance classification
+
+**CONDITIONALLY READY**
+
+The core implementation is sound and now verified end to end for the areas that were previously outstanding: authenticated customer workflows (including cross-customer isolation), authenticated staff workflows with correct permission denial, hold expiration with resource release, deposit arithmetic and provider-verified crediting (provider fakes), and full financial regression on SQLite plus MySQL 8.4.13 concurrency. One real deployment defect was found and fixed (reservation permissions lost on a fresh seed) with a regression test.
+
+The classification is not **READY FOR OWNER ACCEPTANCE** because mandatory owner policy decisions remain open (deposit percentages, hold duration confirmation, buffers, cancellation/refund/forfeiture, guest refund linkage, multi-day pricing, table-combination policy), and because real-time broadcasting does not exist for reservations and notification delivery to a real provider is unverified. No mandatory workflow, security control or financial-integrity requirement failed.
+
+Phase 15 is **not** formally accepted on the owner's behalf. PR #28 was not modified. Phase 16 was not started.
