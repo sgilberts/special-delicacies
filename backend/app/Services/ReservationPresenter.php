@@ -1,0 +1,160 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Reservation;
+use App\Models\ReservationAllocation;
+use App\Models\PaymentTransaction;
+
+/**
+ * Phase 15 — stable API representation of a reservation for the public,
+ * customer and staff surfaces. Internal notes and audit detail are only
+ * included for staff.
+ */
+class ReservationPresenter
+{
+    public const STATUS_LABELS = [
+        Reservation::STATUS_PENDING => 'Awaiting review',
+        Reservation::STATUS_AWAITING_PAYMENT => 'Awaiting deposit',
+        Reservation::STATUS_CONFIRMED => 'Confirmed',
+        Reservation::STATUS_DECLINED => 'Declined',
+        Reservation::STATUS_CANCELLED => 'Cancelled',
+        Reservation::STATUS_EXPIRED => 'Expired',
+        Reservation::STATUS_COMPLETED => 'Completed',
+    ];
+
+    public const PAYMENT_LABELS = [
+        Reservation::PAYMENT_NOT_REQUIRED => 'No deposit required',
+        Reservation::PAYMENT_PENDING => 'Deposit pending',
+        Reservation::PAYMENT_DEPOSIT_PAID => 'Deposit paid',
+        Reservation::PAYMENT_PAID => 'Paid in full',
+    ];
+
+    public function present(Reservation $reservation, string $view = 'customer', bool $includeFinancials = true): array
+    {
+        $reservation->loadMissing(['category', 'allocations.table.seatingArea', 'allocations.seatingArea', 'quotation']);
+
+        $totalMinor = PaymentAllocationService::toMinorUnits((string) $reservation->price_total);
+        $depositMinor = PaymentAllocationService::toMinorUnits((string) $reservation->deposit_required);
+        $paidMinor = PaymentAllocationService::toMinorUnits((string) $reservation->amount_paid);
+
+        $tables = $reservation->allocations
+            ->filter(fn (ReservationAllocation $allocation) => $allocation->resource_type === ReservationAllocation::TYPE_TABLE)
+            ->map(fn (ReservationAllocation $allocation) => [
+                'id' => $allocation->restaurant_table_id,
+                'table_number' => $allocation->table?->table_number,
+                'display_name' => $allocation->table?->display_name ?: ($allocation->table ? 'Table '.$allocation->table->table_number : null),
+                'capacity' => $allocation->table?->capacity,
+            ])->values();
+
+        $area = $reservation->allocations
+            ->firstWhere('resource_type', ReservationAllocation::TYPE_AREA)?->seatingArea;
+
+        $isStaff = $view === 'staff';
+
+        $payload = [
+            'id' => $reservation->id,
+            'reference' => $reservation->reference,
+            'status' => $reservation->status,
+            'status_label' => self::STATUS_LABELS[$reservation->status] ?? $reservation->status,
+            'payment_status' => $reservation->payment_status,
+            'payment_status_label' => self::PAYMENT_LABELS[$reservation->payment_status] ?? $reservation->payment_status,
+            'resource_mode' => $reservation->resource_mode,
+            'category' => [
+                'code' => $reservation->category?->code,
+                'name' => $reservation->category?->name,
+                'requires_approval' => (bool) $reservation->category?->requires_approval,
+            ],
+            'party_size' => $reservation->party_size,
+            'starts_at' => $reservation->starts_at?->toIso8601String(),
+            'ends_at' => $reservation->ends_at?->toIso8601String(),
+            'is_multi_day' => $reservation->isMultiDay(),
+            'contact' => [
+                'name' => $reservation->contact_name,
+                'phone' => $reservation->contact_phone,
+                'email' => $reservation->contact_email,
+            ],
+            'tables' => $tables,
+            'seating_area' => $area ? ['id' => $area->id, 'name' => $area->name] : null,
+            'special_requests' => $reservation->special_requests,
+            'financials' => [
+                'currency' => $reservation->currency,
+                'price_total' => PaymentAllocationService::formatMinorUnits($totalMinor),
+                'deposit_percentage' => (string) $reservation->deposit_percentage,
+                'deposit_required' => PaymentAllocationService::formatMinorUnits($depositMinor),
+                'amount_paid' => PaymentAllocationService::formatMinorUnits($paidMinor),
+                'deposit_outstanding' => PaymentAllocationService::formatMinorUnits(max(0, $depositMinor - $paidMinor)),
+                'balance' => PaymentAllocationService::formatMinorUnits(max(0, $totalMinor - $paidMinor)),
+            ],
+            'price_breakdown' => $reservation->price_breakdown,
+            'hold_expires_at' => $reservation->hold_expires_at?->toIso8601String(),
+            'quotation' => $reservation->quotation ? [
+                'document_number' => $reservation->quotation->document_number,
+                'status' => $reservation->quotation->status,
+                'total' => $reservation->quotation->total,
+            ] : null,
+            'created_at' => $reservation->created_at?->toIso8601String(),
+            'confirmed_at' => $reservation->confirmed_at?->toIso8601String(),
+            'can_pay_deposit' => in_array($view, ['public', 'customer'], true)
+                && $reservation->status === Reservation::STATUS_AWAITING_PAYMENT
+                && max(0, $depositMinor - $paidMinor) > 0
+                && $reservation->holdIsLive(),
+            'can_cancel' => in_array($reservation->status, [
+                Reservation::STATUS_PENDING, Reservation::STATUS_AWAITING_PAYMENT, Reservation::STATUS_CONFIRMED,
+            ], true),
+        ];
+
+        if ($isStaff) {
+            $payload['internal_notes'] = $reservation->internal_notes;
+            $payload['decision_reason'] = $reservation->decision_reason;
+            $payload['cancellation_reason'] = $reservation->cancellation_reason;
+            $payload['customer_id'] = $reservation->customer_id;
+            $payload['organisation_id'] = $reservation->organisation_id;
+            $payload['events'] = $reservation->events->map(fn ($event) => [
+                'event_type' => $event->event_type,
+                'from_status' => $event->from_status,
+                'to_status' => $event->to_status,
+                'actor_type' => $event->actor_type,
+                'actor_id' => $event->actor_id,
+                'notes' => $event->notes,
+                'created_at' => $event->created_at?->toIso8601String(),
+            ])->values();
+            $payload['deposit_changes'] = $reservation->depositChanges->map(fn ($change) => [
+                'old_percentage' => (string) $change->old_percentage,
+                'new_percentage' => (string) $change->new_percentage,
+                'old_deposit_required' => (string) $change->old_deposit_required,
+                'new_deposit_required' => (string) $change->new_deposit_required,
+                'old_price_total' => (string) $change->old_price_total,
+                'new_price_total' => (string) $change->new_price_total,
+                'reason' => $change->reason,
+                'actor_user_id' => $change->actor_user_id,
+                'created_at' => $change->created_at?->toIso8601String(),
+            ])->values();
+            $payload['payments'] = $reservation->payments->map(fn (PaymentTransaction $payment) => [
+                'transaction_reference' => $payment->transaction_reference,
+                'provider' => $payment->provider,
+                'payment_method' => $payment->payment_method,
+                'amount' => (string) $payment->amount,
+                'currency' => $payment->currency,
+                'status' => $payment->status,
+                'verified_at' => $payment->verified_at?->toIso8601String(),
+                'created_at' => $payment->created_at?->toIso8601String(),
+            ])->values();
+        }
+
+        if (! $includeFinancials) {
+            // Staff without reservation financial permission never receive
+            // prices, deposits, payment records or deposit-change history.
+            unset(
+                $payload['financials'],
+                $payload['price_breakdown'],
+                $payload['quotation'],
+                $payload['deposit_changes'],
+                $payload['payments'],
+            );
+            $payload['financials_restricted'] = true;
+        }
+
+        return $payload;
+    }
+}

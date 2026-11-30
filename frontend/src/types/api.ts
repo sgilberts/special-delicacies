@@ -87,7 +87,13 @@ export interface ContactFormData {
 export interface RestaurantTable {
   id: number;
   table_number: string;
+  display_name?: string | null;
   capacity: number;
+  seating_area_id?: number | null;
+  seating_area?: { id: number; name: string; is_active?: boolean; is_bookable?: boolean } | null;
+  booking_eligible?: boolean;
+  description?: string | null;
+  display_order?: number;
   is_active: boolean;
   has_active_qr?: boolean;
   active_qr_code?: TableQrCode | null;

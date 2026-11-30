@@ -9,7 +9,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[Fillable(['table_number', 'capacity', 'is_active'])]
+#[Fillable([
+    'table_number', 'display_name', 'capacity', 'seating_area_id', 'is_active',
+    'booking_eligible', 'description', 'display_order',
+])]
 class RestaurantTable extends Model
 {
     use HasFactory;
@@ -23,8 +26,32 @@ class RestaurantTable extends Model
     {
         return [
             'capacity' => 'integer',
+            'seating_area_id' => 'integer',
             'is_active' => 'boolean',
+            'booking_eligible' => 'boolean',
+            'display_order' => 'integer',
         ];
+    }
+
+    /**
+     * Phase 15 — the seating area this table belongs to, when configured.
+     */
+    public function seatingArea(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(SeatingArea::class, 'seating_area_id');
+    }
+
+    /**
+     * Phase 15 — reservation allocations made against this table.
+     */
+    public function reservationAllocations(): HasMany
+    {
+        return $this->hasMany(ReservationAllocation::class, 'restaurant_table_id');
+    }
+
+    public function scopeBookable(Builder $query): Builder
+    {
+        return $query->where('is_active', true)->where('booking_eligible', true);
     }
 
     /**

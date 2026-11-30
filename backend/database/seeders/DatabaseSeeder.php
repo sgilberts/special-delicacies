@@ -17,6 +17,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RoleAndPermissionSeeder::class,
             RestaurantSettingSeeder::class,
+            ReservationSeeder::class,
             DeliveryZoneSeeder::class,
             AdminUserSeeder::class,
             StaffUserSeeder::class,

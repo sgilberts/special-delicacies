@@ -160,6 +160,16 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   }
   if (cateringItems.length > 0) sections.push({ heading: "Catering", items: cateringItems });
 
+  // Phase 15: reservations have their own workspace and resource management.
+  const reservationItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["reservations.view", "reservations.manage", "reservations.approve"], user?.roles)) {
+    reservationItems.push({ label: "Reservations", to: "/admin/reservations", icon: CalendarDays });
+  }
+  if (hasAnyPermission(userPermissions, ["reservations.resources.manage", "reservations.view"], user?.roles)) {
+    reservationItems.push({ label: "Seating Areas", to: "/admin/seating-areas", icon: MapPin });
+  }
+  if (reservationItems.length > 0) sections.push({ heading: "Reservations", items: reservationItems });
+
   const corporateItems: NavItem[] = [];
   if (hasAnyPermission(userPermissions, ["weekly_menus.view", "weekly_menus.manage"], user?.roles)) {
     corporateItems.push({ label: "Weekly Menus", to: "/admin/weekly-menus", icon: CalendarDays });

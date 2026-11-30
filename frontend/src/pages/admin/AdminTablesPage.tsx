@@ -29,7 +29,10 @@ import ErrorState from "@/components/public/ErrorState";
 
 const tableSchema = z.object({
   table_number: z.string().min(1, "Table number is required").max(20, "Max 20 characters"),
+  display_name: z.string().max(120, "Max 120 characters").optional(),
   capacity: z.number().int().min(1, "Min 1 seat").max(50, "Max 50 seats"),
+  seating_area_id: z.string().optional(),
+  booking_eligible: z.boolean(),
   is_active: z.boolean(),
 });
 
@@ -59,6 +62,7 @@ export default function AdminTablesPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isTogglingId, setIsTogglingId] = useState<number | null>(null);
+  const [seatingAreas, setSeatingAreas] = useState<Array<{ id: number; name: string }>>([]);
 
   // QR Modal states
   const [qrModalTable, setQrModalTable] = useState<RestaurantTable | null>(null);
@@ -133,7 +137,7 @@ export default function AdminTablesPage() {
     setError: setFormError,
   } = useForm<TableFormValues>({
     resolver: zodResolver(tableSchema),
-    defaultValues: { table_number: "", capacity: 4, is_active: true },
+    defaultValues: { table_number: "", display_name: "", capacity: 4, seating_area_id: "", booking_eligible: true, is_active: true },
   });
 
   const fetchTables = useCallback(async () => {
@@ -163,6 +167,9 @@ export default function AdminTablesPage() {
   useEffect(() => {
     document.title = "Tables | Special Delicacies Admin";
     fetchTables();
+    api.get<{ data: Array<{ id: number; name: string }> }>("/admin/seating-areas")
+      .then((response) => setSeatingAreas(response.data.data))
+      .catch(() => setSeatingAreas([]));
   }, [fetchTables]);
 
   // Debounce search
@@ -171,13 +178,20 @@ export default function AdminTablesPage() {
   }, [search, statusFilter]);
 
   const openCreateModal = () => {
-    reset({ table_number: "", capacity: 4, is_active: true });
+    reset({ table_number: "", display_name: "", capacity: 4, seating_area_id: "", booking_eligible: true, is_active: true });
     setEditingTable(null);
     setShowModal(true);
   };
 
   const openEditModal = (t: RestaurantTable) => {
-    reset({ table_number: t.table_number, capacity: t.capacity, is_active: t.is_active });
+    reset({
+      table_number: t.table_number,
+      display_name: t.display_name ?? "",
+      capacity: t.capacity,
+      seating_area_id: t.seating_area_id ? String(t.seating_area_id) : "",
+      booking_eligible: t.booking_eligible ?? true,
+      is_active: t.is_active,
+    });
     setEditingTable(t);
     setShowModal(true);
   };
@@ -189,12 +203,17 @@ export default function AdminTablesPage() {
 
   const onSubmit = async (values: TableFormValues) => {
     setIsSubmitting(true);
+    const payload = {
+      ...values,
+      display_name: values.display_name || null,
+      seating_area_id: values.seating_area_id ? Number(values.seating_area_id) : null,
+    };
     try {
       if (editingTable) {
-        await api.put(`/admin/tables/${editingTable.id}`, values);
+        await api.put(`/admin/tables/${editingTable.id}`, payload);
         success("Table updated successfully.");
       } else {
-        await api.post("/admin/tables", values);
+        await api.post("/admin/tables", payload);
         success("Table created successfully.");
       }
       closeModal();
@@ -386,7 +405,12 @@ export default function AdminTablesPage() {
               <tbody className="divide-y divide-[var(--color-border)]">
                 {tables.map((t) => (
                   <tr key={t.id} className="hover:bg-[var(--color-surface-secondary)]/30 transition-colors">
-                    <td className="px-4 py-3 font-bold text-[var(--color-text)]">{t.table_number}</td>
+                    <td className="px-4 py-3 font-bold text-[var(--color-text)]">
+                      {t.table_number}
+                      <span className="block text-xs font-normal text-[var(--color-text-secondary)]">
+                        {t.display_name || "—"}{t.seating_area?.name ? ` · ${t.seating_area.name}` : ""}
+                      </span>
+                    </td>
                     <td className="px-4 py-3 text-[var(--color-text-secondary)]">
                       <span className="flex items-center gap-1.5">
                         <Users className="w-3.5 h-3.5" />
@@ -429,7 +453,7 @@ export default function AdminTablesPage() {
                   <div>
                     <p className="font-bold text-[var(--color-text)]">Table {t.table_number}</p>
                     <p className="text-xs text-[var(--color-text-secondary)] flex items-center gap-1 mt-0.5">
-                      <Users className="w-3 h-3" /> {t.capacity} seats
+                      <Users className="w-3 h-3" /> {t.capacity} seats{t.seating_area?.name ? ` · ${t.seating_area.name}` : ""}
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-1">
@@ -500,6 +524,30 @@ export default function AdminTablesPage() {
             </div>
             <div>
               <label className="block text-sm font-semibold mb-1 text-[var(--color-text)]">
+                Display name
+              </label>
+              <input
+                {...register("display_name")}
+                className="w-full px-3 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/40"
+                placeholder="e.g. Window table"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-semibold mb-1 text-[var(--color-text)]">
+                Seating area
+              </label>
+              <select
+                {...register("seating_area_id")}
+                className="w-full px-3 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/40"
+              >
+                <option value="">No area</option>
+                {seatingAreas.map((area) => (
+                  <option key={area.id} value={area.id}>{area.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-semibold mb-1 text-[var(--color-text)]">
                 Capacity (seats)
               </label>
               <input
@@ -513,10 +561,16 @@ export default function AdminTablesPage() {
                 <p className="text-xs text-[var(--color-danger)] mt-1">{errors.capacity.message}</p>
               )}
             </div>
-            <label className="flex items-center gap-3 cursor-pointer">
-              <input type="checkbox" {...register("is_active")} className="w-4 h-4 rounded" />
-              <span className="text-sm font-semibold text-[var(--color-text)]">Active</span>
-            </label>
+            <div className="flex flex-wrap items-center gap-5">
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input type="checkbox" {...register("is_active")} className="w-4 h-4 rounded" />
+                <span className="text-sm font-semibold text-[var(--color-text)]">Active</span>
+              </label>
+              <label className="flex items-center gap-3 cursor-pointer">
+                <input type="checkbox" {...register("booking_eligible")} className="w-4 h-4 rounded" />
+                <span className="text-sm font-semibold text-[var(--color-text)]">Available for reservations</span>
+              </label>
+            </div>
 
             <div className="flex gap-3 pt-2">
               <button
