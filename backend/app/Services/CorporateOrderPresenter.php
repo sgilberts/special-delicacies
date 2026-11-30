@@ -27,7 +27,7 @@ class CorporateOrderPresenter
     {
         $order->loadMissing([
             'organisation:id,name,reference,status', 'weeklyMenu:id,title,week_start,week_end',
-            'submitter:id,name', 'approver:id,name', 'order', 'invoice', 'quotation',
+            'submitter:id,name', 'approver:id,name', 'order', 'invoice', 'quotation.lines',
             'days.items', 'events', 'assignedStaff:id,name',
         ]);
 
@@ -54,6 +54,7 @@ class CorporateOrderPresenter
             'notes' => $order->notes,
             'subtotal' => (string) $order->subtotal,
             'delivery_fee' => (string) $order->delivery_fee,
+            'delivery_breakdown' => CorporateMealOrderService::deliveryBreakdown($order),
             'total' => (string) $order->total,
             'currency' => $order->currency,
             'days' => $order->days->map(fn (CorporateMealOrderDay $day) => [
@@ -88,7 +89,18 @@ class CorporateOrderPresenter
                 'id' => $order->quotation->id,
                 'document_number' => $order->quotation->document_number,
                 'status' => $order->quotation->status,
+                'revision' => (int) $order->quotation->corporate_revision,
                 'total' => (string) $order->quotation->total,
+                'expiry_date' => $order->quotation->expiry_date?->toDateString(),
+                'issued_at' => $order->quotation->issued_at?->toIso8601String(),
+                'terms' => $order->quotation->terms,
+                'lines' => $order->quotation->lines->map(fn ($line) => [
+                    'description' => $line->description,
+                    'detail' => $line->detail,
+                    'quantity' => (int) $line->quantity,
+                    'unit_price' => (string) $line->unit_price,
+                    'line_total' => (string) $line->line_total,
+                ])->values()->all(),
             ] : null,
             'financials' => $this->financials($order),
             'history' => $order->events->map(fn (CorporateMealOrderEvent $event) => [
@@ -127,7 +139,17 @@ class CorporateOrderPresenter
             $canCancel = $order->isOpen() && ($isSubmitter || ($order->organisation
                 && $this->authorization->allows($viewer, $order->organisation, 'orders.approve')));
 
-            $payload['abilities'] = ['approve' => $canApprove, 'reject' => $canApprove, 'cancel' => $canCancel];
+            $canRespondToQuotation = $order->quotation !== null
+                && $order->quotation->status === \App\Models\CommercialDocument::STATUS_ISSUED
+                && $order->organisation
+                && $this->authorization->allows($viewer, $order->organisation, 'documents.accept');
+
+            $payload['abilities'] = [
+                'approve' => $canApprove,
+                'reject' => $canApprove,
+                'cancel' => $canCancel,
+                'respond_quotation' => (bool) $canRespondToQuotation,
+            ];
         }
 
         return $payload;

@@ -31,7 +31,7 @@ export default function PublicHeader() {
       style={{ background: "var(--color-surface)", borderColor: "var(--color-border)" }}>
       <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10">
         {/* Mobile header — shown below md */}
-        <div className="flex items-center justify-between h-[60px] md:hidden">
+        <div className="flex items-center justify-between h-[60px] lg:hidden">
           <Link to="/" className="flex flex-col leading-none no-underline"
             style={{ color: "inherit" }}>
             {logoUrl ? <img src={logoUrl} alt={content.restaurant_name} className="h-9 w-9 rounded-lg object-contain" /> : null}
@@ -58,8 +58,8 @@ export default function PublicHeader() {
           </div>
         </div>
 
-        {/* Tablet + Desktop header — shown at md+ */}
-        <div className="hidden md:flex items-center justify-between h-[72px] gap-6">
+        {/* Desktop header — shown at lg+ so tablet widths keep the compact header */}
+        <div className="hidden lg:flex items-center justify-between h-[72px] gap-6">
           <Link to="/" className="flex flex-col leading-none no-underline flex-shrink-0"
             style={{ color: "inherit" }}>
             {logoUrl ? <img src={logoUrl} alt={content.restaurant_name} className="h-10 w-10 rounded-lg object-contain" /> : null}

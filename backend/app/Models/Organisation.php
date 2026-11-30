@@ -13,7 +13,10 @@ class Organisation extends Model
     /** Phase 13: organisations opt in to internal corporate order approval. */
     protected function casts(): array
     {
-        return ['requires_order_approval' => 'boolean'];
+        return [
+            'requires_order_approval' => 'boolean',
+            'approval_policy_updated_at' => 'datetime',
+        ];
     }
     public const STATUS_ACTIVE = 'active';
     public const STATUS_SUSPENDED = 'suspended';
@@ -30,6 +33,12 @@ class Organisation extends Model
     public function owner(): BelongsTo
     {
         return $this->belongsTo(Customer::class, 'owner_customer_id');
+    }
+
+    /** Phase 13: the staff member who last changed the approval policy. */
+    public function approvalPolicyUpdatedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approval_policy_updated_by');
     }
 
     public function memberships(): HasMany

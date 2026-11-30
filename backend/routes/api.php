@@ -45,6 +45,7 @@ use App\Http\Controllers\Api\V1\Admin\RefundController;
 use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
 use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
 use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringController;
+use App\Http\Controllers\Api\V1\Admin\CorporateOrganisationController as AdminCorporateOrganisationController;
 use App\Http\Controllers\Api\V1\Admin\CorporateOrderController as AdminCorporateOrderController;
 use App\Http\Controllers\Api\V1\Admin\WeeklyMenuController as AdminWeeklyMenuController;
 use App\Http\Controllers\Api\V1\Admin\ChatAdminController;
@@ -144,6 +145,10 @@ Route::prefix('v1')->group(function () {
                     ->middleware([EnsureOrganisationPermission::class.':orders.approve', 'throttle:20,1']);
                 Route::post('/corporate-orders/{reference}/cancel', [CorporateMealController::class, 'cancel'])
                     ->middleware([EnsureOrganisationPermission::class.':orders.view', 'throttle:20,1']);
+                // Optional bespoke quotation: the authorised representative
+                // accepts, rejects or requests a revision of the issued quotation.
+                Route::post('/corporate-orders/{reference}/quotation/respond', [CorporateMealController::class, 'respondQuotation'])
+                    ->middleware([EnsureOrganisationPermission::class.':documents.accept', 'throttle:20,1']);
             });
 
             Route::get('/quotations', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'quotation');
@@ -609,6 +614,17 @@ Route::prefix('v1')->group(function () {
             Route::patch('/{corporateOrder}/internal', [AdminCorporateOrderController::class, 'updateInternal'])->whereNumber('corporateOrder')->middleware('permission:corporate_orders.manage');
             Route::post('/{corporateOrder}/invoice', [AdminCorporateOrderController::class, 'issueInvoice'])->whereNumber('corporateOrder')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
             Route::post('/{corporateOrder}/sync-payment', [AdminCorporateOrderController::class, 'syncPayment'])->whereNumber('corporateOrder')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
+            // Optional bespoke quotation workflow on the existing commercial documents.
+            Route::post('/{corporateOrder}/quotation', [AdminCorporateOrderController::class, 'prepareQuotation'])->whereNumber('corporateOrder')->middleware(['permission:corporate_orders.manage', 'throttle:30,1']);
+            Route::post('/{corporateOrder}/quotation/issue', [AdminCorporateOrderController::class, 'issueQuotation'])->whereNumber('corporateOrder')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
+            Route::post('/{corporateOrder}/quotation/promote', [AdminCorporateOrderController::class, 'promoteQuotation'])->whereNumber('corporateOrder')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
+        });
+
+        // Phase 13: staff management of the corporate approval policy.
+        Route::prefix('admin/organisations')->group(function () {
+            Route::get('/', [AdminCorporateOrganisationController::class, 'index'])->middleware('permission:corporate_orders.manage');
+            Route::put('/{organisation}/approval-policy', [AdminCorporateOrganisationController::class, 'updateApprovalPolicy'])
+                ->whereNumber('organisation')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
         });
 
         // Phase 9: Restaurant Website Content Management

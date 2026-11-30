@@ -7,6 +7,7 @@ use App\Models\CorporateMealOrder;
 use App\Models\User;
 use App\Services\CorporateMealOrderService;
 use App\Services\CorporateOrderPresenter;
+use App\Services\CorporateQuotationService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -20,6 +21,7 @@ class CorporateOrderController extends Controller
     public function __construct(
         private readonly CorporateMealOrderService $orders,
         private readonly CorporateOrderPresenter $presenter,
+        private readonly CorporateQuotationService $quotations,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -122,5 +124,71 @@ class CorporateOrderController extends Controller
         $updated = $this->orders->syncPaymentStatus($corporateOrder);
 
         return response()->json(['success' => true, 'message' => 'Payment status refreshed from verified allocations.', 'data' => $this->presenter->present($updated, 'staff')]);
+    }
+
+    /** Optional bespoke quotation: prepare or re-prepare the draft/revision. */
+    public function prepareQuotation(Request $request, CorporateMealOrder $corporateOrder): JsonResponse
+    {
+        $validator = validator($request->all(), [
+            'expiry_date' => ['nullable', 'date', 'after_or_equal:today'],
+            'terms' => ['nullable', 'string', 'max:2000'],
+            'notes' => ['nullable', 'string', 'max:2000'],
+            'discount_amount' => ['nullable', 'regex:/^\d{1,12}(\.\d{1,2})?$/'],
+            'discount_description' => ['nullable', 'string', 'max:200'],
+            'lines' => ['nullable', 'array', 'min:1', 'max:100'],
+            'lines.*.menu_item_id' => ['nullable', 'integer', 'exists:menu_items,id'],
+            'lines.*.description' => ['required_with:lines', 'string', 'max:200'],
+            'lines.*.detail' => ['nullable', 'string', 'max:500'],
+            'lines.*.quantity' => ['required_with:lines', 'integer', 'min:1', 'max:100000'],
+            'lines.*.unit_price' => ['required_with:lines', 'regex:/^\d{1,10}(\.\d{1,2})?$/'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+
+        try {
+            $quotation = $this->quotations->prepare($request->user(), $corporateOrder, $validator->validated(), $request);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Quotation prepared.',
+            'data' => $this->presenter->present($corporateOrder->fresh(), 'staff'),
+            'quotation' => ['id' => $quotation->id, 'document_number' => $quotation->document_number, 'status' => $quotation->status, 'revision' => (int) $quotation->corporate_revision, 'total' => (string) $quotation->total],
+        ], 201);
+    }
+
+    public function issueQuotation(Request $request, CorporateMealOrder $corporateOrder): JsonResponse
+    {
+        try {
+            $quotation = $this->quotations->issue($request->user(), $corporateOrder, $request);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Quotation issued.',
+            'data' => $this->presenter->present($corporateOrder->fresh(), 'staff'),
+            'quotation' => ['id' => $quotation->id, 'document_number' => $quotation->document_number, 'status' => $quotation->status, 'revision' => (int) $quotation->corporate_revision, 'total' => (string) $quotation->total],
+        ]);
+    }
+
+    public function promoteQuotation(Request $request, CorporateMealOrder $corporateOrder): JsonResponse
+    {
+        try {
+            $invoice = $this->quotations->promote($request->user(), $corporateOrder, $request);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Quotation promoted to an invoice.',
+            'data' => $this->presenter->present($corporateOrder->fresh(), 'staff'),
+            'invoice' => ['id' => $invoice->id, 'document_number' => $invoice->document_number, 'total' => (string) $invoice->total],
+        ], 201);
     }
 }

@@ -10,6 +10,7 @@ use App\Models\OrganisationMembership;
 use App\Models\WeeklyMenu;
 use App\Services\CorporateMealOrderService;
 use App\Services\CorporateOrderPresenter;
+use App\Services\CorporateQuotationService;
 use App\Services\OrganisationAuthorization;
 use App\Services\WeeklyMenuPresenter;
 use App\Services\WeeklyMenuService;
@@ -31,6 +32,7 @@ class CorporateMealController extends Controller
         private readonly CorporateMealOrderService $orders,
         private readonly CorporateOrderPresenter $orderPresenter,
         private readonly OrganisationAuthorization $authorization,
+        private readonly CorporateQuotationService $quotations,
     ) {}
 
     /** Dashboard: the organisations this representative may act for. */
@@ -176,6 +178,35 @@ class CorporateMealController extends Controller
         }
 
         return response()->json(['success' => true, 'message' => 'Order cancelled.', 'data' => $this->orderPresenter->present($updated, 'customer', $request->user())]);
+    }
+
+    /**
+     * Optional bespoke quotation: the authorised representative accepts,
+     * rejects or requests a revision (decline with a reason).
+     */
+    public function respondQuotation(Request $request, Organisation $organisation, string $reference): JsonResponse
+    {
+        $validated = $request->validate([
+            'action' => ['required', 'in:accept,decline'],
+            'reason' => ['required_if:action,decline', 'nullable', 'string', 'min:3', 'max:500'],
+        ]);
+
+        $order = $this->findOrder($organisation, $reference);
+
+        try {
+            $quotation = $this->quotations->respond(
+                $request->user(), $order, (string) $validated['action'], $validated['reason'] ?? null, $request,
+            );
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $validated['action'] === 'accept' ? 'Quotation accepted.' : 'Quotation rejected.',
+            'quotation' => ['id' => $quotation->id, 'document_number' => $quotation->document_number, 'status' => $quotation->status, 'total' => (string) $quotation->total],
+            'data' => $this->orderPresenter->present($order->fresh(), 'customer', $request->user()),
+        ]);
     }
 
     private function decide(Request $request, Organisation $organisation, string $reference, string $action): JsonResponse

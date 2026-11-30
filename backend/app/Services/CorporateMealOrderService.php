@@ -339,6 +339,10 @@ class CorporateMealOrderService
             if ($locked->invoice) {
                 throw new DomainException('This corporate order already has an invoice.');
             }
+            if ($locked->quotation_id !== null && $locked->quotation
+                && ! in_array($locked->quotation->status, [CommercialDocument::STATUS_CANCELLED, CommercialDocument::STATUS_VOIDED], true)) {
+                throw new DomainException('This corporate order is being quoted. Promote the accepted quotation into an invoice instead.');
+            }
 
             $document = $this->documents->create($actor, [
                 'document_type' => CommercialDocument::TYPE_INVOICE,
@@ -507,17 +511,47 @@ class CorporateMealOrderService
             ];
         }
 
-        $deliveryMinor = PaymentAllocationService::toMinorUnits((string) $corporate->delivery_fee);
-        if ($deliveryMinor > 0) {
-            $deliveredDates = $corporate->days->where('fulfilment_method', CorporateMealOrder::FULFILMENT_DELIVERY)->count();
+        // One delivery charge per actual delivery occurrence: each delivered
+        // service date at its own location is a separate delivery, while any
+        // number of recipients on the same date and location share one charge.
+        foreach (self::deliveryBreakdown($corporate) as $delivery) {
+            $feeMinor = PaymentAllocationService::toMinorUnits((string) $delivery['delivery_fee']);
+            if ($feeMinor <= 0) {
+                continue;
+            }
             $lines[] = [
-                'description' => 'Delivery ('.$deliveredDates.' service date'.($deliveredDates === 1 ? '' : 's').')',
+                'description' => 'Delivery — '.$delivery['service_date'].($delivery['delivery_zone'] ? ' — '.$delivery['delivery_zone'] : ''),
+                'detail' => $delivery['delivery_address'],
                 'quantity' => 1,
-                'unit_price' => PaymentAllocationService::formatMinorUnits($deliveryMinor),
+                'unit_price' => PaymentAllocationService::formatMinorUnits($feeMinor),
             ];
         }
 
         return $lines;
+    }
+
+    /**
+     * The delivery occurrences of a corporate order, broken down by service
+     * date and delivery location. This is the single source of truth for the
+     * delivery charge: one existing delivery-zone fee per occurrence.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public static function deliveryBreakdown(CorporateMealOrder $corporate): array
+    {
+        $corporate->loadMissing('days.deliveryZone');
+
+        return $corporate->days
+            ->filter(fn (CorporateMealOrderDay $day) => $day->fulfilment_method === CorporateMealOrder::FULFILMENT_DELIVERY)
+            ->map(fn (CorporateMealOrderDay $day) => [
+                'service_date' => $day->service_date?->toDateString(),
+                'delivery_zone_id' => $day->delivery_zone_id,
+                'delivery_zone' => $day->deliveryZone?->name,
+                'delivery_address' => $day->delivery_address,
+                'delivery_fee' => (string) $day->delivery_fee,
+            ])
+            ->values()
+            ->all();
     }
 
     /**

@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
+import CorporateQuotationPanel, { type QuotationOrder } from "@/components/admin/CorporateQuotationPanel";
+import OrganisationApprovalPolicyPanel from "@/components/admin/OrganisationApprovalPolicyPanel";
 
 type DayItem = { item_name: string; unit_price: string; quantity: number; line_total: string; recipient_name: string | null; recipient_phone: string | null; notes: string | null };
 type Day = { service_date: string; fulfilment_method: string; delivery_address: string | null; delivery_fee: string; items: DayItem[] };
+type DeliveryRow = { service_date: string | null; delivery_zone: string | null; delivery_address: string | null; delivery_fee: string };
 type Order = {
   id: number; reference: string; status: string; approval_required: boolean;
   organisation: { id: number; name: string; reference: string } | null;
@@ -10,10 +13,11 @@ type Order = {
   weekly_menu: { title: string; week_start: string; week_end: string } | null;
   contact_name: string; contact_phone: string; contact_email: string | null;
   notes: string | null; internal_notes: string | null;
-  subtotal: string; delivery_fee: string; total: string; currency: string;
+  subtotal: string; delivery_fee: string; delivery_breakdown: DeliveryRow[]; total: string; currency: string;
   days: Day[];
   order: { order_number: string; status: string; payment_status: string } | null;
   invoice: { id: number; document_number: string; status: string; total: string } | null;
+  quotation: QuotationOrder["quotation"];
   financials: { invoice_total: string; allocated_amount: string; credit_applied_amount: string; settled_amount: string; outstanding_balance: string; payment_state: string };
   history: { action: string; actor_type: string; from_status: string | null; to_status: string | null; created_at: string | null; metadata: Record<string, unknown> | null }[];
   submitted_by: string | null; approved_by: string | null;
@@ -137,6 +141,8 @@ export default function AdminCorporateOrdersPage() {
       {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error}</p>}
       {notice && <p role="status" className="rounded-xl bg-[var(--color-success)]/10 p-4 text-sm text-[var(--color-success)]">{notice}</p>}
 
+      <OrganisationApprovalPolicyPanel />
+
       <section className="grid gap-2 rounded-2xl border bg-[var(--color-surface)] p-4 sm:grid-cols-4" style={{ borderColor: "var(--color-border)" }}>
         <label className="text-xs font-semibold text-[var(--color-text-secondary)]">Status
           <select value={status} onChange={(event) => setStatus(event.target.value)} className="mt-1 min-h-10 w-full rounded-lg border bg-[var(--color-input-background)] px-2 text-sm" style={{ borderColor: "var(--color-border)" }}>
@@ -222,8 +228,27 @@ export default function AdminCorporateOrdersPage() {
                 <dt className="font-bold">Outstanding</dt><dd className="text-right font-bold">GH₵ {selected.financials.outstanding_balance}</dd>
               </dl>
 
+              {selected.delivery_breakdown.length > 0 && (
+                <div className="rounded-xl border p-3" style={{ borderColor: "var(--color-border)" }}>
+                  <p className="text-sm font-bold text-[var(--color-text)]">Delivery charges</p>
+                  <ul className="mt-1 space-y-1 text-xs text-[var(--color-text-secondary)]">
+                    {selected.delivery_breakdown.map((row, index) => (
+                      <li key={index} className="flex flex-wrap justify-between gap-2">
+                        <span>{row.service_date} · {row.delivery_zone ?? "Delivery zone"}{row.delivery_address ? ` · ${row.delivery_address}` : ""}</span>
+                        <span className="font-semibold text-[var(--color-text)]">GH₵ {row.delivery_fee}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <CorporateQuotationPanel
+                order={selected}
+                onUpdated={(next) => { setSelected(next as unknown as Order); void load(); }}
+              />
+
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={busy || !!selected.invoice || !selected.order} onClick={() => void issueInvoice()} className="min-h-10 rounded-xl bg-[var(--color-accent)] px-3 text-sm font-bold text-white disabled:opacity-50">Issue invoice</button>
+                <button type="button" disabled={busy || !!selected.invoice || !!selected.quotation || !selected.order} onClick={() => void issueInvoice()} className="min-h-10 rounded-xl bg-[var(--color-accent)] px-3 text-sm font-bold text-white disabled:opacity-50">Issue invoice</button>
                 <button type="button" disabled={busy || !selected.invoice} onClick={() => void syncPayment()} className="min-h-10 rounded-xl border px-3 text-sm font-semibold disabled:opacity-50" style={{ borderColor: "var(--color-border)" }}>Refresh payment</button>
                 {selected.order && <span className="self-center text-xs text-[var(--color-text-secondary)]">Order {selected.order.order_number} · {selected.order.status} · payment {selected.order.payment_status}</span>}
               </div>
