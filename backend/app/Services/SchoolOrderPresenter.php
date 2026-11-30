@@ -32,7 +32,7 @@ class SchoolOrderPresenter
     public function present(SchoolMealOrder $order, string $audience, ?Customer $viewer = null): array
     {
         $order->loadMissing([
-            'organisation:id,name,reference,status', 'weeklyMenu:id,title,week_start,week_end',
+            'organisation:id,name,reference,status,type,owner_customer_id', 'weeklyMenu:id,title,week_start,week_end',
             'submitter:id,name', 'approver:id,name', 'order', 'invoice', 'quotation.lines',
             'days.items.dietaryInstructions.student', 'days.items.mealGroup', 'days.items.student',
             'days.deliveryZone', 'days.deliveryLocation',

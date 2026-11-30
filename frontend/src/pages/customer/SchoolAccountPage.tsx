@@ -47,7 +47,25 @@ type SchoolDetail = {
   representatives: Representative[];
 };
 
-type Abilities = { update_profile: boolean; manage_locations: boolean; manage_representatives: boolean };
+type Abilities = {
+  update_profile: boolean;
+  manage_locations: boolean;
+  manage_representatives: boolean;
+  view_menus: boolean;
+  view_orders: boolean;
+  place_orders: boolean;
+  approve_orders: boolean;
+};
+
+const emptyAbilities: Abilities = {
+  update_profile: false,
+  manage_locations: false,
+  manage_representatives: false,
+  view_menus: false,
+  view_orders: false,
+  place_orders: false,
+  approve_orders: false,
+};
 
 const roleLabels: Record<string, string> = {
   owner: "School owner",
@@ -67,7 +85,8 @@ const borderStyle = { borderColor: "var(--color-border)" };
 export default function SchoolAccountPage() {
   const { organisationId } = useParams();
   const [school, setSchool] = useState<SchoolDetail | null>(null);
-  const [abilities, setAbilities] = useState<Abilities>({ update_profile: false, manage_locations: false, manage_representatives: false });
+  const [abilities, setAbilities] = useState<Abilities>(emptyAbilities);
+  const [pendingApprovals, setPendingApprovals] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -76,11 +95,14 @@ export default function SchoolAccountPage() {
     try {
       const [detail, accounts] = await Promise.all([
         customerApi.get<{ data: SchoolDetail }>(`/customer/organisations/${organisationId}/school`),
-        customerApi.get<{ data: { id: number; abilities: Abilities }[] }>("/customer/schools"),
+        customerApi.get<{ data: { id: number; abilities: Abilities; pending_approvals: number }[] }>("/customer/schools"),
       ]);
       setSchool(detail.data.data);
       const account = accounts.data.data.find((row) => row.id === Number(organisationId));
-      if (account) setAbilities(account.abilities);
+      if (account) {
+        setAbilities(account.abilities);
+        setPendingApprovals(account.pending_approvals);
+      }
     } catch {
       setError("We could not load this school account. Please sign in again.");
     } finally {
@@ -120,13 +142,46 @@ export default function SchoolAccountPage() {
         <Link to="/account/schools" className="text-sm font-semibold text-[var(--color-accent)]">← School accounts</Link>
         <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">{school.name}</h1>
         <p className="text-xs text-[var(--color-text-secondary)]">{school.reference}</p>
-        <Link
-          to={`/account/schools/${school.id}/students`}
-          className="mt-3 inline-flex min-h-10 items-center rounded-xl border px-4 text-sm font-semibold text-[var(--color-text)] no-underline"
-          style={borderStyle}
-        >
-          Students & dietary →
-        </Link>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link
+            to={`/account/schools/${school.id}/students`}
+            className="inline-flex min-h-10 items-center rounded-xl border px-4 text-sm font-semibold text-[var(--color-text)] no-underline"
+            style={borderStyle}
+          >
+            Students & dietary →
+          </Link>
+          {abilities.view_menus && (
+            <Link
+              to={`/account/schools/${school.id}/menus`}
+              className="inline-flex min-h-10 items-center rounded-xl border px-4 text-sm font-semibold text-[var(--color-text)] no-underline"
+              style={borderStyle}
+            >
+              Weekly menus →
+            </Link>
+          )}
+          {abilities.view_orders && (
+            <Link
+              to={`/account/schools/${school.id}/orders`}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border px-4 text-sm font-semibold text-[var(--color-text)] no-underline"
+              style={borderStyle}
+            >
+              Meal orders →
+              {pendingApprovals > 0 && (
+                <span className="rounded-full bg-[var(--color-warning)]/10 px-2 py-0.5 text-xs font-bold text-[var(--color-warning)]">
+                  {pendingApprovals} awaiting approval
+                </span>
+              )}
+            </Link>
+          )}
+          {abilities.place_orders && (
+            <Link
+              to={`/account/schools/${school.id}/orders/new`}
+              className="inline-flex min-h-10 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-white no-underline"
+            >
+              Place a meal order
+            </Link>
+          )}
+        </div>
       </div>
 
       {notice && <p className="rounded-xl bg-[var(--color-success)]/10 p-3 text-sm text-[var(--color-success)]">{notice}</p>}

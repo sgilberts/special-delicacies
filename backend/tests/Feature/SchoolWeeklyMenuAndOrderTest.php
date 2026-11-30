@@ -347,6 +347,39 @@ class SchoolWeeklyMenuAndOrderTest extends TestCase
         $this->assertDatabaseHas('school_meal_order_events', ['action' => 'approved']);
     }
 
+    /**
+     * The detail and list responses must report the viewer's real abilities:
+     * the organisation travels with the order as a partial model, and the
+     * authorisation map is selected by its type, so a missing `type` silently
+     * turned every ability off.
+     */
+    public function test_the_order_detail_reports_approval_abilities_to_a_different_approver(): void
+    {
+        $f = $this->bootstrap(['requires_order_approval' => true]);
+        $coordinator = $this->schoolCustomer('0248'.str_pad((string) random_int(0, 9999999), 7, '0'));
+        $this->addSchoolMember($f['school'], $coordinator, OrganisationMembership::ROLE_SCHOOL_ADMINISTRATOR);
+
+        Sanctum::actingAs($f['owner']);
+        $reference = $this->postJson("/api/v1/customer/organisations/{$f['school']->id}/school/orders", $this->payload($f, [[
+            'service_date' => $f['monday']->toDateString(),
+            'fulfilment_method' => 'collection',
+            'items' => [['weekly_menu_item_id' => $f['jollof']->id, 'quantity' => 3]],
+        ]]))->assertCreated()
+            ->assertJsonPath('data.abilities.approve', false)
+            ->assertJsonPath('data.abilities.cancel', true)
+            ->json('data.reference');
+
+        Sanctum::actingAs($coordinator);
+        $this->getJson("/api/v1/customer/organisations/{$f['school']->id}/school/orders/{$reference}")
+            ->assertOk()
+            ->assertJsonPath('data.abilities.approve', true)
+            ->assertJsonPath('data.abilities.reject', true);
+
+        $this->getJson("/api/v1/customer/organisations/{$f['school']->id}/school/orders")
+            ->assertOk()
+            ->assertJsonPath('data.0.abilities.approve', true);
+    }
+
     public function test_a_school_never_reads_or_changes_another_schools_order(): void
     {
         $f = $this->bootstrap();

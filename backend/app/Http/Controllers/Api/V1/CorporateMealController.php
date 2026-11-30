@@ -106,7 +106,7 @@ class CorporateMealController extends Controller
     {
         $query = CorporateMealOrder::query()
             ->forOrganisation($organisation->id)
-            ->with(['days.items', 'weeklyMenu:id,title,week_start,week_end', 'organisation:id,name,reference,status', 'order', 'invoice', 'submitter:id,name', 'approver:id,name', 'events', 'assignedStaff:id,name']);
+            ->with(['days.items', 'weeklyMenu:id,title,week_start,week_end', 'organisation:id,name,reference,status,type,owner_customer_id', 'order', 'invoice', 'submitter:id,name', 'approver:id,name', 'events', 'assignedStaff:id,name']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->query('status'));

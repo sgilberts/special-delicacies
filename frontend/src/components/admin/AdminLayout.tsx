@@ -171,8 +171,18 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
 
   // Phase 14: school accounts have their own administration section, gated by
   // the school_accounts permissions so corporate staff do not see them.
+  const schoolItems: NavItem[] = [];
   if (hasAnyPermission(userPermissions, ["school_accounts.view", "school_accounts.manage"], user?.roles)) {
-    sections.push({ heading: "Schools", items: [{ label: "School Accounts", to: "/admin/schools", icon: School }] });
+    schoolItems.push({ label: "School Accounts", to: "/admin/schools", icon: School });
+  }
+  if (hasAnyPermission(userPermissions, ["school_orders.view", "school_orders.manage", "school_orders.approve"], user?.roles)) {
+    schoolItems.push({ label: "School Orders", to: "/admin/school-orders", icon: ClipboardList });
+  }
+  if (hasAnyPermission(userPermissions, ["school_orders.production.view"], user?.roles)) {
+    schoolItems.push({ label: "School Production", to: "/admin/school-orders/production", icon: ChefHat });
+  }
+  if (schoolItems.length > 0) {
+    sections.push({ heading: "Schools", items: schoolItems });
   }
 
   // Customer Support groups the customer record and the support inbox. Each
