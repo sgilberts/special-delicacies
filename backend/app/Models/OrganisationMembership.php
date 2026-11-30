@@ -15,6 +15,28 @@ class OrganisationMembership extends Model
     public const ROLE_MANAGER = 'manager';
     public const ROLE_MEMBER = 'member';
 
+    /**
+     * Phase 14 — school-only representative roles. They are never valid on a
+     * corporate organisation, and a school keeps `owner` as its account owner.
+     */
+    public const ROLE_SCHOOL_ADMINISTRATOR = 'school_administrator';
+    public const ROLE_MEAL_COORDINATOR = 'meal_coordinator';
+    public const ROLE_SCHOOL_REPRESENTATIVE = 'school_representative';
+
+    public const SCHOOL_ROLES = [
+        self::ROLE_OWNER,
+        self::ROLE_SCHOOL_ADMINISTRATOR,
+        self::ROLE_MEAL_COORDINATOR,
+        self::ROLE_SCHOOL_REPRESENTATIVE,
+    ];
+
+    public const CORPORATE_ROLES = [
+        self::ROLE_OWNER,
+        self::ROLE_ADMINISTRATOR,
+        self::ROLE_MANAGER,
+        self::ROLE_MEMBER,
+    ];
+
     public const STATUS_PENDING = 'pending';
     public const STATUS_ACTIVE = 'active';
     public const STATUS_SUSPENDED = 'suspended';

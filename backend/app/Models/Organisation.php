@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable(['reference', 'owner_customer_id', 'name', 'type', 'description', 'business_email', 'business_phone', 'address', 'status', 'requires_order_approval'])]
 class Organisation extends Model
@@ -65,5 +66,22 @@ class Organisation extends Model
     public function corporateMealOrders(): HasMany
     {
         return $this->hasMany(CorporateMealOrder::class);
+    }
+
+    /** Phase 14: school-specific operational profile (schools only). */
+    public function schoolProfile(): HasOne
+    {
+        return $this->hasOne(SchoolProfile::class);
+    }
+
+    /** Phase 14: the school's delivery points (schools only). */
+    public function deliveryLocations(): HasMany
+    {
+        return $this->hasMany(SchoolDeliveryLocation::class);
+    }
+
+    public function isSchool(): bool
+    {
+        return $this->type === self::TYPE_SCHOOL;
     }
 }
