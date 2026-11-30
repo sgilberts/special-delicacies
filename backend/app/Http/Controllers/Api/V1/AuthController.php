@@ -24,10 +24,17 @@ class AuthController extends Controller
 
         $user = User::where('email', $credentials['email'])->first();
 
-        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+        if (! $user) {
             return response()->json([
                 'success' => false,
-                'message' => 'Invalid email or password.',
+                'message' => 'No account found with that email address.',
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
+        if (! Hash::check($credentials['password'], $user->password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Incorrect password. Please try again.',
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
