@@ -7,6 +7,8 @@ use App\Models\Organisation;
 use App\Models\SchoolDietaryChangeLog;
 use App\Models\SchoolDietaryRequirement;
 use App\Models\SchoolMealGroup;
+use App\Models\SchoolMealOrder;
+use App\Models\SchoolMealOrderItemDietaryInstruction;
 use App\Models\SchoolStudent;
 use App\Models\SchoolStudentDietaryRequirement;
 use Illuminate\Support\Facades\DB;
@@ -452,11 +454,27 @@ class SchoolStudentService
     /**
      * Design §5.4: computed at write time. School orders arrive in P14.5, and
      * only an order that carries a dietary snapshot can be affected by a later
-     * edit. Until then no change can touch a submitted order.
+     * edit. Phase 14 (P14.5) snapshots the applicable instructions onto each
+     * order line at submission, so a change now really can leave an in-flight
+     * order untouched. This flags it so the school knows to contact the kitchen
+     * for a change to an order that is already in preparation.
      */
-    private function affectsSubmittedOrders(): bool
+    private function affectsSubmittedOrders(Organisation $school, string $subjectType, int $subjectId): bool
     {
-        return false;
+        $query = SchoolMealOrderItemDietaryInstruction::query()
+            ->whereHas('item.day.order', function ($order) use ($school): void {
+                $order->where('organisation_id', $school->id)
+                    ->where('status', SchoolMealOrder::STATUS_APPROVED);
+            });
+
+        match ($subjectType) {
+            SchoolDietaryChangeLog::SUBJECT_STUDENT => $query->where('student_id', $subjectId),
+            SchoolDietaryChangeLog::SUBJECT_GROUP => $query->where('source_type', 'group')->where('source_id', $subjectId),
+            SchoolDietaryChangeLog::SUBJECT_SCHOOL => $query->where('source_type', 'school'),
+            default => $query->whereRaw('1 = 0'),
+        };
+
+        return $query->exists();
     }
 
     private function record(Customer $actor, Organisation $school, string $subjectType, int $subjectId, string $action, ?array $old, ?array $new): void
@@ -468,7 +486,7 @@ class SchoolStudentService
             'actor_customer_id' => $actor->id,
             'action' => $action,
             'changed_fields' => ['old' => $old, 'new' => $new],
-            'affects_submitted_orders' => $this->affectsSubmittedOrders(),
+            'affects_submitted_orders' => $this->affectsSubmittedOrders($school, $subjectType, $subjectId),
         ]);
     }
 

@@ -25,6 +25,9 @@ class WeeklyMenuController extends Controller
     {
         $query = WeeklyMenu::query()->with(['items', 'organisations:id,name,reference']);
 
+        if ($request->filled('programme')) {
+            $query->where('programme', $request->query('programme'));
+        }
         if ($request->filled('status')) {
             $query->where('status', $request->query('status'));
         }
@@ -71,6 +74,11 @@ class WeeklyMenuController extends Controller
                     ])->values(),
                 'organisations' => Organisation::query()->where('status', Organisation::STATUS_ACTIVE)
                     ->orderBy('name')->get(['id', 'name', 'reference', 'type'])->values(),
+                // Phase 14 (P14.4): a school menu targets school accounts.
+                'schools' => Organisation::query()->where('status', Organisation::STATUS_ACTIVE)
+                    ->where('type', Organisation::TYPE_SCHOOL)
+                    ->orderBy('name')->get(['id', 'name', 'reference', 'type'])->values(),
+                'programmes' => WeeklyMenu::PROGRAMMES,
             ],
         ]);
     }

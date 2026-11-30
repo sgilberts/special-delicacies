@@ -68,6 +68,12 @@ class Organisation extends Model
         return $this->hasMany(CorporateMealOrder::class);
     }
 
+    /** Phase 14 (P14.5): school weekly meal orders placed for this school. */
+    public function schoolMealOrders(): HasMany
+    {
+        return $this->hasMany(SchoolMealOrder::class);
+    }
+
     /** Phase 14: school-specific operational profile (schools only). */
     public function schoolProfile(): HasOne
     {

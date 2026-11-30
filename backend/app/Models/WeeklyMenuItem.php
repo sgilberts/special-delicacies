@@ -7,8 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
-    'weekly_menu_id', 'menu_item_id', 'category_id', 'name', 'description', 'image_path',
-    'unit_price', 'is_enabled', 'available_days', 'position',
+    'weekly_menu_id', 'menu_item_id', 'category_id', 'name', 'description', 'ingredients', 'image_path',
+    'unit_price', 'is_enabled', 'capacity', 'dietary_tags', 'available_days', 'position',
 ])]
 class WeeklyMenuItem extends Model
 {
@@ -17,6 +17,8 @@ class WeeklyMenuItem extends Model
         return [
             'unit_price' => 'decimal:2',
             'is_enabled' => 'boolean',
+            'capacity' => 'integer',
+            'dietary_tags' => 'array',
             'available_days' => 'array',
         ];
     }
