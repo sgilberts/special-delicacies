@@ -7,6 +7,7 @@ use App\Models\PaymentAllocation;
 use App\Models\PaymentAllocationOperation;
 use App\Models\PaymentAllocationReversal;
 use App\Models\PaymentTransaction;
+use App\Models\RefundRequest;
 use App\Models\User;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
@@ -18,10 +19,10 @@ class PaymentAllocationService
     /** List only explicitly invoice-purpose, verified receipts; order receipts are never eligible. */
     public function eligiblePayments(array $filters = [])
     {
+        $reservingStatuses = RefundRequest::reservingStatusesSql();
         $query = PaymentTransaction::query()
             ->with(['customer:id,name,email', 'organisation:id,name,reference'])
             ->withSum(['allocations as allocated_amount' => fn (Builder $allocations) => $allocations->whereDoesntHave('reversal')], 'amount')
-            ->withSum('creditDesignations as credit_designated_amount', 'amount')
             ->where('payment_purpose', 'invoice')
             ->whereNull('order_id')
             ->where('status', 'succeeded')
@@ -39,7 +40,7 @@ class PaymentAllocationService
                 $organisation->whereNull('customer_id')->whereNotNull('organisation_id');
             });
         });
-        $query->whereRaw("payment_transactions.amount > COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa JOIN payment_allocation_operations po ON po.id = pa.payment_allocation_operation_id LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE po.payment_transaction_id = payment_transactions.id AND pr.id IS NULL), 0) + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.source_payment_transaction_id = payment_transactions.id AND ce.entry_type = 'designation'), 0)");
+        $query->whereRaw("payment_transactions.amount > COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa JOIN payment_allocation_operations po ON po.id = pa.payment_allocation_operation_id LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE po.payment_transaction_id = payment_transactions.id AND pr.id IS NULL), 0) + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.source_payment_transaction_id = payment_transactions.id AND ce.entry_type IN ('designation', 'refund_credit')), 0) - COALESCE((SELECT SUM(rev.amount) FROM customer_credit_ledger_entries rev JOIN customer_credit_ledger_entries orig ON orig.id = rev.reverses_entry_id WHERE orig.source_payment_transaction_id = payment_transactions.id AND orig.entry_type IN ('designation', 'refund_credit') AND rev.entry_type = 'reversal'), 0) + COALESCE((SELECT SUM(rr.amount) FROM refund_requests rr WHERE rr.payment_transaction_id = payment_transactions.id AND rr.status IN ({$reservingStatuses})), 0)");
 
         if (filled($filters['search'] ?? null)) {
             $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $filters['search']).'%';
@@ -54,7 +55,8 @@ class PaymentAllocationService
             ->through(function (PaymentTransaction $payment): array {
                 $amount = self::toMinorUnits((string) $payment->amount);
                 $allocated = self::toMinorUnits((string) ($payment->allocated_amount ?? '0'));
-                $credited = self::toMinorUnits((string) ($payment->credit_designated_amount ?? '0'));
+                $credited = $this->creditDesignatedMinorForPayment($payment->id);
+                $refunded = $this->refundCommittedMinorForPayment($payment->id);
                 return [
                     'id' => $payment->id,
                     'transaction_reference' => $payment->transaction_reference,
@@ -64,7 +66,8 @@ class PaymentAllocationService
                     'amount' => self::formatMinorUnits($amount),
                     'allocated_amount' => self::formatMinorUnits($allocated),
                     'credit_designated_amount' => self::formatMinorUnits($credited),
-                    'unallocated_amount' => self::formatMinorUnits(max(0, $amount - $allocated - $credited)),
+                    'refunded_amount' => self::formatMinorUnits($refunded),
+                    'unallocated_amount' => self::formatMinorUnits(max(0, $amount - $allocated - $credited - $refunded)),
                     'currency' => $payment->currency,
                     'verified_at' => $payment->verified_at,
                     'received_at' => $payment->received_at,
@@ -88,7 +91,7 @@ class PaymentAllocationService
             ->where('total', '>', 0);
         if ($payment->organisation_id !== null) $query->where('organisation_id', $payment->organisation_id);
         else $query->whereNull('organisation_id')->where('customer_id', $payment->customer_id);
-        $query->whereRaw("commercial_documents.total > COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE pa.commercial_document_id = commercial_documents.id AND pr.id IS NULL), 0) + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.commercial_document_id = commercial_documents.id AND ce.entry_type = 'application'), 0)");
+        $query->whereRaw("commercial_documents.total > COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE pa.commercial_document_id = commercial_documents.id AND pr.id IS NULL), 0) + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.commercial_document_id = commercial_documents.id AND ce.entry_type = 'application'), 0) + COALESCE((SELECT SUM(cna.amount) FROM credit_note_applications cna WHERE cna.commercial_document_id = commercial_documents.id), 0)");
 
         return $query->orderBy('issue_date')->orderBy('id')->paginate(50)->through(function (CommercialDocument $document): array {
             $summary = $this->summaryForDocument($document);
@@ -122,8 +125,9 @@ class PaymentAllocationService
             ->where('commercial_document_id', $document->id)
             ->where('entry_type', 'application')
             ->sum('amount') ?: '0'));
+        $creditNoteApplied = $this->creditNoteAppliedMinorForDocument($document->id);
         $settled = $allocated + $creditApplied;
-        $outstanding = max(0, $total - $settled);
+        $outstanding = max(0, $total - $settled - $creditNoteApplied);
 
         return [
             'document_id' => $document->id,
@@ -132,9 +136,10 @@ class PaymentAllocationService
             'invoice_total' => self::formatMinorUnits($total),
             'allocated_amount' => self::formatMinorUnits($allocated),
             'credit_applied_amount' => self::formatMinorUnits($creditApplied),
+            'credit_note_reduction' => self::formatMinorUnits($creditNoteApplied),
             'settled_amount' => self::formatMinorUnits($settled),
             'outstanding_balance' => self::formatMinorUnits($outstanding),
-            'payment_state' => $settled === 0 ? 'unpaid' : ($outstanding === 0 ? 'fully_paid' : 'partially_paid'),
+            'payment_state' => $settled === 0 && $creditNoteApplied === 0 ? 'unpaid' : ($outstanding === 0 ? 'fully_paid' : 'partially_paid'),
         ];
     }
 
@@ -143,7 +148,8 @@ class PaymentAllocationService
     {
         [$normalized, $payment, $documents] = $this->validatedAllocationContext($paymentId, $lines);
         $allocated = $this->allocatedForPayment($payment->id);
-        $available = self::toMinorUnits((string) $payment->amount) - $allocated;
+        $refunded = $this->refundCommittedMinorForPayment($payment->id);
+        $available = max(0, self::toMinorUnits((string) $payment->amount) - $allocated - $refunded);
         $total = array_sum($normalized);
         if ($total > $available) throw new DomainException('The allocation exceeds the payment’s unallocated amount.');
 
@@ -177,6 +183,7 @@ class PaymentAllocationService
                 'allocated_amount' => self::formatMinorUnits($allocated),
                 'payment_allocated_amount' => self::formatMinorUnits($this->paymentAllocatedMinorForPayment($payment->id)),
                 'credit_designated_amount' => self::formatMinorUnits($this->creditDesignatedMinorForPayment($payment->id)),
+                'refund_reserved_amount' => self::formatMinorUnits($refunded),
                 'available_amount' => self::formatMinorUnits($available),
             ],
             'invoices' => $proposed,
@@ -196,11 +203,22 @@ class PaymentAllocationService
         return $summary + ['payments' => $history];
     }
 
-    /** Current receipt amount not yet allocated to an invoice or designated as credit. */
+    /** Current receipt amount not yet allocated to an invoice, designated as credit, or reserved/refunded. */
     public function availableMinorForPayment(int $paymentId): int
     {
         $payment = PaymentTransaction::query()->findOrFail($paymentId);
-        return max(0, self::toMinorUnits((string) $payment->amount) - $this->allocatedForPayment($paymentId));
+        return max(0, self::toMinorUnits((string) $payment->amount) - $this->committedMinorForPayment($paymentId));
+    }
+
+    /** Total refund amount reserved or confirmed through active RefundRequest records. */
+    public function refundCommittedMinorForPayment(int $paymentId): int
+    {
+        $amount = DB::table('refund_requests')
+            ->where('payment_transaction_id', $paymentId)
+            ->whereIn('status', RefundRequest::RESERVING_STATUSES)
+            ->sum('amount');
+
+        return self::toMinorUnits((string) ($amount ?: '0'));
     }
 
     public function paymentAllocatedMinorForPayment(int $paymentId): int
@@ -214,19 +232,19 @@ class PaymentAllocationService
 
     public function creditDesignatedMinorForPayment(int $paymentId): int
     {
-        $designated = DB::table('customer_credit_ledger_entries')->where('source_payment_transaction_id', $paymentId)
-            ->where('entry_type', 'designation')->sum('amount');
+        $amount = DB::table('customer_credit_ledger_entries')->where('source_payment_transaction_id', $paymentId)
+            ->whereIn('entry_type', ['designation', 'refund_credit'])->sum('amount');
 
         // A credit reversal is a compensating entry: the reversed portion returns
         // to the receipt's uncommitted funds, so it no longer consumes the payment.
         $reversed = DB::table('customer_credit_ledger_entries as rev')
             ->join('customer_credit_ledger_entries as orig', 'orig.id', '=', 'rev.reverses_entry_id')
             ->where('orig.source_payment_transaction_id', $paymentId)
-            ->where('orig.entry_type', 'designation')
+            ->whereIn('orig.entry_type', ['designation', 'refund_credit'])
             ->where('rev.entry_type', 'reversal')
             ->sum('rev.amount');
 
-        return max(0, self::toMinorUnits((string) ($designated ?: '0')) - self::toMinorUnits((string) ($reversed ?: '0')));
+        return max(0, self::toMinorUnits((string) ($amount ?: '0')) - self::toMinorUnits((string) ($reversed ?: '0')));
     }
 
     public function invoiceOutstandingMinor(CommercialDocument $document): int
@@ -276,8 +294,8 @@ class PaymentAllocationService
                 }
 
                 $this->assertInvoiceReceipt($payment);
-                $allocatedSoFar = $this->allocatedForPayment($payment->id);
-                $paymentAvailable = self::toMinorUnits((string) $payment->amount) - $allocatedSoFar;
+                $committedSoFar = $this->committedMinorForPayment($payment->id);
+                $paymentAvailable = max(0, self::toMinorUnits((string) $payment->amount) - $committedSoFar);
                 $requestedTotal = array_sum($normalized);
                 if ($requestedTotal > $paymentAvailable) throw new DomainException('The allocation exceeds the payment’s unallocated amount.');
 
@@ -348,7 +366,7 @@ class PaymentAllocationService
             if ($locked->reversal()->exists()) throw new DomainException('This allocation has already been reversed.');
             $invoice = CommercialDocument::query()->whereKey($locked->commercial_document_id)->firstOrFail();
             $balanceBefore = $this->balanceMinor($invoice->id, (string) $invoice->total);
-            $paymentUnallocatedBefore = self::toMinorUnits((string) $payment->amount) - $this->allocatedForPayment($payment->id);
+            $paymentUnallocatedBefore = max(0, self::toMinorUnits((string) $payment->amount) - $this->committedMinorForPayment($payment->id));
             $now = now();
             return PaymentAllocationReversal::create([
                 'payment_allocation_id' => $locked->id,
@@ -417,6 +435,11 @@ class PaymentAllocationService
         return $this->paymentAllocatedMinorForPayment($paymentId) + $this->creditDesignatedMinorForPayment($paymentId);
     }
 
+    private function committedMinorForPayment(int $paymentId): int
+    {
+        return $this->allocatedForPayment($paymentId) + $this->refundCommittedMinorForPayment($paymentId);
+    }
+
     private function balanceMinor(int $documentId, string $total): int
     {
         $allocated = DB::table('payment_allocations as pa')
@@ -426,9 +449,21 @@ class PaymentAllocationService
         $creditApplied = DB::table('customer_credit_ledger_entries')
             ->where('commercial_document_id', $documentId)
             ->where('entry_type', 'application')->sum('amount');
+        // Stage 4C: an applied credit note is a documented reduction of the
+        // invoice, not a payment settlement, so it lowers what is still owed.
+        $creditNoteApplied = DB::table('credit_note_applications')
+            ->where('commercial_document_id', $documentId)->sum('amount');
         return self::toMinorUnits($total)
             - self::toMinorUnits((string) ($allocated ?: '0'))
-            - self::toMinorUnits((string) ($creditApplied ?: '0'));
+            - self::toMinorUnits((string) ($creditApplied ?: '0'))
+            - self::toMinorUnits((string) ($creditNoteApplied ?: '0'));
+    }
+
+    /** Total credit-note value applied against an invoice. */
+    public function creditNoteAppliedMinorForDocument(int $documentId): int
+    {
+        return self::toMinorUnits((string) (DB::table('credit_note_applications')
+            ->where('commercial_document_id', $documentId)->sum('amount') ?: '0'));
     }
 
     private function sameLines(PaymentAllocationOperation $operation, array $normalized): bool

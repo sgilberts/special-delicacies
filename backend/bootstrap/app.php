@@ -3,6 +3,7 @@
 use App\Http\Middleware\EnsureUserHasPermission;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\ResolveRememberedApiToken;
+use App\Services\ApiTokenSession;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -17,10 +18,14 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->encryptCookies(except: [
+            ApiTokenSession::STAFF_COOKIE,
+            ApiTokenSession::CUSTOMER_COOKIE,
+        ]);
         $middleware->appendToGroup('api', [ResolveRememberedApiToken::class]);
-        // Route middleware is priority sorted: without this the auth middleware
-        // runs before the remembered-session cookie can be turned into a bearer
-        // token, so a "remember me" session was rejected as unauthenticated.
+        // The remembered-session cookie must be turned into a bearer token before
+        // Sanctum's Authenticate middleware runs, otherwise persistent sessions
+        // are rejected before the cookie can be resolved.
         $middleware->prependToPriorityList(AuthenticatesRequests::class, ResolveRememberedApiToken::class);
         $middleware->alias([
             'permission' => EnsureUserHasPermission::class,

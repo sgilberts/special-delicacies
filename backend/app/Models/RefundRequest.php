@@ -32,6 +32,20 @@ class RefundRequest extends Model
 
     public const TERMINAL = [self::STATUS_CONFIRMED, self::STATUS_REJECTED, self::STATUS_FAILED];
 
+    /** Statuses whose amounts remain reserved or permanently refunded on the source payment. */
+    public const RESERVING_STATUSES = [
+        self::STATUS_REQUESTED,
+        self::STATUS_APPROVED,
+        self::STATUS_SUBMITTING,
+        self::STATUS_SUBMITTED,
+        self::STATUS_CONFIRMED,
+    ];
+
+    public static function reservingStatusesSql(): string
+    {
+        return implode(', ', array_map(static fn (string $status): string => "'{$status}'", self::RESERVING_STATUSES));
+    }
+
     protected function casts(): array
     {
         return [

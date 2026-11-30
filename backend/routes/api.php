@@ -368,6 +368,24 @@ Route::prefix('v1')->group(function () {
                 ->middleware(['permission:financials.allocations.reverse', 'throttle:20,1']);
         });
 
+        Route::prefix('admin/deposits')->group(function () {
+            Route::get('/payers', [DepositController::class, 'payers'])
+                ->middleware('permission:financials.deposits.manage');
+            Route::get('/', [DepositController::class, 'index'])
+                ->middleware('permission:financials.deposits.view,financials.deposits.manage');
+            Route::post('/', [DepositController::class, 'store'])
+                ->middleware('permission:financials.deposits.manage');
+            Route::get('/{deposit}', [DepositController::class, 'show'])
+                ->whereNumber('deposit')
+                ->middleware('permission:financials.deposits.view,financials.deposits.manage');
+            Route::post('/{deposit}/verify', [DepositController::class, 'verify'])
+                ->whereNumber('deposit')
+                ->middleware('permission:financials.deposits.manage');
+            Route::post('/{deposit}/reject', [DepositController::class, 'reject'])
+                ->whereNumber('deposit')
+                ->middleware('permission:financials.deposits.manage');
+        });
+
         Route::prefix('admin/customer-credit')->group(function () {
             Route::get('/receipts', [AdminCustomerCreditController::class, 'receipts'])->middleware('permission:financials.deposits.view,financials.deposits.manage');
             Route::get('/invoices', [AdminCustomerCreditController::class, 'invoices'])->middleware('permission:financials.customer_credit.view,financials.customer_credit.manage');

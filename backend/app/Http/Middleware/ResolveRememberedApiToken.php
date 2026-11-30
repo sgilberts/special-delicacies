@@ -35,7 +35,8 @@ class ResolveRememberedApiToken
         $request->headers->set('Authorization', 'Bearer '.$token);
         $response = $next($request);
         if ($response->getStatusCode() === 401) {
-            $response->headers->clearCookie($cookieName, '/', null, $request->isSecure(), true, false, 'lax');
+            $secure = $request->isSecure();
+            $response->headers->clearCookie($cookieName, '/', null, $secure, true, false, $secure ? 'none' : 'lax');
         }
 
         return $response;

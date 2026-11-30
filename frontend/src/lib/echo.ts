@@ -43,10 +43,12 @@ const authEndpoint = `${(import.meta.env.VITE_API_BASE_URL as string).replace(/\
 const channelAuthorization = {
   endpoint: authEndpoint,
   transport: 'ajax' as const,
-  headersProvider: () => ({
-    Accept: 'application/json',
-    Authorization: `Bearer ${getToken()}`,
-  }),
+  headersProvider: () => {
+    const token = getToken();
+    return token
+      ? { Accept: 'application/json', Authorization: `Bearer ${token}` }
+      : { Accept: 'application/json' };
+  },
 };
 const echo = broadcaster === 'none' || broadcaster === 'null'
   ? (createDisabledEcho() as unknown as Echo<'reverb'>)

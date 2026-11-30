@@ -153,7 +153,7 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   // without chat access still gets the section.
   const customerSupportItems: NavItem[] = [];
   if (isSuperAdmin || userPermissions.some((permission) => ["chat.view_assigned", "chat.view_all"].includes(permission))) {
-    customerSupportItems.push({ label: "Live Chat Inbox", to: "/admin/chat", icon: MessageCircle });
+    customerSupportItems.push({ label: "Live Chat Inbox", to: "/admin/chat", icon: MessageCircle, end: true });
     if (isSuperAdmin || userPermissions.includes("chat.manage_settings")) {
       customerSupportItems.push({ label: "Chat Availability", to: "/admin/chat/settings", icon: MessageCircle });
     }

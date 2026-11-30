@@ -69,4 +69,9 @@ class PaymentTransaction extends Model
     {
         return $this->hasOne(StaffDepositRecord::class);
     }
+
+    public function refundRequests(): HasMany
+    {
+        return $this->hasMany(RefundRequest::class, 'payment_transaction_id');
+    }
 }

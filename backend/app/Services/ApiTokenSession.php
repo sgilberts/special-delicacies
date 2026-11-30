@@ -23,31 +23,35 @@ class ApiTokenSession
 
     public function attachRememberCookie($response, string $cookieName, string $token, int $minutes, Request $request)
     {
+        $secure = $request->isSecure();
+
         return $response->withCookie(Cookie::create(
             $cookieName,
             $token,
             now()->addMinutes($minutes),
             '/',
             null,
-            $request->isSecure(),
+            $secure,
             true,
             false,
-            Cookie::SAMESITE_LAX,
+            $secure ? Cookie::SAMESITE_NONE : Cookie::SAMESITE_LAX,
         ));
     }
 
     public function clearRememberCookie($response, string $cookieName, Request $request)
     {
+        $secure = $request->isSecure();
+
         return $response->withCookie(Cookie::create(
             $cookieName,
             '',
             now()->subYear(),
             '/',
             null,
-            $request->isSecure(),
+            $secure,
             true,
             false,
-            Cookie::SAMESITE_LAX,
+            $secure ? Cookie::SAMESITE_NONE : Cookie::SAMESITE_LAX,
         ));
     }
 }
