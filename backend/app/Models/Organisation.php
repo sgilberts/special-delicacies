@@ -7,9 +7,14 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['reference', 'owner_customer_id', 'name', 'type', 'description', 'business_email', 'business_phone', 'address', 'status'])]
+#[Fillable(['reference', 'owner_customer_id', 'name', 'type', 'description', 'business_email', 'business_phone', 'address', 'status', 'requires_order_approval'])]
 class Organisation extends Model
 {
+    /** Phase 13: organisations opt in to internal corporate order approval. */
+    protected function casts(): array
+    {
+        return ['requires_order_approval' => 'boolean'];
+    }
     public const STATUS_ACTIVE = 'active';
     public const STATUS_SUSPENDED = 'suspended';
 
@@ -45,5 +50,11 @@ class Organisation extends Model
     public function commercialDocuments(): HasMany
     {
         return $this->hasMany(CommercialDocument::class);
+    }
+
+    /** Phase 13: corporate weekly meal orders placed for this organisation. */
+    public function corporateMealOrders(): HasMany
+    {
+        return $this->hasMany(CorporateMealOrder::class);
     }
 }

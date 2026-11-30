@@ -28,6 +28,8 @@ import {
   RotateCcw,
   FileMinus,
   Undo2,
+  CalendarDays,
+  Building2,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -156,6 +158,15 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
     cateringItems.push({ label: "Catering Production", to: "/admin/catering/production", icon: ChefHat });
   }
   if (cateringItems.length > 0) sections.push({ heading: "Catering", items: cateringItems });
+
+  const corporateItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["weekly_menus.view", "weekly_menus.manage"], user?.roles)) {
+    corporateItems.push({ label: "Weekly Menus", to: "/admin/weekly-menus", icon: CalendarDays });
+  }
+  if (hasAnyPermission(userPermissions, ["corporate_orders.view", "corporate_orders.manage", "corporate_orders.approve"], user?.roles)) {
+    corporateItems.push({ label: "Corporate Orders", to: "/admin/corporate-orders", icon: Building2 });
+  }
+  if (corporateItems.length > 0) sections.push({ heading: "Corporate", items: corporateItems });
 
   // Customer Support groups the customer record and the support inbox. Each
   // item appears only for the capability it needs, so a customer administrator

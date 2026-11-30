@@ -29,6 +29,7 @@ use App\Http\Controllers\Api\V1\OrganisationController;
 use App\Http\Controllers\Api\V1\OrganisationInvitationController;
 use App\Http\Controllers\Api\V1\CateringController;
 use App\Http\Controllers\Api\V1\ChatController;
+use App\Http\Controllers\Api\V1\CorporateMealController;
 use App\Http\Controllers\Api\V1\CustomerCateringController;
 use App\Http\Controllers\Api\V1\DeliveryOrderController;
 use App\Http\Controllers\Api\V1\MenuController;
@@ -44,6 +45,8 @@ use App\Http\Controllers\Api\V1\Admin\RefundController;
 use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
 use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
 use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringController;
+use App\Http\Controllers\Api\V1\Admin\CorporateOrderController as AdminCorporateOrderController;
+use App\Http\Controllers\Api\V1\Admin\WeeklyMenuController as AdminWeeklyMenuController;
 use App\Http\Controllers\Api\V1\Admin\ChatAdminController;
 use App\Http\Controllers\Api\V1\PublicContentController;
 use App\Http\Controllers\Api\V1\PublicDeliveryZoneController;
@@ -121,6 +124,27 @@ Route::prefix('v1')->group(function () {
             Route::get('/catering/{reference}', [CustomerCateringController::class, 'show']);
             Route::post('/catering/{reference}/approve', [CustomerCateringController::class, 'approve'])->middleware('throttle:10,1');
             Route::post('/catering/{reference}/decline', [CustomerCateringController::class, 'decline'])->middleware('throttle:10,1');
+
+            // Phase 13: corporate weekly menus, weekly meal orders and approvals.
+            Route::get('/corporate', [CorporateMealController::class, 'dashboard']);
+            Route::prefix('organisations/{organisation}')->group(function () {
+                Route::get('/weekly-menus', [CorporateMealController::class, 'weeklyMenus'])
+                    ->middleware(EnsureOrganisationPermission::class.':weekly_menus.view');
+                Route::get('/weekly-menus/{weeklyMenu}', [CorporateMealController::class, 'weeklyMenu'])
+                    ->middleware(EnsureOrganisationPermission::class.':weekly_menus.view');
+                Route::get('/corporate-orders', [CorporateMealController::class, 'index'])
+                    ->middleware(EnsureOrganisationPermission::class.':orders.view');
+                Route::post('/corporate-orders', [CorporateMealController::class, 'store'])
+                    ->middleware([EnsureOrganisationPermission::class.':orders.place', 'throttle:20,1']);
+                Route::get('/corporate-orders/{reference}', [CorporateMealController::class, 'show'])
+                    ->middleware(EnsureOrganisationPermission::class.':orders.view');
+                Route::post('/corporate-orders/{reference}/approve', [CorporateMealController::class, 'approve'])
+                    ->middleware([EnsureOrganisationPermission::class.':orders.approve', 'throttle:20,1']);
+                Route::post('/corporate-orders/{reference}/reject', [CorporateMealController::class, 'reject'])
+                    ->middleware([EnsureOrganisationPermission::class.':orders.approve', 'throttle:20,1']);
+                Route::post('/corporate-orders/{reference}/cancel', [CorporateMealController::class, 'cancel'])
+                    ->middleware([EnsureOrganisationPermission::class.':orders.view', 'throttle:20,1']);
+            });
 
             Route::get('/quotations', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'quotation');
             Route::get('/quotations/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'quotation');
@@ -561,6 +585,30 @@ Route::prefix('v1')->group(function () {
             Route::post('/{cateringRequest}/cancel', [AdminCateringController::class, 'cancel'])->middleware(['permission:catering.fulfilment.manage', 'throttle:20,1']);
             Route::patch('/{cateringRequest}/production', [AdminCateringController::class, 'updatePlanning'])->middleware('permission:catering.production.manage');
             Route::post('/{cateringRequest}/stage', [AdminCateringController::class, 'advance'])->middleware(['permission:catering.fulfilment.manage', 'throttle:60,1']);
+        });
+
+        // Phase 13: corporate weekly menus and weekly meal orders.
+        Route::prefix('admin/weekly-menus')->group(function () {
+            $weeklyMenuView = 'permission:weekly_menus.view,weekly_menus.manage';
+            Route::get('/options', [AdminWeeklyMenuController::class, 'options'])->middleware('permission:weekly_menus.manage');
+            Route::get('/', [AdminWeeklyMenuController::class, 'index'])->middleware($weeklyMenuView);
+            Route::post('/', [AdminWeeklyMenuController::class, 'store'])->middleware(['permission:weekly_menus.manage', 'throttle:30,1']);
+            Route::get('/{weeklyMenu}', [AdminWeeklyMenuController::class, 'show'])->whereNumber('weeklyMenu')->middleware($weeklyMenuView);
+            Route::put('/{weeklyMenu}', [AdminWeeklyMenuController::class, 'update'])->whereNumber('weeklyMenu')->middleware(['permission:weekly_menus.manage', 'throttle:30,1']);
+            Route::post('/{weeklyMenu}/publish', [AdminWeeklyMenuController::class, 'publish'])->whereNumber('weeklyMenu')->middleware(['permission:weekly_menus.manage', 'throttle:20,1']);
+            Route::post('/{weeklyMenu}/unpublish', [AdminWeeklyMenuController::class, 'unpublish'])->whereNumber('weeklyMenu')->middleware(['permission:weekly_menus.manage', 'throttle:20,1']);
+            Route::post('/{weeklyMenu}/archive', [AdminWeeklyMenuController::class, 'archive'])->whereNumber('weeklyMenu')->middleware(['permission:weekly_menus.manage', 'throttle:20,1']);
+            Route::delete('/{weeklyMenu}', [AdminWeeklyMenuController::class, 'destroy'])->whereNumber('weeklyMenu')->middleware('permission:weekly_menus.manage');
+        });
+
+        Route::prefix('admin/corporate-orders')->group(function () {
+            $corporateView = 'permission:corporate_orders.view,corporate_orders.manage,corporate_orders.approve';
+            Route::get('/staff', [AdminCorporateOrderController::class, 'staff'])->middleware('permission:corporate_orders.manage');
+            Route::get('/', [AdminCorporateOrderController::class, 'index'])->middleware($corporateView);
+            Route::get('/{corporateOrder}', [AdminCorporateOrderController::class, 'show'])->whereNumber('corporateOrder')->middleware($corporateView);
+            Route::patch('/{corporateOrder}/internal', [AdminCorporateOrderController::class, 'updateInternal'])->whereNumber('corporateOrder')->middleware('permission:corporate_orders.manage');
+            Route::post('/{corporateOrder}/invoice', [AdminCorporateOrderController::class, 'issueInvoice'])->whereNumber('corporateOrder')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
+            Route::post('/{corporateOrder}/sync-payment', [AdminCorporateOrderController::class, 'syncPayment'])->whereNumber('corporateOrder')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
         });
 
         // Phase 9: Restaurant Website Content Management

@@ -60,6 +60,13 @@ const CustomerDocumentsPage = lazy(() => import("@/pages/customer/CustomerDocume
 const CustomerDocumentDetailPage = lazy(() => import("@/pages/customer/CustomerDocumentDetailPage"));
 const CustomerCateringPage = lazy(() => import("@/pages/customer/CustomerCateringPage"));
 const CustomerCateringDetailPage = lazy(() => import("@/pages/customer/CustomerCateringDetailPage"));
+const CorporateDashboardPage = lazy(() => import("@/pages/customer/CorporateDashboardPage"));
+const CorporateWeeklyMenuPage = lazy(() => import("@/pages/customer/CorporateWeeklyMenuPage"));
+const CorporateOrdersPage = lazy(() => import("@/pages/customer/CorporateOrdersPage"));
+const CorporateNewOrderPage = lazy(() => import("@/pages/customer/CorporateNewOrderPage"));
+const CorporateOrderDetailPage = lazy(() => import("@/pages/customer/CorporateOrderDetailPage"));
+const AdminWeeklyMenusPage = lazy(() => import("@/pages/admin/AdminWeeklyMenusPage"));
+const AdminCorporateOrdersPage = lazy(() => import("@/pages/admin/AdminCorporateOrdersPage"));
 const AdminCateringPage = lazy(() => import("@/pages/admin/AdminCateringPage"));
 const AdminCateringProductionPage = lazy(() => import("@/pages/admin/AdminCateringProductionPage"));
 const AdminCommercialDocumentsPage = lazy(() => import("@/pages/admin/AdminCommercialDocumentsPage"));
@@ -97,6 +104,11 @@ function App() {
         <Route path="account/documents/:documentType/:documentId" element={<CustomerProtectedRoute><CustomerDocumentDetailPage /></CustomerProtectedRoute>} />
         <Route path="account/catering" element={<CustomerProtectedRoute><CustomerCateringPage /></CustomerProtectedRoute>} />
         <Route path="account/catering/:reference" element={<CustomerProtectedRoute><CustomerCateringDetailPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate" element={<CustomerProtectedRoute><CorporateDashboardPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate/:organisationId/menu" element={<CustomerProtectedRoute><CorporateWeeklyMenuPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate/:organisationId/orders" element={<CustomerProtectedRoute><CorporateOrdersPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate/:organisationId/orders/new" element={<CustomerProtectedRoute><CorporateNewOrderPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate/:organisationId/orders/:reference" element={<CustomerProtectedRoute><CorporateOrderDetailPage /></CustomerProtectedRoute>} />
       </Route>
 
       {/* Phase 8: Public Delivery Ordering (outside PublicLayout for full-screen UX) */}
@@ -165,6 +177,8 @@ function App() {
         <Route path="commercial-documents" element={<ProtectedRoute requiredPermissions={["commercial_documents.view"]}><AdminCommercialDocumentsPage /></ProtectedRoute>} />
         <Route path="catering" element={<ProtectedRoute requiredPermissions={["catering.requests.view", "catering.orders.view", "catering.production.view", "catering.quotations.manage"]}><AdminCateringPage /></ProtectedRoute>} />
         <Route path="catering/production" element={<ProtectedRoute requiredPermissions={["catering.production.view", "catering.fulfilment.manage", "catering.orders.view"]}><AdminCateringProductionPage /></ProtectedRoute>} />
+        <Route path="weekly-menus" element={<ProtectedRoute requiredPermissions={["weekly_menus.view", "weekly_menus.manage"]}><AdminWeeklyMenusPage /></ProtectedRoute>} />
+        <Route path="corporate-orders" element={<ProtectedRoute requiredPermissions={["corporate_orders.view", "corporate_orders.manage", "corporate_orders.approve"]}><AdminCorporateOrdersPage /></ProtectedRoute>} />
         <Route path="refunds" element={<ProtectedRoute requiredPermissions={["financials.refunds.view", "financials.refunds.initiate", "financials.refunds.approve"]}><AdminRefundsPage /></ProtectedRoute>} />
         <Route path="credit-notes" element={<ProtectedRoute requiredPermissions={["financials.credit_notes.view", "financials.credit_notes.create", "financials.credit_notes.approve"]}><AdminCreditNotesPage /></ProtectedRoute>} />
         <Route path="credit-reversals" element={<ProtectedRoute requiredPermissions={["financials.credit_reversals.view", "financials.credit_reversals.initiate", "financials.credit_reversals.approve"]}><AdminCreditReversalsPage /></ProtectedRoute>} />
