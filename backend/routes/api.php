@@ -30,6 +30,7 @@ use App\Http\Controllers\Api\V1\OrganisationInvitationController;
 use App\Http\Controllers\Api\V1\CateringController;
 use App\Http\Controllers\Api\V1\ChatController;
 use App\Http\Controllers\Api\V1\CorporateMealController;
+use App\Http\Controllers\Api\V1\SchoolController;
 use App\Http\Controllers\Api\V1\CustomerCateringController;
 use App\Http\Controllers\Api\V1\DeliveryOrderController;
 use App\Http\Controllers\Api\V1\MenuController;
@@ -48,6 +49,7 @@ use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringControl
 use App\Http\Controllers\Api\V1\Admin\CorporateOrganisationController as AdminCorporateOrganisationController;
 use App\Http\Controllers\Api\V1\Admin\CorporateOrderController as AdminCorporateOrderController;
 use App\Http\Controllers\Api\V1\Admin\WeeklyMenuController as AdminWeeklyMenuController;
+use App\Http\Controllers\Api\V1\Admin\AdminSchoolController;
 use App\Http\Controllers\Api\V1\Admin\ChatAdminController;
 use App\Http\Controllers\Api\V1\PublicContentController;
 use App\Http\Controllers\Api\V1\PublicDeliveryZoneController;
@@ -149,6 +151,21 @@ Route::prefix('v1')->group(function () {
                 // accepts, rejects or requests a revision of the issued quotation.
                 Route::post('/corporate-orders/{reference}/quotation/respond', [CorporateMealController::class, 'respondQuotation'])
                     ->middleware([EnsureOrganisationPermission::class.':documents.accept', 'throttle:20,1']);
+            });
+
+            // Phase 14: school portal. Every route resolves the school through
+            // EnsureOrganisationPermission, so a representative of one school can
+            // never read or change another school's account.
+            Route::get('/schools', [SchoolController::class, 'dashboard']);
+            Route::prefix('organisations/{organisation}/school')->group(function () {
+                Route::get('/', [SchoolController::class, 'show'])->middleware(EnsureOrganisationPermission::class.':view');
+                Route::patch('/', [SchoolController::class, 'update'])->middleware([EnsureOrganisationPermission::class.':profile.update', 'throttle:30,1']);
+                Route::post('/locations', [SchoolController::class, 'storeLocation'])->middleware([EnsureOrganisationPermission::class.':locations.manage', 'throttle:30,1']);
+                Route::patch('/locations/{location}', [SchoolController::class, 'updateLocation'])->middleware([EnsureOrganisationPermission::class.':locations.manage', 'throttle:30,1']);
+                Route::delete('/locations/{location}', [SchoolController::class, 'destroyLocation'])->middleware(EnsureOrganisationPermission::class.':locations.manage');
+                Route::post('/representatives', [SchoolController::class, 'storeRepresentative'])->middleware([EnsureOrganisationPermission::class.':members.manage', 'throttle:10,1']);
+                Route::patch('/representatives/{membership}/role', [SchoolController::class, 'updateRepresentativeRole'])->middleware(EnsureOrganisationPermission::class.':members.roles.manage');
+                Route::patch('/representatives/{membership}/status', [SchoolController::class, 'updateRepresentativeStatus'])->middleware(EnsureOrganisationPermission::class.':members.manage');
             });
 
             Route::get('/quotations', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'quotation');
@@ -625,6 +642,23 @@ Route::prefix('v1')->group(function () {
             Route::get('/', [AdminCorporateOrganisationController::class, 'index'])->middleware('permission:corporate_orders.manage');
             Route::put('/{organisation}/approval-policy', [AdminCorporateOrganisationController::class, 'updateApprovalPolicy'])
                 ->whereNumber('organisation')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
+        });
+
+        // Phase 14: school account administration.
+        Route::prefix('admin/schools')->group(function () {
+            $schoolView = 'permission:school_accounts.view,school_accounts.manage';
+            Route::get('/options', [AdminSchoolController::class, 'options'])->middleware('permission:school_accounts.manage');
+            Route::get('/', [AdminSchoolController::class, 'index'])->middleware($schoolView);
+            Route::post('/', [AdminSchoolController::class, 'store'])->middleware(['permission:school_accounts.manage', 'throttle:20,1']);
+            Route::get('/{organisation}', [AdminSchoolController::class, 'show'])->whereNumber('organisation')->middleware($schoolView);
+            Route::patch('/{organisation}', [AdminSchoolController::class, 'update'])->whereNumber('organisation')->middleware(['permission:school_accounts.manage', 'throttle:30,1']);
+            Route::patch('/{organisation}/status', [AdminSchoolController::class, 'updateStatus'])->whereNumber('organisation')->middleware(['permission:school_accounts.manage', 'throttle:20,1']);
+            Route::post('/{organisation}/locations', [AdminSchoolController::class, 'storeLocation'])->whereNumber('organisation')->middleware(['permission:school_accounts.manage', 'throttle:30,1']);
+            Route::patch('/{organisation}/locations/{location}', [AdminSchoolController::class, 'updateLocation'])->whereNumber(['organisation', 'location'])->middleware(['permission:school_accounts.manage', 'throttle:30,1']);
+            Route::delete('/{organisation}/locations/{location}', [AdminSchoolController::class, 'destroyLocation'])->whereNumber(['organisation', 'location'])->middleware('permission:school_accounts.manage');
+            Route::post('/{organisation}/representatives', [AdminSchoolController::class, 'storeRepresentative'])->whereNumber('organisation')->middleware(['permission:school_representatives.manage', 'throttle:10,1']);
+            Route::patch('/{organisation}/representatives/{membership}/role', [AdminSchoolController::class, 'updateRepresentativeRole'])->whereNumber(['organisation', 'membership'])->middleware('permission:school_representatives.manage');
+            Route::patch('/{organisation}/representatives/{membership}/status', [AdminSchoolController::class, 'updateRepresentativeStatus'])->whereNumber(['organisation', 'membership'])->middleware('permission:school_representatives.manage');
         });
 
         // Phase 9: Restaurant Website Content Management

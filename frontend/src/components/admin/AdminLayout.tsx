@@ -30,6 +30,7 @@ import {
   Undo2,
   CalendarDays,
   Building2,
+  School,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -167,6 +168,12 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
     corporateItems.push({ label: "Corporate Orders", to: "/admin/corporate-orders", icon: Building2 });
   }
   if (corporateItems.length > 0) sections.push({ heading: "Corporate", items: corporateItems });
+
+  // Phase 14: school accounts have their own administration section, gated by
+  // the school_accounts permissions so corporate staff do not see them.
+  if (hasAnyPermission(userPermissions, ["school_accounts.view", "school_accounts.manage"], user?.roles)) {
+    sections.push({ heading: "Schools", items: [{ label: "School Accounts", to: "/admin/schools", icon: School }] });
+  }
 
   // Customer Support groups the customer record and the support inbox. Each
   // item appears only for the capability it needs, so a customer administrator
