@@ -367,3 +367,19 @@ pm run lint):** 0 errors.
 - Fixed restaurant-settings loading isolation, uploaded logo/favicon URL handling and live refresh, and admin/staff branding surfaces.
 - Updated the current feature, setup, architecture, database, and overview documents for gateway and role behavior.
 - Verification: `php artisan test --compact` passed 275 tests (1,060 assertions); `npm run build` passed. The build reports the existing large JavaScript chunk advisory.
+
+---
+
+## Phase 14.3 — School Meal Groups, Students and Dietary Records
+
+**Status:** Completed  
+**Completion Date:** 2026-11-30
+
+- Added the additive `create_school_student_and_dietary_tables` migration: `school_meal_groups`, `school_students`, `school_dietary_requirements`, `school_student_dietary_requirements` and `school_dietary_change_log`. No existing table or column is altered.
+- Student records are deliberately minimal: a display label, the school's own reference, grade level and meal group. A student is never a customer and holds no contact detail, credential, date of birth or guardian data (design §4).
+- Allergy is structurally distinct from preference: a dedicated `restriction_type` plus `severity` (`safety_critical` | `advisory`), with a controlled allergen vocabulary. The safety-critical block in the UI never merges into the advisory list.
+- School-wide requirements need no student record. Records are deactivated, never deleted (D13); only `students.manage` / `dietary.manage` holders may change them (D14).
+- Every dietary write appends to `school_dietary_change_log` with actor, subject, before/after values and the `affects_submitted_orders` flag. The flag is false until P14.5 snapshots instructions onto order lines.
+- School-only isolation: a dedicated `EnsureSchoolOrganisation` middleware returns 404 for a corporate organisation before any permission check, and every endpoint still resolves `{organisation}` through `EnsureOrganisationPermission`.
+- Added the `Students & dietary` school portal page (meal groups, student records, school-wide and individual dietary records, allergy warnings and change history) linked from the school account page.
+- Verification: 9 new feature tests (75 assertions) cover creation, data minimisation, cross-school isolation, role enforcement, allergy/preference separation, the change log, deactivation and corporate rejection; `SchoolAccountTest` and `MigrationRollbackVerificationTest` still pass. `tsc -b` and `npm run lint` report 0 errors. The full student/dietary flow was driven in the running app: meal group, student, safety-critical allergy record, warning block and change history all rendered and persisted.

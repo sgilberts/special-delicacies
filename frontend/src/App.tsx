@@ -67,6 +67,7 @@ const CorporateNewOrderPage = lazy(() => import("@/pages/customer/CorporateNewOr
 const CorporateOrderDetailPage = lazy(() => import("@/pages/customer/CorporateOrderDetailPage"));
 const SchoolDashboardPage = lazy(() => import("@/pages/customer/SchoolDashboardPage"));
 const SchoolAccountPage = lazy(() => import("@/pages/customer/SchoolAccountPage"));
+const SchoolStudentsPage = lazy(() => import("@/pages/customer/SchoolStudentsPage"));
 const AdminWeeklyMenusPage = lazy(() => import("@/pages/admin/AdminWeeklyMenusPage"));
 const AdminCorporateOrdersPage = lazy(() => import("@/pages/admin/AdminCorporateOrdersPage"));
 const AdminSchoolsPage = lazy(() => import("@/pages/admin/AdminSchoolsPage"));
@@ -114,6 +115,7 @@ function App() {
         <Route path="account/corporate/:organisationId/orders/:reference" element={<CustomerProtectedRoute><CorporateOrderDetailPage /></CustomerProtectedRoute>} />
         <Route path="account/schools" element={<CustomerProtectedRoute><SchoolDashboardPage /></CustomerProtectedRoute>} />
         <Route path="account/schools/:organisationId" element={<CustomerProtectedRoute><SchoolAccountPage /></CustomerProtectedRoute>} />
+        <Route path="account/schools/:organisationId/students" element={<CustomerProtectedRoute><SchoolStudentsPage /></CustomerProtectedRoute>} />
       </Route>
 
       {/* Phase 8: Public Delivery Ordering (outside PublicLayout for full-screen UX) */}

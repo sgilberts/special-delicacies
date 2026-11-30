@@ -31,6 +31,8 @@ use App\Http\Controllers\Api\V1\CateringController;
 use App\Http\Controllers\Api\V1\ChatController;
 use App\Http\Controllers\Api\V1\CorporateMealController;
 use App\Http\Controllers\Api\V1\SchoolController;
+use App\Http\Controllers\Api\V1\SchoolStudentController;
+use App\Http\Middleware\EnsureSchoolOrganisation;
 use App\Http\Controllers\Api\V1\CustomerCateringController;
 use App\Http\Controllers\Api\V1\DeliveryOrderController;
 use App\Http\Controllers\Api\V1\MenuController;
@@ -166,6 +168,27 @@ Route::prefix('v1')->group(function () {
                 Route::post('/representatives', [SchoolController::class, 'storeRepresentative'])->middleware([EnsureOrganisationPermission::class.':members.manage', 'throttle:10,1']);
                 Route::patch('/representatives/{membership}/role', [SchoolController::class, 'updateRepresentativeRole'])->middleware(EnsureOrganisationPermission::class.':members.roles.manage');
                 Route::patch('/representatives/{membership}/status', [SchoolController::class, 'updateRepresentativeStatus'])->middleware(EnsureOrganisationPermission::class.':members.manage');
+
+                // Phase 14 (P14.3): meal groups, student records and dietary requirements.
+                // School-only: a corporate organisation returns 404 before any permission check.
+                Route::middleware(EnsureSchoolOrganisation::class)->group(function () {
+                Route::get('/students', [SchoolStudentController::class, 'index'])->middleware(EnsureOrganisationPermission::class.':students.view');
+                Route::post('/students', [SchoolStudentController::class, 'storeStudent'])->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
+                Route::patch('/students/{student}', [SchoolStudentController::class, 'updateStudent'])->whereNumber('student')->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
+                Route::delete('/students/{student}', [SchoolStudentController::class, 'destroyStudent'])->whereNumber('student')->middleware(EnsureOrganisationPermission::class.':students.manage');
+
+                Route::post('/meal-groups', [SchoolStudentController::class, 'storeGroup'])->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
+                Route::patch('/meal-groups/{group}', [SchoolStudentController::class, 'updateGroup'])->whereNumber('group')->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
+                Route::delete('/meal-groups/{group}', [SchoolStudentController::class, 'destroyGroup'])->whereNumber('group')->middleware(EnsureOrganisationPermission::class.':students.manage');
+
+                Route::get('/dietary', [SchoolStudentController::class, 'dietary'])->middleware(EnsureOrganisationPermission::class.':dietary.view');
+                Route::post('/dietary/requirements', [SchoolStudentController::class, 'storeRequirement'])->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
+                Route::patch('/dietary/requirements/{requirement}', [SchoolStudentController::class, 'updateRequirement'])->whereNumber('requirement')->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
+                Route::delete('/dietary/requirements/{requirement}', [SchoolStudentController::class, 'destroyRequirement'])->whereNumber('requirement')->middleware(EnsureOrganisationPermission::class.':dietary.manage');
+                Route::post('/dietary/students/{student}/requirements', [SchoolStudentController::class, 'storeStudentRequirement'])->whereNumber('student')->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
+                Route::patch('/dietary/students/{student}/requirements/{requirement}', [SchoolStudentController::class, 'updateStudentRequirement'])->whereNumber(['student', 'requirement'])->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
+                Route::delete('/dietary/students/{student}/requirements/{requirement}', [SchoolStudentController::class, 'destroyStudentRequirement'])->whereNumber(['student', 'requirement'])->middleware(EnsureOrganisationPermission::class.':dietary.manage');
+                });
             });
 
             Route::get('/quotations', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'quotation');

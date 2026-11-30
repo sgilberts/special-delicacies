@@ -59,6 +59,10 @@ class SchoolController extends Controller
                         'manage_locations' => $this->authorization->allows($customer, $organisation, 'locations.manage'),
                         'manage_representatives' => $this->authorization->allows($customer, $organisation, 'members.manage'),
                         'view_representatives' => $this->authorization->allows($customer, $organisation, 'members.view'),
+                        'view_students' => $this->authorization->allows($customer, $organisation, 'students.view'),
+                        'manage_students' => $this->authorization->allows($customer, $organisation, 'students.manage'),
+                        'view_dietary' => $this->authorization->allows($customer, $organisation, 'dietary.view'),
+                        'manage_dietary' => $this->authorization->allows($customer, $organisation, 'dietary.manage'),
                     ],
                 ];
             })->values();

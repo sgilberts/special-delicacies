@@ -80,6 +80,27 @@ class Organisation extends Model
         return $this->hasMany(SchoolDeliveryLocation::class);
     }
 
+    /** Phase 14 (P14.3): meal groups, students and dietary records (schools only). */
+    public function mealGroups(): HasMany
+    {
+        return $this->hasMany(SchoolMealGroup::class);
+    }
+
+    public function students(): HasMany
+    {
+        return $this->hasMany(SchoolStudent::class);
+    }
+
+    public function dietaryRequirements(): HasMany
+    {
+        return $this->hasMany(SchoolDietaryRequirement::class);
+    }
+
+    public function dietaryChangeLog(): HasMany
+    {
+        return $this->hasMany(SchoolDietaryChangeLog::class);
+    }
+
     public function isSchool(): bool
     {
         return $this->type === self::TYPE_SCHOOL;
