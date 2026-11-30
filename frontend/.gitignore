@@ -14,6 +14,7 @@ dist-ssr
 
 # Generated preview wrapper (mounted by the preview environment, never committed)
 /vite.preview.config.ts
+/.vite.config.preview.ts
 
 # Editor directories and files
 .vscode/*
