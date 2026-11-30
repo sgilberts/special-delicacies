@@ -27,7 +27,9 @@ use App\Http\Controllers\Api\V1\CustomerDepositController;
 use App\Http\Controllers\Api\V1\CustomerCommercialDocumentController;
 use App\Http\Controllers\Api\V1\OrganisationController;
 use App\Http\Controllers\Api\V1\OrganisationInvitationController;
+use App\Http\Controllers\Api\V1\CateringController;
 use App\Http\Controllers\Api\V1\ChatController;
+use App\Http\Controllers\Api\V1\CustomerCateringController;
 use App\Http\Controllers\Api\V1\DeliveryOrderController;
 use App\Http\Controllers\Api\V1\MenuController;
 use App\Http\Controllers\Api\V1\OrderController;
@@ -41,6 +43,7 @@ use App\Http\Controllers\Api\V1\Admin\CommercialDocumentController;
 use App\Http\Controllers\Api\V1\Admin\RefundController;
 use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
 use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
+use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringController;
 use App\Http\Controllers\Api\V1\Admin\ChatAdminController;
 use App\Http\Controllers\Api\V1\PublicContentController;
 use App\Http\Controllers\Api\V1\PublicDeliveryZoneController;
@@ -84,6 +87,12 @@ Route::prefix('v1')->group(function () {
     // Public / Customer Foundations
     Route::get('/menu', [MenuController::class, 'index']);
     Route::post('/contact', [ContactController::class, 'store']);
+
+    // Phase 12: public event catering and one-off bulk-order enquiries.
+    Route::get('/catering/options', [CateringController::class, 'options'])->middleware('throttle:60,1');
+    Route::post('/catering/requests', [CateringController::class, 'store'])->middleware('throttle:10,1');
+    Route::post('/catering/lookup', [CateringController::class, 'lookup'])->middleware('throttle:20,1');
+    Route::post('/catering/requests/{reference}/claim', [CateringController::class, 'claim'])->middleware('throttle:10,1');
     Route::get('/table-lookup/{token}', [TableQrController::class, 'resolve']);
     Route::post('/orders', [OrderController::class, 'store']);
     Route::get('/payment-options', [PaymentController::class, 'options']);
@@ -107,6 +116,12 @@ Route::prefix('v1')->group(function () {
         // Full customer features require a verified email address AND telephone
         // number; the gate is enforced here so it cannot be bypassed from the UI.
         Route::middleware(EnsureCustomerFullyVerified::class)->group(function () {
+            Route::get('/catering', [CustomerCateringController::class, 'index']);
+            Route::post('/catering', [CustomerCateringController::class, 'store'])->middleware('throttle:10,1');
+            Route::get('/catering/{reference}', [CustomerCateringController::class, 'show']);
+            Route::post('/catering/{reference}/approve', [CustomerCateringController::class, 'approve'])->middleware('throttle:10,1');
+            Route::post('/catering/{reference}/decline', [CustomerCateringController::class, 'decline'])->middleware('throttle:10,1');
+
             Route::get('/quotations', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'quotation');
             Route::get('/quotations/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'quotation');
             Route::get('/quotations/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'quotation');
@@ -521,6 +536,31 @@ Route::prefix('v1')->group(function () {
             Route::post('/{commercialDocument}/promote', [CommercialDocumentController::class, 'promote'])->middleware(['permission:commercial_documents.manage', 'throttle:30,1']);
             Route::get('/{commercialDocument}/payment-schedule', [CommercialDocumentController::class, 'paymentSchedule'])->middleware('permission:commercial_documents.view');
             Route::put('/{commercialDocument}/payment-schedule', [CommercialDocumentController::class, 'updatePaymentSchedule'])->middleware(['permission:commercial_documents.manage', 'throttle:30,1']);
+        });
+
+        // Phase 12: event catering and bulk-order administration.
+        // Static paths are declared before the bound {cateringRequest} route.
+        Route::prefix('admin/catering')->group(function () {
+            $cateringView = 'permission:catering.requests.view,catering.orders.view,catering.production.view';
+            Route::get('/summary', [AdminCateringController::class, 'summary'])->middleware('permission:catering.reports.view');
+            Route::get('/production', [AdminCateringController::class, 'production'])->middleware('permission:catering.production.view,catering.orders.view');
+            Route::get('/staff', [AdminCateringController::class, 'staff'])->middleware('permission:catering.requests.manage');
+            Route::get('/', [AdminCateringController::class, 'index'])->middleware($cateringView);
+            Route::get('/{cateringRequest}', [AdminCateringController::class, 'show'])->middleware($cateringView);
+            Route::post('/{cateringRequest}/review', [AdminCateringController::class, 'review'])->middleware('permission:catering.requests.manage');
+            Route::post('/{cateringRequest}/clarify', [AdminCateringController::class, 'clarify'])->middleware('permission:catering.requests.manage');
+            Route::post('/{cateringRequest}/decline', [AdminCateringController::class, 'decline'])->middleware('permission:catering.requests.manage');
+            Route::post('/{cateringRequest}/link-customer', [AdminCateringController::class, 'linkCustomer'])->middleware(['permission:catering.requests.manage', 'throttle:20,1']);
+            Route::patch('/{cateringRequest}/internal', [AdminCateringController::class, 'internal'])->middleware('permission:catering.requests.manage');
+            Route::post('/{cateringRequest}/quotation', [AdminCateringController::class, 'prepareQuotation'])->middleware(['permission:catering.quotations.manage', 'throttle:30,1']);
+            Route::post('/{cateringRequest}/quotation/issue', [AdminCateringController::class, 'issueQuotation'])->middleware('permission:catering.quotations.manage');
+            Route::post('/{cateringRequest}/invoice/issue', [AdminCateringController::class, 'issueInvoice'])->middleware('permission:catering.quotations.manage');
+            Route::put('/{cateringRequest}/payment-schedule', [AdminCateringController::class, 'updateSchedule'])->middleware(['permission:catering.quotations.manage', 'throttle:30,1']);
+            Route::get('/{cateringRequest}/readiness', [AdminCateringController::class, 'readiness'])->middleware('permission:catering.orders.view,catering.orders.confirm');
+            Route::post('/{cateringRequest}/confirm', [AdminCateringController::class, 'confirm'])->middleware(['permission:catering.orders.confirm', 'throttle:20,1']);
+            Route::post('/{cateringRequest}/cancel', [AdminCateringController::class, 'cancel'])->middleware(['permission:catering.fulfilment.manage', 'throttle:20,1']);
+            Route::patch('/{cateringRequest}/production', [AdminCateringController::class, 'updatePlanning'])->middleware('permission:catering.production.manage');
+            Route::post('/{cateringRequest}/stage', [AdminCateringController::class, 'advance'])->middleware(['permission:catering.fulfilment.manage', 'throttle:60,1']);
         });
 
         // Phase 9: Restaurant Website Content Management
