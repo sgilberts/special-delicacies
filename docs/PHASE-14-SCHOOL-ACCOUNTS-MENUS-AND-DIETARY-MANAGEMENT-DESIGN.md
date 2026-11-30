@@ -1,7 +1,7 @@
 # Phase 14 — School Accounts, Menus and Dietary Management
 
-**Status:** P14.1 discovery and technical design complete. P14.2 (school account foundation) implemented.
-**Classification:** **CONDITIONALLY READY — OWNER DECISIONS REQUIRED** (see §16).
+**Status:** P14.1 design approved. P14.2 (school account foundation) and P14.3 (meal groups, students and dietary records) implemented.
+**Classification:** **APPROVED — P14.3 delivered on the safe defaults for D13 and D14.** Remaining owner decisions D1–D12 still gate the later sub-phases (see §16).
 **Scope guard:** Phase 14 extends the existing platform. No parallel ordering, kitchen, financial or authentication system is introduced. Phase 12 catering and Phase 13 corporate meals are preserved unchanged.
 
 ---

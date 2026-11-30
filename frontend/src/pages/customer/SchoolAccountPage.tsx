@@ -120,6 +120,13 @@ export default function SchoolAccountPage() {
         <Link to="/account/schools" className="text-sm font-semibold text-[var(--color-accent)]">← School accounts</Link>
         <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">{school.name}</h1>
         <p className="text-xs text-[var(--color-text-secondary)]">{school.reference}</p>
+        <Link
+          to={`/account/schools/${school.id}/students`}
+          className="mt-3 inline-flex min-h-10 items-center rounded-xl border px-4 text-sm font-semibold text-[var(--color-text)] no-underline"
+          style={borderStyle}
+        >
+          Students & dietary →
+        </Link>
       </div>
 
       {notice && <p className="rounded-xl bg-[var(--color-success)]/10 p-3 text-sm text-[var(--color-success)]">{notice}</p>}
