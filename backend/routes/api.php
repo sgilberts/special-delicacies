@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\AccountVerificationController;
 use App\Http\Controllers\Api\V1\PasswordRecoveryController;
 use App\Http\Controllers\Api\V1\ContactController;
+use App\Http\Controllers\Api\V1\CustomerAddressController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\CustomerCreditController;
 use App\Http\Controllers\Api\V1\CustomerDepositController;
@@ -94,6 +95,11 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum', EnsureCustomerAccount::class])->prefix('customer')->group(function () {
         Route::get('/profile', [CustomerController::class, 'profile']);
         Route::patch('/profile', [CustomerController::class, 'updateProfile']);
+        // Customer-owned delivery addresses (independent of guest checkout).
+        Route::get('/addresses', [CustomerAddressController::class, 'index']);
+        Route::post('/addresses', [CustomerAddressController::class, 'store'])->middleware('throttle:20,1');
+        Route::patch('/addresses/{address}', [CustomerAddressController::class, 'update'])->middleware('throttle:20,1');
+        Route::delete('/addresses/{address}', [CustomerAddressController::class, 'destroy'])->middleware('throttle:20,1');
         Route::get('/orders', [CustomerController::class, 'orders']);
         Route::post('/logout', [CustomerController::class, 'logout']);
         Route::post('/verification/{channel}/request', [AccountVerificationController::class, 'requestCustomer'])->middleware('throttle:5,1');
