@@ -28,7 +28,7 @@ class CorporateOrderPresenter
         $order->loadMissing([
             'organisation:id,name,reference,status', 'weeklyMenu:id,title,week_start,week_end',
             'submitter:id,name', 'approver:id,name', 'order', 'invoice', 'quotation.lines',
-            'days.items', 'events', 'assignedStaff:id,name',
+            'days.items', 'days.deliveryZone', 'events', 'assignedStaff:id,name',
         ]);
 
         $payload = [
@@ -55,11 +55,16 @@ class CorporateOrderPresenter
             'subtotal' => (string) $order->subtotal,
             'delivery_fee' => (string) $order->delivery_fee,
             'delivery_breakdown' => CorporateMealOrderService::deliveryBreakdown($order),
+            'service_date_count' => $order->days->pluck('service_date')->filter()->map->toDateString()->unique()->count(),
             'total' => (string) $order->total,
             'currency' => $order->currency,
             'days' => $order->days->map(fn (CorporateMealOrderDay $day) => [
+                'id' => $day->id,
+                'occurrence' => $day->occurrence_key,
                 'service_date' => $day->service_date?->toDateString(),
                 'fulfilment_method' => $day->fulfilment_method,
+                'delivery_zone_id' => $day->delivery_zone_id,
+                'delivery_zone' => $day->deliveryZone?->name,
                 'delivery_address' => $day->delivery_address,
                 'delivery_fee' => (string) $day->delivery_fee,
                 'items' => $day->items->map(fn (CorporateMealOrderItem $item) => [
