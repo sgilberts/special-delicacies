@@ -3,6 +3,7 @@
 use App\Http\Middleware\EnsureUserHasPermission;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\ResolveRememberedApiToken;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -17,6 +18,10 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->appendToGroup('api', [ResolveRememberedApiToken::class]);
+        // Route middleware is priority sorted: without this the auth middleware
+        // runs before the remembered-session cookie can be turned into a bearer
+        // token, so a "remember me" session was rejected as unauthenticated.
+        $middleware->prependToPriorityList(AuthenticatesRequests::class, ResolveRememberedApiToken::class);
         $middleware->alias([
             'permission' => EnsureUserHasPermission::class,
             'role' => EnsureUserHasRole::class,
