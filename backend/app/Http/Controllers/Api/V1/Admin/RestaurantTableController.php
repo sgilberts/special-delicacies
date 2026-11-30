@@ -13,14 +13,21 @@ class RestaurantTableController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = RestaurantTable::query()->with('activeQrCode');
+        $query = RestaurantTable::query()->with(['activeQrCode', 'seatingArea:id,name,is_active,is_bookable']);
 
         if ($search = $request->query('search')) {
-            $query->where('table_number', 'like', "%{$search}%");
+            $query->where(function ($inner) use ($search): void {
+                $inner->where('table_number', 'like', "%{$search}%")
+                    ->orWhere('display_name', 'like', "%{$search}%");
+            });
         }
 
         if ($request->has('is_active')) {
             $query->where('is_active', filter_var($request->query('is_active'), FILTER_VALIDATE_BOOLEAN));
+        }
+
+        if ($request->filled('seating_area_id')) {
+            $query->where('seating_area_id', (int) $request->query('seating_area_id'));
         }
 
         $total = RestaurantTable::count();
@@ -106,8 +113,10 @@ class RestaurantTableController extends Controller
             return response()->json(['success' => false, 'message' => 'Table not found.'], Response::HTTP_NOT_FOUND);
         }
 
-        if ($table->orders()->exists() || $table->qrCodes()->exists()) {
-            $reason = $table->orders()->exists() ? 'associated orders' : 'associated QR code records';
+        if ($table->orders()->exists() || $table->qrCodes()->exists() || $table->reservationAllocations()->exists()) {
+            $reason = $table->orders()->exists()
+                ? 'associated orders'
+                : ($table->reservationAllocations()->exists() ? 'reservation history' : 'associated QR code records');
             return response()->json([
                 'success' => false,
                 'message' => "Cannot delete this table because it has {$reason}. Deactivate it instead.",

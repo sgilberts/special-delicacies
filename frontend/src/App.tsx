@@ -12,6 +12,12 @@ const PaymentResultPage = lazy(() => import("@/pages/public/PaymentResultPage"))
 const OrderTrackingPage = lazy(() => import("@/pages/public/OrderTrackingPage"));
 const CateringRequestPage = lazy(() => import("@/pages/public/CateringRequestPage"));
 const CateringTrackPage = lazy(() => import("@/pages/public/CateringTrackPage"));
+const ReservationsPage = lazy(() => import("@/pages/public/ReservationsPage"));
+const ReservationStatusPage = lazy(() => import("@/pages/public/ReservationStatusPage"));
+const CustomerReservationsPage = lazy(() => import("@/pages/customer/CustomerReservationsPage"));
+const CustomerReservationDetailPage = lazy(() => import("@/pages/customer/CustomerReservationDetailPage"));
+const AdminReservationsPage = lazy(() => import("@/pages/admin/AdminReservationsPage"));
+const AdminSeatingAreasPage = lazy(() => import("@/pages/admin/AdminSeatingAreasPage"));
 
 // Admin Imports (Phase 4 Menu Management & Phase 5 Tables/QR)
 import AdminLayout from "@/components/admin/AdminLayout";
@@ -101,6 +107,8 @@ function App() {
         <Route path="contact" element={<ContactPage />} />
         <Route path="catering" element={<CateringRequestPage />} />
         <Route path="catering/track" element={<CateringTrackPage />} />
+        <Route path="reservations" element={<ReservationsPage />} />
+        <Route path="reservations/:reference" element={<ReservationStatusPage />} />
         <Route path="account/login" element={<CustomerLoginPage />} />
         <Route path="account/register" element={<CustomerRegisterPage />} />
         <Route path="account/password/forgot" element={<PasswordRecoveryPage accountType="customer" />} />
@@ -112,6 +120,8 @@ function App() {
         <Route path="account/deposits" element={<CustomerProtectedRoute><CustomerDepositsPage /></CustomerProtectedRoute>} />
         <Route path="account/documents" element={<CustomerProtectedRoute><CustomerDocumentsPage /></CustomerProtectedRoute>} />
         <Route path="account/documents/:documentType/:documentId" element={<CustomerProtectedRoute><CustomerDocumentDetailPage /></CustomerProtectedRoute>} />
+        <Route path="account/reservations" element={<CustomerProtectedRoute><CustomerReservationsPage /></CustomerProtectedRoute>} />
+        <Route path="account/reservations/:reference" element={<CustomerProtectedRoute><CustomerReservationDetailPage /></CustomerProtectedRoute>} />
         <Route path="account/catering" element={<CustomerProtectedRoute><CustomerCateringPage /></CustomerProtectedRoute>} />
         <Route path="account/catering/:reference" element={<CustomerProtectedRoute><CustomerCateringDetailPage /></CustomerProtectedRoute>} />
         <Route path="account/corporate" element={<CustomerProtectedRoute><CorporateDashboardPage /></CustomerProtectedRoute>} />
@@ -157,6 +167,8 @@ function App() {
         <Route path="categories" element={<AdminCategoriesPage />} />
         <Route path="items" element={<AdminMenuItemsPage />} />
         <Route path="tables" element={<AdminTablesPage />} />
+        <Route path="seating-areas" element={<ProtectedRoute requiredPermissions={["reservations.view", "reservations.manage", "reservations.resources.manage"]}><AdminSeatingAreasPage /></ProtectedRoute>} />
+        <Route path="reservations" element={<ProtectedRoute requiredPermissions={["reservations.view", "reservations.manage", "reservations.approve"]}><AdminReservationsPage /></ProtectedRoute>} />
         <Route path="qr-codes" element={<AdminQrCodesPage />} />
 
         {/* Phase 7 & 8 Operations */}

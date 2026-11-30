@@ -29,6 +29,11 @@ use App\Http\Controllers\Api\V1\OrganisationController;
 use App\Http\Controllers\Api\V1\OrganisationInvitationController;
 use App\Http\Controllers\Api\V1\CateringController;
 use App\Http\Controllers\Api\V1\ChatController;
+use App\Http\Controllers\Api\V1\ReservationController;
+use App\Http\Controllers\Api\V1\CustomerReservationController;
+use App\Http\Controllers\Api\V1\Admin\ReservationController as AdminReservationController;
+use App\Http\Controllers\Api\V1\Admin\SeatingAreaController as AdminSeatingAreaController;
+use App\Http\Controllers\Api\V1\Admin\ReservationCategoryController as AdminReservationCategoryController;
 use App\Http\Controllers\Api\V1\CorporateMealController;
 use App\Http\Controllers\Api\V1\SchoolController;
 use App\Http\Controllers\Api\V1\SchoolMealController;
@@ -103,6 +108,16 @@ Route::prefix('v1')->group(function () {
     Route::post('/catering/requests', [CateringController::class, 'store'])->middleware('throttle:10,1');
     Route::post('/catering/lookup', [CateringController::class, 'lookup'])->middleware('throttle:20,1');
     Route::post('/catering/requests/{reference}/claim', [CateringController::class, 'claim'])->middleware('throttle:10,1');
+
+    // Phase 15: public table, seating-area and whole-venue reservations.
+    // Static paths are declared before the {reference} lookup.
+    Route::get('/reservations/config', [ReservationController::class, 'config'])->middleware('throttle:120,1');
+    Route::get('/reservations/availability', [ReservationController::class, 'availability'])->middleware('throttle:120,1');
+    Route::post('/reservations', [ReservationController::class, 'store'])->middleware('throttle:10,1');
+    Route::get('/reservations/{reference}', [ReservationController::class, 'show'])->middleware('throttle:60,1');
+    Route::post('/reservations/{reference}/cancel', [ReservationController::class, 'cancel'])->middleware('throttle:10,1');
+    Route::post('/reservations/{reference}/deposit', [ReservationController::class, 'deposit'])->middleware('throttle:10,1');
+    Route::post('/reservations/{reference}/payment/verify', [ReservationController::class, 'verifyPayment'])->middleware('throttle:30,1');
     Route::get('/table-lookup/{token}', [TableQrController::class, 'resolve']);
     Route::post('/orders', [OrderController::class, 'store']);
     Route::get('/payment-options', [PaymentController::class, 'options']);
@@ -123,6 +138,15 @@ Route::prefix('v1')->group(function () {
         Route::post('/logout', [CustomerController::class, 'logout']);
         Route::post('/verification/{channel}/request', [AccountVerificationController::class, 'requestCustomer'])->middleware('throttle:5,1');
         Route::post('/verification/{channel}/verify', [AccountVerificationController::class, 'verifyCustomer'])->middleware('throttle:10,1');
+
+        // Phase 15: a customer's own reservations. Reservation management does
+        // not require full verification — guests can book without an account.
+        Route::get('/reservations', [CustomerReservationController::class, 'index']);
+        Route::get('/reservations/{reference}', [CustomerReservationController::class, 'show']);
+        Route::post('/reservations/{reference}/cancel', [CustomerReservationController::class, 'cancel'])->middleware('throttle:10,1');
+        Route::post('/reservations/{reference}/modification-request', [CustomerReservationController::class, 'requestModification'])->middleware('throttle:10,1');
+        Route::post('/reservations/{reference}/deposit', [CustomerReservationController::class, 'deposit'])->middleware('throttle:10,1');
+        Route::post('/reservations/{reference}/payment/verify', [CustomerReservationController::class, 'verifyPayment'])->middleware('throttle:30,1');
         // Full customer features require a verified email address AND telephone
         // number; the gate is enforced here so it cannot be bypassed from the UI.
         Route::middleware(EnsureCustomerFullyVerified::class)->group(function () {
@@ -715,6 +739,57 @@ Route::prefix('v1')->group(function () {
             Route::post('/{schoolOrder}/quotation', [AdminSchoolOrderController::class, 'prepareQuotation'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:30,1']);
             Route::post('/{schoolOrder}/quotation/issue', [AdminSchoolOrderController::class, 'issueQuotation'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:20,1']);
             Route::post('/{schoolOrder}/quotation/promote', [AdminSchoolOrderController::class, 'promoteQuotation'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:20,1']);
+        });
+
+        // Phase 15: reservation administration, resources and deposit policy.
+        Route::prefix('admin/reservations')->group(function () {
+            $reservationView = 'permission:reservations.view,reservations.manage';
+            Route::get('/settings', [AdminReservationController::class, 'settings'])->middleware($reservationView);
+            Route::put('/settings', [AdminReservationController::class, 'updateSettings'])
+                ->middleware(['permission:reservations.deposits.manage', 'throttle:30,1']);
+            Route::get('/calendar', [AdminReservationController::class, 'calendar'])->middleware($reservationView);
+            Route::get('/availability', [AdminReservationController::class, 'availability'])->middleware($reservationView);
+            Route::get('/', [AdminReservationController::class, 'index'])->middleware($reservationView);
+            Route::get('/{reservation}', [AdminReservationController::class, 'show'])
+                ->whereNumber('reservation')->middleware($reservationView);
+            Route::post('/{reservation}/approve', [AdminReservationController::class, 'approve'])
+                ->whereNumber('reservation')->middleware(['permission:reservations.approve', 'throttle:30,1']);
+            Route::post('/{reservation}/decline', [AdminReservationController::class, 'decline'])
+                ->whereNumber('reservation')->middleware(['permission:reservations.approve', 'throttle:30,1']);
+            Route::post('/{reservation}/confirm', [AdminReservationController::class, 'confirm'])
+                ->whereNumber('reservation')->middleware(['permission:reservations.approve', 'throttle:30,1']);
+            Route::post('/{reservation}/cancel', [AdminReservationController::class, 'cancel'])
+                ->whereNumber('reservation')->middleware(['permission:reservations.cancel', 'throttle:30,1']);
+            Route::post('/{reservation}/complete', [AdminReservationController::class, 'complete'])
+                ->whereNumber('reservation')->middleware(['permission:reservations.manage', 'throttle:30,1']);
+            Route::put('/{reservation}/deposit', [AdminReservationController::class, 'updateDeposit'])
+                ->whereNumber('reservation')->middleware(['permission:reservations.deposits.manage', 'throttle:30,1']);
+            Route::put('/{reservation}/price', [AdminReservationController::class, 'updatePrice'])
+                ->whereNumber('reservation')->middleware(['permission:reservations.deposits.manage', 'throttle:30,1']);
+            Route::put('/{reservation}/tables', [AdminReservationController::class, 'updateTables'])
+                ->whereNumber('reservation')->middleware(['permission:reservations.manage', 'throttle:30,1']);
+            Route::patch('/{reservation}/notes', [AdminReservationController::class, 'updateNotes'])
+                ->whereNumber('reservation')->middleware(['permission:reservations.manage', 'throttle:30,1']);
+        });
+
+        Route::prefix('admin/seating-areas')->group(function () {
+            $resourceView = 'permission:reservations.resources.manage,reservations.view';
+            Route::get('/', [AdminSeatingAreaController::class, 'index'])->middleware($resourceView);
+            Route::post('/', [AdminSeatingAreaController::class, 'store'])
+                ->middleware(['permission:reservations.resources.manage', 'throttle:30,1']);
+            Route::put('/{id}', [AdminSeatingAreaController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:reservations.resources.manage', 'throttle:30,1']);
+            Route::patch('/{id}/status', [AdminSeatingAreaController::class, 'toggleStatus'])
+                ->whereNumber('id')->middleware('permission:reservations.resources.manage');
+            Route::delete('/{id}', [AdminSeatingAreaController::class, 'destroy'])
+                ->whereNumber('id')->middleware('permission:reservations.resources.manage');
+        });
+
+        Route::prefix('admin/reservation-categories')->group(function () {
+            Route::get('/', [AdminReservationCategoryController::class, 'index'])
+                ->middleware('permission:reservations.view,reservations.deposits.manage');
+            Route::put('/{id}', [AdminReservationCategoryController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:reservations.deposits.manage', 'throttle:30,1']);
         });
 
         // Phase 9: Restaurant Website Content Management
