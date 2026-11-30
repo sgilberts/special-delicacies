@@ -68,7 +68,7 @@ class SchoolMealController extends Controller
             ->with([
                 'days.items.dietaryInstructions.student', 'days.items.mealGroup', 'days.items.student',
                 'days.deliveryZone', 'days.deliveryLocation',
-                'weeklyMenu:id,title,week_start,week_end', 'organisation:id,name,reference,status',
+                'weeklyMenu:id,title,week_start,week_end', 'organisation:id,name,reference,status,type,owner_customer_id',
                 'order', 'invoice', 'submitter:id,name', 'approver:id,name', 'events', 'assignedStaff:id,name',
             ]);
 

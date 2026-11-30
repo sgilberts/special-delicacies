@@ -31,7 +31,7 @@ class SchoolOrderController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = SchoolMealOrder::query()->with([
-            'organisation:id,name,reference,status', 'weeklyMenu:id,title,week_start,week_end',
+            'organisation:id,name,reference,status,type,owner_customer_id', 'weeklyMenu:id,title,week_start,week_end',
             'submitter:id,name', 'approver:id,name', 'order', 'invoice', 'quotation',
             'days.items.dietaryInstructions.student', 'days.items.mealGroup', 'days.items.student',
             'days.deliveryZone', 'days.deliveryLocation', 'events', 'assignedStaff:id,name',

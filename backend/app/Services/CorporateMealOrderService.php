@@ -725,7 +725,7 @@ class CorporateMealOrderService
     /** @param array<int, string> $relations */
     private function relations(): array
     {
-        return ['days.items', 'days.deliveryZone', 'organisation:id,name,reference', 'weeklyMenu:id,title,week_start,week_end', 'submitter:id,name', 'approver:id,name', 'order', 'invoice', 'quotation', 'events'];
+        return ['days.items', 'days.deliveryZone', 'organisation:id,name,reference,status,type,owner_customer_id', 'weeklyMenu:id,title,week_start,week_end', 'submitter:id,name', 'approver:id,name', 'order', 'invoice', 'quotation', 'events'];
     }
 
     /** @param array<string, mixed> $metadata */
