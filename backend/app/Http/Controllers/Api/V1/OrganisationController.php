@@ -13,6 +13,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class OrganisationController extends Controller
 {
@@ -29,6 +30,7 @@ class OrganisationController extends Controller
             'id' => $membership->organisation->id,
             'reference' => $membership->organisation->reference,
             'name' => $membership->organisation->name,
+            'type' => $membership->organisation->type,
             'status' => $membership->organisation->status,
             'role' => $membership->role,
             'membership_status' => $membership->status,
@@ -41,6 +43,7 @@ class OrganisationController extends Controller
         $customer = $request->user();
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string', 'min:2', 'max:160'],
+            'type' => ['sometimes', 'nullable', 'string', Rule::in(Organisation::TYPES)],
             'description' => ['nullable', 'string', 'max:2000'],
             'business_email' => ['nullable', 'email', 'max:255'],
             'business_phone' => ['nullable', 'string', 'max:30', 'regex:/^[0-9+().\-\s]+$/'],
@@ -58,6 +61,7 @@ class OrganisationController extends Controller
                     'reference' => 'ORG-'.Str::upper((string) Str::ulid()),
                     'owner_customer_id' => $customer->id,
                     'name' => trim($values['name']),
+                    'type' => $values['type'] ?? null,
                     'description' => $values['description'] ?? null,
                     'business_email' => isset($values['business_email']) ? mb_strtolower(trim($values['business_email'])) : null,
                     'business_phone' => isset($values['business_phone']) ? trim($values['business_phone']) : null,
@@ -72,7 +76,7 @@ class OrganisationController extends Controller
                     'joined_at' => now(),
                     'approved_at' => now(),
                 ]);
-                $this->audit($request, $customer, $organisation, 'organisation.created', $organisation, ['name', 'description', 'business_email', 'business_phone', 'address']);
+                $this->audit($request, $customer, $organisation, 'organisation.created', $organisation, ['name', 'type', 'description', 'business_email', 'business_phone', 'address']);
                 return $organisation;
             });
         } catch (QueryException) {
@@ -96,6 +100,7 @@ class OrganisationController extends Controller
         $customer = $request->user();
         $validator = Validator::make($request->all(), [
             'name' => ['sometimes', 'required', 'string', 'min:2', 'max:160'],
+            'type' => ['sometimes', 'nullable', 'string', Rule::in(Organisation::TYPES)],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'business_email' => ['sometimes', 'nullable', 'email', 'max:255'],
             'business_phone' => ['sometimes', 'nullable', 'string', 'max:30', 'regex:/^[0-9+().\-\s]+$/'],
@@ -303,6 +308,7 @@ class OrganisationController extends Controller
             'id' => $organisation->id,
             'reference' => $organisation->reference,
             'name' => $organisation->name,
+            'type' => $organisation->type,
             'description' => $organisation->description,
             'business_email' => $organisation->business_email,
             'business_phone' => $organisation->business_phone,

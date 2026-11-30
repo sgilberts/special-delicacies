@@ -46,6 +46,11 @@ class Customer extends Authenticatable
         return $this->hasMany(PaymentTransaction::class);
     }
 
+    public function addresses(): HasMany
+    {
+        return $this->hasMany(CustomerAddress::class);
+    }
+
     public function organisationMemberships(): HasMany
     {
         return $this->hasMany(OrganisationMembership::class);

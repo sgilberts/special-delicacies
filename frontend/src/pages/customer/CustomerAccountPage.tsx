@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Link } from "react-router-dom";
 import customerApi from "@/lib/customerApi";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
+import CustomerAddressesPanel from "@/components/account/CustomerAddressesPanel";
 import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
 
 type Profile = { id: number; name: string; phone: string; email: string | null; is_active: boolean; email_verified_at: string | null; phone_verified_at: string | null };
@@ -51,6 +52,7 @@ export default function CustomerAccountPage() {
       <button className="min-h-11 rounded-xl bg-[var(--color-accent)] px-4 font-bold text-white sm:col-span-3 sm:justify-self-start">Save profile</button>
     </form>}
     {profile && <div className="mb-8"><AccountSecurityPanel accountType="customer" email={profile.email} phone={profile.phone} emailVerifiedAt={profile.email_verified_at} phoneVerifiedAt={profile.phone_verified_at} onVerified={() => void refreshProfile()} /></div>}
+    <CustomerAddressesPanel />
     <CustomerCreditPanel />
     <h2 className="mb-3 text-xl font-bold">Your orders</h2>
     {orders.length === 0 ? <p className="rounded-xl border p-5 text-sm text-[var(--color-text-secondary)]" style={{ borderColor: "var(--color-border)" }}>No orders have been linked to this account. Guest orders are not linked automatically.</p> : <div className="space-y-3">{orders.map(order => <article key={order.order_number} className="rounded-xl border bg-[var(--color-surface)] p-4" style={{ borderColor: "var(--color-border)" }}><div className="flex flex-wrap justify-between gap-2"><div><h3 className="font-bold">{order.order_number}</h3><p className="text-sm text-[var(--color-text-secondary)]">{new Date(order.created_at).toLocaleString()}</p></div><p className="font-semibold">GH₵{Number(order.total).toFixed(2)}</p></div><p className="mt-2 text-sm">{order.status.replaceAll("_", " ")} · payment {order.payment_status}</p><p className="mt-1 text-sm text-[var(--color-text-secondary)]">{order.items.map(item => `${item.quantity} × ${item.item_name}`).join(", ")}</p></article>)}</div>}
