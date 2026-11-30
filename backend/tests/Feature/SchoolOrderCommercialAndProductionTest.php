@@ -109,6 +109,49 @@ class SchoolOrderCommercialAndProductionTest extends TestCase
         $this->assertSame(1, CommercialDocument::query()->where('document_type', CommercialDocument::TYPE_INVOICE)->count());
     }
 
+    public function test_default_quotation_lines_charge_each_delivery_and_match_the_order_total(): void
+    {
+        $f = $this->bootstrap();
+        $this->submit($f, [
+            [
+                'service_date' => $f['monday']->toDateString(), 'fulfilment_method' => 'delivery',
+                'school_delivery_location_id' => $f['location']->id,
+                'items' => [['weekly_menu_item_id' => $f['jollof']->id, 'quantity' => 6, 'meal_group_id' => $f['group']->id]],
+            ],
+            [
+                'service_date' => $f['monday']->copy()->addDay()->toDateString(), 'fulfilment_method' => 'delivery',
+                'school_delivery_location_id' => $f['annex']->id,
+                'items' => [['weekly_menu_item_id' => $f['jollof']->id, 'quantity' => 4, 'meal_group_id' => $f['group']->id]],
+            ],
+            [
+                'service_date' => $f['monday']->copy()->addDays(2)->toDateString(), 'fulfilment_method' => 'collection',
+                'items' => [['weekly_menu_item_id' => $f['jollof']->id, 'quantity' => 2]],
+            ],
+        ])->assertCreated();
+        $order = SchoolMealOrder::firstOrFail();
+
+        Sanctum::actingAs($f['staff']);
+        $this->postJson("/api/v1/admin/school-orders/{$order->id}/quotation")->assertCreated();
+
+        $quotation = CommercialDocument::query()->where('document_type', CommercialDocument::TYPE_QUOTATION)->firstOrFail();
+        $deliveryLines = $quotation->lines->filter(fn ($line) => str_starts_with($line->description, 'Delivery —'));
+        $this->assertCount(2, $deliveryLines, 'Two actual deliveries must produce two delivery lines on the quotation.');
+        $this->assertSame(50.00, (float) $deliveryLines->sum(fn ($line) => (float) $line->line_total));
+        // The school must accept the same total it will later be invoiced.
+        $this->assertSame($order->total, (string) $quotation->total);
+
+        $this->postJson("/api/v1/admin/school-orders/{$order->id}/quotation/issue")->assertOk();
+        Sanctum::actingAs($f['owner']);
+        $this->postJson("/api/v1/customer/organisations/{$f['school']->id}/school/orders/{$order->reference}/quotation/respond", [
+            'action' => 'accept',
+        ])->assertOk();
+        Sanctum::actingAs($f['staff']);
+        $this->postJson("/api/v1/admin/school-orders/{$order->id}/quotation/promote")->assertCreated();
+
+        $invoice = CommercialDocument::query()->where('document_type', CommercialDocument::TYPE_INVOICE)->firstOrFail();
+        $this->assertSame($order->total, (string) $invoice->total);
+    }
+
     public function test_a_partial_payment_is_derived_from_verified_allocations_not_from_the_browser(): void
     {
         $f = $this->bootstrap();
