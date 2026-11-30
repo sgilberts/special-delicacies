@@ -166,6 +166,17 @@ class RoleAndPermissionSeeder extends Seeder
             ['name' => 'Generate Table QR Codes', 'slug' => 'tables.qr.generate', 'description' => 'Generate and regenerate QR codes for tables'],
             ['name' => 'Revoke Table QR Codes', 'slug' => 'tables.qr.revoke', 'description' => 'Revoke active QR codes for restaurant tables'],
 
+            // Stage 5.2 venue and reservation-table configuration. Restaurant
+            // configuration, not finance: `admin` receives these through the
+            // non-financial filter below, and `super-admin` through the full
+            // catalogue. No other staff role is granted them.
+            ['name' => 'View Venues', 'slug' => 'venues.view', 'description' => 'View reservable venues and their configuration'],
+            ['name' => 'Create Venues', 'slug' => 'venues.create', 'description' => 'Create reservable venues'],
+            ['name' => 'Update Venues', 'slug' => 'venues.update', 'description' => 'Edit venue details and reservation availability settings'],
+            ['name' => 'Delete Venues', 'slug' => 'venues.delete', 'description' => 'Delete venues that have no tables or reservations'],
+            ['name' => 'Manage Venue Configuration', 'slug' => 'venues.configuration.manage', 'description' => 'Manage operating hours, special hours, closures and maintenance periods'],
+            ['name' => 'Manage Table Availability', 'slug' => 'tables.availability.manage', 'description' => 'Manage temporarily unavailable table periods and maintenance'],
+
             // Delivery permissions (Phase 8)
             [
                 'name'        => 'View Delivery Orders',
