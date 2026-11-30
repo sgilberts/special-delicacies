@@ -287,7 +287,9 @@ class CustomerCreditService
         }
         $samePayer = $payer instanceof Customer
             ? $document->customer_id === $payer->id && $document->organisation_id === null
-            : $document->organisation_id === $payer->id && $document->customer_id === null;
+            // An organisation-owned document may name the submitting
+            // representative as its contact; the organisation is still the payer.
+            : $document->organisation_id === $payer->id;
         if (! $samePayer) throw new DomainException('Credit owner does not match the invoice payer.');
     }
 
