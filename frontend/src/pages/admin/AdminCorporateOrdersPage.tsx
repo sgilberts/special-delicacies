@@ -4,7 +4,7 @@ import CorporateQuotationPanel, { type QuotationOrder } from "@/components/admin
 import OrganisationApprovalPolicyPanel from "@/components/admin/OrganisationApprovalPolicyPanel";
 
 type DayItem = { item_name: string; unit_price: string; quantity: number; line_total: string; recipient_name: string | null; recipient_phone: string | null; notes: string | null };
-type Day = { service_date: string; fulfilment_method: string; delivery_address: string | null; delivery_fee: string; items: DayItem[] };
+type Day = { id: number; occurrence: string; service_date: string; fulfilment_method: string; delivery_zone: string | null; delivery_address: string | null; delivery_fee: string; items: DayItem[] };
 type DeliveryRow = { service_date: string | null; delivery_zone: string | null; delivery_address: string | null; delivery_fee: string };
 type Order = {
   id: number; reference: string; status: string; approval_required: boolean;
@@ -200,10 +200,15 @@ export default function AdminCorporateOrdersPage() {
 
               <div className="space-y-2">
                 {selected.days.map((day) => (
-                  <div key={day.service_date} className="rounded-xl border p-3" style={{ borderColor: "var(--color-border)" }}>
+                  <div key={day.id} className="rounded-xl border p-3" style={{ borderColor: "var(--color-border)" }}>
                     <div className="flex flex-wrap justify-between gap-2 text-sm">
-                      <span className="font-semibold text-[var(--color-text)]">{day.service_date}</span>
-                      <span className="text-xs text-[var(--color-text-secondary)]">{day.fulfilment_method === "delivery" ? `Delivery · GH₵ ${day.delivery_fee}` : "Collection"}</span>
+                      <span className="font-semibold text-[var(--color-text)]">
+                        {day.service_date}
+                        {selected.days.filter((row) => row.service_date === day.service_date).length > 1 && day.fulfilment_method === "delivery"
+                          ? ` · delivery ${selected.days.filter((row) => row.service_date === day.service_date).findIndex((row) => row.id === day.id) + 1}`
+                          : ""}
+                      </span>
+                      <span className="text-xs text-[var(--color-text-secondary)]">{day.fulfilment_method === "delivery" ? `Delivery${day.delivery_zone ? ` · ${day.delivery_zone}` : ""} · GH₵ ${day.delivery_fee}` : "Collection"}</span>
                     </div>
                     {day.delivery_address && <p className="text-xs text-[var(--color-text-secondary)]">{day.delivery_address}</p>}
                     <ul className="mt-1 space-y-1 text-sm">

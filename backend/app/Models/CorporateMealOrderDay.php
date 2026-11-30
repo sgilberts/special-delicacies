@@ -8,13 +8,15 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Phase 13 — one service date inside a corporate weekly meal order. Each date
- * preserves its own fulfilment arrangement and delivery fee so multi-day orders
- * stay accurate.
+ * Phase 13 — one actual delivery occurrence inside a corporate weekly meal
+ * order: a service date plus its fulfilment arrangement (a delivery location,
+ * or collection). Several rows may share a service date when the organisation
+ * is served at different locations on that date; each row keeps its own
+ * existing delivery-zone fee and its own recipients.
  */
 #[Fillable([
     'corporate_meal_order_id', 'service_date', 'fulfilment_method', 'delivery_zone_id',
-    'delivery_address', 'delivery_fee', 'position',
+    'delivery_address', 'delivery_fee', 'position', 'occurrence_key',
 ])]
 class CorporateMealOrderDay extends Model
 {
@@ -24,6 +26,23 @@ class CorporateMealOrderDay extends Model
             'service_date' => 'date',
             'delivery_fee' => 'decimal:2',
         ];
+    }
+
+    /**
+     * Stable identity of one delivery occurrence: service date + fulfilment
+     * method + delivery zone + normalised address. Collection occurrences carry
+     * no zone or address, so one collection per service date.
+     */
+    public static function occurrenceKey(string $date, string $fulfilment, ?int $zoneId, ?string $address): string
+    {
+        $normalised = mb_strtolower(trim((string) preg_replace('/\s+/', ' ', (string) $address)));
+
+        return sha1(implode('|', [
+            $date,
+            $fulfilment,
+            (string) ($zoneId ?? ''),
+            $fulfilment === CorporateMealOrder::FULFILMENT_DELIVERY ? $normalised : '',
+        ]));
     }
 
     public function order(): BelongsTo

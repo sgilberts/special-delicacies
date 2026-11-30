@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import customerApi from "@/lib/customerApi";
 
 type DayItem = { item_name: string; unit_price: string; quantity: number; line_total: string; recipient_name: string | null; notes: string | null };
-type Day = { service_date: string; fulfilment_method: string; delivery_address: string | null; delivery_fee: string; items: DayItem[] };
+type Day = { id: number; occurrence: string; service_date: string; fulfilment_method: string; delivery_zone: string | null; delivery_address: string | null; delivery_fee: string; items: DayItem[] };
 type DeliveryRow = { service_date: string | null; delivery_zone: string | null; delivery_address: string | null; delivery_fee: string };
 type Quotation = {
   id: number; document_number: string; status: string; revision: number; total: string;
@@ -150,11 +150,17 @@ export default function CorporateOrderDetailPage() {
 
       <section className="space-y-2 rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
         <h2 className="font-bold text-[var(--color-text)]">Service dates</h2>
-        {order.days.map((day) => (
-          <div key={day.service_date} className="rounded-xl border p-3" style={{ borderColor: "var(--color-border)" }}>
+        {order.days.map((day) => {
+          const sameDate = order.days.filter((row) => row.service_date === day.service_date);
+          const positionOnDate = sameDate.findIndex((row) => row.id === day.id) + 1;
+          return (
+          <div key={day.id} className="rounded-xl border p-3" style={{ borderColor: "var(--color-border)" }}>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold text-[var(--color-text)]">{day.service_date}</p>
-              <p className="text-xs text-[var(--color-text-secondary)]">{day.fulfilment_method === "delivery" ? `Delivery · GH₵ ${day.delivery_fee}` : "Collection"}</p>
+              <p className="font-semibold text-[var(--color-text)]">
+                {day.service_date}
+                {sameDate.length > 1 && day.fulfilment_method === "delivery" ? ` · delivery ${positionOnDate} of ${sameDate.length}` : ""}
+              </p>
+              <p className="text-xs text-[var(--color-text-secondary)]">{day.fulfilment_method === "delivery" ? `Delivery${day.delivery_zone ? ` · ${day.delivery_zone}` : ""} · GH₵ ${day.delivery_fee}` : "Collection"}</p>
             </div>
             {day.delivery_address && <p className="text-xs text-[var(--color-text-secondary)]">{day.delivery_address}</p>}
             <ul className="mt-2 space-y-1 text-sm">
@@ -166,7 +172,8 @@ export default function CorporateOrderDetailPage() {
               ))}
             </ul>
           </div>
-        ))}
+          );
+        })}
         <dl className="grid grid-cols-2 gap-1 border-t pt-2 text-sm" style={{ borderColor: "var(--color-border)" }}>
           <dt className="text-[var(--color-text-secondary)]">Meals subtotal</dt><dd className="text-right font-semibold">GH₵ {order.subtotal}</dd>
           <dt className="text-[var(--color-text-secondary)]">Delivery</dt><dd className="text-right font-semibold">GH₵ {order.delivery_fee}</dd>

@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\WeeklyMenu;
 use App\Models\WeeklyMenuItem;
 use DomainException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -53,8 +54,11 @@ class CorporateMealOrderService
             'contact_email' => ['nullable', 'email', 'max:180'],
             'notes' => ['nullable', 'string', 'max:2000'],
             'idempotency_key' => ['nullable', 'string', 'max:80'],
-            'days' => ['required', 'array', 'min:1', 'max:14'],
-            'days.*.service_date' => ['required', 'date_format:Y-m-d', 'distinct'],
+            // The same service date may appear more than once when the
+            // organisation is served at different locations that day. Exact
+            // duplicate occurrences are rejected by the service.
+            'days' => ['required', 'array', 'min:1', 'max:28'],
+            'days.*.service_date' => ['required', 'date_format:Y-m-d'],
             'days.*.fulfilment_method' => ['nullable', 'in:delivery,collection'],
             'days.*.delivery_zone_id' => ['nullable', 'integer', 'exists:delivery_zones,id'],
             'days.*.delivery_address' => ['nullable', 'string', 'max:500'],
@@ -91,6 +95,30 @@ class CorporateMealOrderService
             }
         }
 
+        try {
+            return $this->submit($customer, $organisation, $data, $request, $idempotencyKey);
+        } catch (UniqueConstraintViolationException $exception) {
+            // Two simultaneous submissions of the same reference: the unique
+            // index lets exactly one through, and the other receives the
+            // already-created order instead of a duplicate or a server error.
+            if ($idempotencyKey === '') {
+                throw $exception;
+            }
+
+            $existing = CorporateMealOrder::query()->where('idempotency_key', $idempotencyKey)->first();
+            if (! $existing || (int) $existing->organisation_id !== $organisationId) {
+                throw $exception;
+            }
+
+            return $existing->fresh($this->relations());
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function submit(Customer $customer, Organisation $organisation, array $data, Request $request, string $idempotencyKey): CorporateMealOrder
+    {
         return DB::transaction(function () use ($customer, $organisation, $data, $request, $idempotencyKey): CorporateMealOrder {
             /** @var WeeklyMenu|null $menu */
             $menu = WeeklyMenu::query()->lockForUpdate()->find((int) $data['weekly_menu_id']);
@@ -99,6 +127,15 @@ class CorporateMealOrderService
             }
             if ($menu->cutoffPassed()) {
                 throw new DomainException('Ordering for this weekly menu has closed.');
+            }
+
+            // Re-checked after the menu lock so a simultaneous duplicate
+            // submission returns the order created by the winning request.
+            if ($idempotencyKey !== '') {
+                $existing = CorporateMealOrder::query()->where('idempotency_key', $idempotencyKey)->first();
+                if ($existing) {
+                    return $existing->fresh($this->relations());
+                }
             }
 
             $itemsById = WeeklyMenuItem::query()
@@ -156,6 +193,7 @@ class CorporateMealOrderService
                     'delivery_address' => $day['delivery_address'],
                     'delivery_fee' => PaymentAllocationService::formatMinorUnits($day['delivery_fee_minor']),
                     'position' => $index,
+                    'occurrence_key' => $day['occurrence_key'],
                 ]);
 
                 foreach ($day['items'] as $position => $item) {
@@ -176,7 +214,8 @@ class CorporateMealOrderService
 
             $this->recordEvent($corporate, 'customer', $customer, null, 'submitted', null, $corporate->status, [
                 'total' => $corporate->total,
-                'service_dates' => count($preparedDays),
+                'service_dates' => collect($preparedDays)->pluck('service_date')->unique()->count(),
+                'delivery_occurrences' => collect($preparedDays)->where('fulfilment_method', CorporateMealOrder::FULFILMENT_DELIVERY)->count(),
                 'approval_required' => $approvalRequired,
             ]);
 
@@ -519,9 +558,11 @@ class CorporateMealOrderService
             if ($feeMinor <= 0) {
                 continue;
             }
+            // The line keeps the identity of the delivery occurrence it charges,
+            // so an invoice can always be traced back to one actual delivery.
             $lines[] = [
                 'description' => 'Delivery — '.$delivery['service_date'].($delivery['delivery_zone'] ? ' — '.$delivery['delivery_zone'] : ''),
-                'detail' => $delivery['delivery_address'],
+                'detail' => trim(($delivery['delivery_address'] ?? 'Delivery').' · occurrence #'.$delivery['id']),
                 'quantity' => 1,
                 'unit_price' => PaymentAllocationService::formatMinorUnits($feeMinor),
             ];
@@ -544,6 +585,8 @@ class CorporateMealOrderService
         return $corporate->days
             ->filter(fn (CorporateMealOrderDay $day) => $day->fulfilment_method === CorporateMealOrder::FULFILMENT_DELIVERY)
             ->map(fn (CorporateMealOrderDay $day) => [
+                'id' => $day->id,
+                'occurrence' => $day->occurrence_key,
                 'service_date' => $day->service_date?->toDateString(),
                 'delivery_zone_id' => $day->delivery_zone_id,
                 'delivery_zone' => $day->deliveryZone?->name,
@@ -562,16 +605,12 @@ class CorporateMealOrderService
     private function prepareDays(array $data, WeeklyMenu $menu, $itemsById): array
     {
         $prepared = [];
-        $seenDates = [];
+        $seenOccurrences = [];
         $defaultFulfilment = (string) $data['fulfilment_method'];
 
         foreach (array_values($data['days'] ?? []) as $dayRow) {
             $date = Carbon::parse((string) $dayRow['service_date'])->startOfDay();
             $key = $date->toDateString();
-            if (isset($seenDates[$key])) {
-                throw new DomainException('Each service date may only appear once in a corporate order.');
-            }
-            $seenDates[$key] = true;
 
             if ($date->lt(today())) {
                 throw new DomainException('Service dates must be on or after today.');
@@ -595,7 +634,19 @@ class CorporateMealOrderService
                     throw new DomainException("Select an active delivery zone for {$key}.");
                 }
                 $deliveryFeeMinor = PaymentAllocationService::toMinorUnits((string) $zone->delivery_fee);
+                $address = trim((string) $address);
+            } else {
+                $address = null;
             }
+
+            // One row per actual delivery occurrence: the same service date may
+            // be delivered to different locations, but never twice to the same
+            // one (that would charge the delivery twice for one trip).
+            $occurrenceKey = CorporateMealOrderDay::occurrenceKey($key, $fulfilment, $zone?->id, $address);
+            if (isset($seenOccurrences[$occurrenceKey])) {
+                throw new DomainException("{$key} already has a delivery to this location. Combine the meals for one location into a single delivery.");
+            }
+            $seenOccurrences[$occurrenceKey] = true;
 
             $items = [];
             $subtotalMinor = 0;
@@ -642,9 +693,10 @@ class CorporateMealOrderService
                 'service_date' => $key,
                 'fulfilment_method' => $fulfilment,
                 'delivery_zone_id' => $zone?->id,
-                'delivery_address' => $fulfilment === CorporateMealOrder::FULFILMENT_DELIVERY ? trim((string) $address) : null,
+                'delivery_address' => $address,
                 'delivery_fee_minor' => $deliveryFeeMinor,
                 'subtotal_minor' => $subtotalMinor,
+                'occurrence_key' => $occurrenceKey,
                 'items' => $items,
             ];
         }
@@ -673,7 +725,7 @@ class CorporateMealOrderService
     /** @param array<int, string> $relations */
     private function relations(): array
     {
-        return ['days.items', 'organisation:id,name,reference', 'weeklyMenu:id,title,week_start,week_end', 'submitter:id,name', 'approver:id,name', 'order', 'invoice', 'quotation', 'events'];
+        return ['days.items', 'days.deliveryZone', 'organisation:id,name,reference', 'weeklyMenu:id,title,week_start,week_end', 'submitter:id,name', 'approver:id,name', 'order', 'invoice', 'quotation', 'events'];
     }
 
     /** @param array<string, mixed> $metadata */
