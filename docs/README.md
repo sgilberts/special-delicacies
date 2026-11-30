@@ -39,6 +39,7 @@
 
 - [Phase 12 Design](PHASE-12-EVENT-CATERING-AND-BULK-ORDERS-DESIGN.md) — Existing components reused, schema additions, lifecycle mapping, permissions, missing business rules and test strategy.
 - [Phase 12 Implementation Report](PHASE-12-EVENT-CATERING-AND-BULK-ORDERS-IMPLEMENTATION-REPORT.md) — Workflows, migrations, payment/confirmation evidence, test and build results, limitations and requirement classification.
+- [Phase 12 Verification Report](PHASE-12-VERIFICATION-REPORT.md) — Signed-in admin/customer screen verification, MySQL 8.4 suite run, order-confirmation concurrency run, the invoice-link defect found and fixed, and the outstanding owner decisions.
 
 ## Historical phase references
 

@@ -21,7 +21,7 @@ class CateringPaymentAndConfirmationTest extends TestCase
     {
         return $this->staffWith([
             'catering.requests.view', 'catering.requests.manage', 'catering.quotations.manage',
-            'catering.orders.view', 'catering.orders.confirm',
+            'catering.orders.view', 'catering.orders.confirm', 'catering.reports.view',
             'commercial_documents.view', 'commercial_documents.manage', 'commercial_documents.issue',
         ]);
     }
@@ -33,6 +33,27 @@ class CateringPaymentAndConfirmationTest extends TestCase
         $request = $this->approvedRequest($customer, $staff);
 
         return [$customer, $staff, $request];
+    }
+
+    public function test_the_promoted_invoice_carries_the_catering_link_and_is_counted_in_the_settled_summary(): void
+    {
+        [$customer, $staff, $request] = $this->approved();
+        $invoice = $request->invoice;
+
+        $this->assertSame($request->id, $invoice->catering_request_id);
+
+        Sanctum::actingAs($staff);
+        $payment = $this->invoicePayment($customer, '1200.00', 'CAT-FULL-'.Str::upper(Str::random(6)));
+        app(PaymentAllocationService::class)->allocate(
+            $payment->id,
+            [['commercial_document_id' => $invoice->id, 'amount' => '1200.00']],
+            'cat-full-'.Str::random(8),
+            $staff
+        );
+
+        $this->getJson('/api/v1/admin/catering/summary')
+            ->assertOk()
+            ->assertJsonPath('data.verified_settled_amount', '1200.00');
     }
 
     public function test_a_fixed_deposit_gates_confirmation_until_a_verified_payment_is_allocated(): void

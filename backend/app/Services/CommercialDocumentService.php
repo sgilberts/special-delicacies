@@ -199,6 +199,12 @@ class CommercialDocumentService
                 'created_by' => $actor->id,
                 'updated_by' => $actor->id,
             ]);
+            if ($locked->catering_request_id !== null) {
+                $invoice->forceFill([
+                    'catering_request_id' => $locked->catering_request_id,
+                    'catering_revision' => $locked->catering_revision,
+                ])->save();
+            }
             $invoice->document_number = $this->numberFor($invoice);
             $invoice->save();
 
