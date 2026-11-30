@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'commercial_document_id',
     'catering_request_id',
     'corporate_meal_order_id',
+    'school_meal_order_id',
     'idempotency_key',
     'order_type',
     'restaurant_table_id',
@@ -154,6 +155,12 @@ class Order extends Model
     public function corporateMealOrder(): BelongsTo
     {
         return $this->belongsTo(CorporateMealOrder::class);
+    }
+
+    /** Phase 14 school intake record that produced this order, if any. */
+    public function schoolMealOrder(): BelongsTo
+    {
+        return $this->belongsTo(SchoolMealOrder::class);
     }
 
     public function isOrganisationOrder(): bool

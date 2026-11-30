@@ -31,6 +31,7 @@ use App\Http\Controllers\Api\V1\CateringController;
 use App\Http\Controllers\Api\V1\ChatController;
 use App\Http\Controllers\Api\V1\CorporateMealController;
 use App\Http\Controllers\Api\V1\SchoolController;
+use App\Http\Controllers\Api\V1\SchoolMealController;
 use App\Http\Controllers\Api\V1\SchoolStudentController;
 use App\Http\Middleware\EnsureSchoolOrganisation;
 use App\Http\Controllers\Api\V1\CustomerCateringController;
@@ -52,6 +53,7 @@ use App\Http\Controllers\Api\V1\Admin\CorporateOrganisationController as AdminCo
 use App\Http\Controllers\Api\V1\Admin\CorporateOrderController as AdminCorporateOrderController;
 use App\Http\Controllers\Api\V1\Admin\WeeklyMenuController as AdminWeeklyMenuController;
 use App\Http\Controllers\Api\V1\Admin\AdminSchoolController;
+use App\Http\Controllers\Api\V1\Admin\SchoolOrderController as AdminSchoolOrderController;
 use App\Http\Controllers\Api\V1\Admin\ChatAdminController;
 use App\Http\Controllers\Api\V1\PublicContentController;
 use App\Http\Controllers\Api\V1\PublicDeliveryZoneController;
@@ -188,6 +190,21 @@ Route::prefix('v1')->group(function () {
                 Route::post('/dietary/students/{student}/requirements', [SchoolStudentController::class, 'storeStudentRequirement'])->whereNumber('student')->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
                 Route::patch('/dietary/students/{student}/requirements/{requirement}', [SchoolStudentController::class, 'updateStudentRequirement'])->whereNumber(['student', 'requirement'])->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
                 Route::delete('/dietary/students/{student}/requirements/{requirement}', [SchoolStudentController::class, 'destroyStudentRequirement'])->whereNumber(['student', 'requirement'])->middleware(EnsureOrganisationPermission::class.':dietary.manage');
+                });
+
+                // Phase 14 (P14.4/P14.5): school weekly menus and meal orders.
+                // School-only and organisation-scoped: a representative of one
+                // school can never read or change another school's order.
+                Route::middleware(EnsureSchoolOrganisation::class)->group(function () {
+                    Route::get('/weekly-menus', [SchoolMealController::class, 'weeklyMenus'])->middleware(EnsureOrganisationPermission::class.':weekly_menus.view');
+                    Route::get('/weekly-menus/{weeklyMenu}', [SchoolMealController::class, 'weeklyMenu'])->middleware(EnsureOrganisationPermission::class.':weekly_menus.view');
+                    Route::get('/orders', [SchoolMealController::class, 'index'])->middleware(EnsureOrganisationPermission::class.':orders.view');
+                    Route::post('/orders', [SchoolMealController::class, 'store'])->middleware([EnsureOrganisationPermission::class.':orders.place', 'throttle:20,1']);
+                    Route::get('/orders/{reference}', [SchoolMealController::class, 'show'])->middleware(EnsureOrganisationPermission::class.':orders.view');
+                    Route::post('/orders/{reference}/approve', [SchoolMealController::class, 'approve'])->middleware([EnsureOrganisationPermission::class.':orders.approve', 'throttle:20,1']);
+                    Route::post('/orders/{reference}/reject', [SchoolMealController::class, 'reject'])->middleware([EnsureOrganisationPermission::class.':orders.approve', 'throttle:20,1']);
+                    Route::post('/orders/{reference}/cancel', [SchoolMealController::class, 'cancel'])->middleware([EnsureOrganisationPermission::class.':orders.view', 'throttle:20,1']);
+                    Route::post('/orders/{reference}/quotation/respond', [SchoolMealController::class, 'respondQuotation'])->middleware([EnsureOrganisationPermission::class.':documents.accept', 'throttle:20,1']);
                 });
             });
 
@@ -682,6 +699,22 @@ Route::prefix('v1')->group(function () {
             Route::post('/{organisation}/representatives', [AdminSchoolController::class, 'storeRepresentative'])->whereNumber('organisation')->middleware(['permission:school_representatives.manage', 'throttle:10,1']);
             Route::patch('/{organisation}/representatives/{membership}/role', [AdminSchoolController::class, 'updateRepresentativeRole'])->whereNumber(['organisation', 'membership'])->middleware('permission:school_representatives.manage');
             Route::patch('/{organisation}/representatives/{membership}/status', [AdminSchoolController::class, 'updateRepresentativeStatus'])->whereNumber(['organisation', 'membership'])->middleware('permission:school_representatives.manage');
+        });
+
+        // Phase 14 (P14.5-P14.7): school weekly meal orders and kitchen production.
+        Route::prefix('admin/school-orders')->group(function () {
+            $schoolOrderView = 'permission:school_orders.view,school_orders.manage,school_orders.approve';
+            Route::get('/production', [AdminSchoolOrderController::class, 'production'])->middleware('permission:school_orders.production.view');
+            Route::get('/staff', [AdminSchoolOrderController::class, 'staff'])->middleware('permission:school_orders.manage');
+            Route::get('/', [AdminSchoolOrderController::class, 'index'])->middleware($schoolOrderView);
+            Route::get('/{schoolOrder}', [AdminSchoolOrderController::class, 'show'])->whereNumber('schoolOrder')->middleware($schoolOrderView);
+            Route::patch('/{schoolOrder}/internal', [AdminSchoolOrderController::class, 'updateInternal'])->whereNumber('schoolOrder')->middleware('permission:school_orders.manage');
+            Route::patch('/{schoolOrder}/occurrences/{day}', [AdminSchoolOrderController::class, 'updateOccurrence'])->whereNumber(['schoolOrder', 'day'])->middleware(['permission:school_orders.manage', 'throttle:60,1']);
+            Route::post('/{schoolOrder}/invoice', [AdminSchoolOrderController::class, 'issueInvoice'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:20,1']);
+            Route::post('/{schoolOrder}/sync-payment', [AdminSchoolOrderController::class, 'syncPayment'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:20,1']);
+            Route::post('/{schoolOrder}/quotation', [AdminSchoolOrderController::class, 'prepareQuotation'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:30,1']);
+            Route::post('/{schoolOrder}/quotation/issue', [AdminSchoolOrderController::class, 'issueQuotation'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:20,1']);
+            Route::post('/{schoolOrder}/quotation/promote', [AdminSchoolOrderController::class, 'promoteQuotation'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:20,1']);
         });
 
         // Phase 9: Restaurant Website Content Management

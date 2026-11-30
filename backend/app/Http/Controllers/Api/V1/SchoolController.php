@@ -63,7 +63,22 @@ class SchoolController extends Controller
                         'manage_students' => $this->authorization->allows($customer, $organisation, 'students.manage'),
                         'view_dietary' => $this->authorization->allows($customer, $organisation, 'dietary.view'),
                         'manage_dietary' => $this->authorization->allows($customer, $organisation, 'dietary.manage'),
+                        // Phase 14 (P14.4/P14.5): menu and meal-order abilities.
+                        'view_menus' => $this->authorization->allows($customer, $organisation, 'weekly_menus.view'),
+                        'view_orders' => $this->authorization->allows($customer, $organisation, 'orders.view'),
+                        'place_orders' => $this->authorization->allows($customer, $organisation, 'orders.place'),
+                        'approve_orders' => $this->authorization->allows($customer, $organisation, 'orders.approve'),
+                        'view_documents' => $this->authorization->allows($customer, $organisation, 'documents.view'),
+                        'accept_documents' => $this->authorization->allows($customer, $organisation, 'documents.accept'),
+                        'view_financials' => $this->authorization->allows($customer, $organisation, 'financials.view'),
                     ],
+                    'pending_approvals' => $this->authorization->allows($customer, $organisation, 'orders.approve')
+                        ? \App\Models\SchoolMealOrder::query()
+                            ->forOrganisation($organisation->id)
+                            ->where('status', \App\Models\SchoolMealOrder::STATUS_PENDING_APPROVAL)
+                            ->where('submitted_by_customer_id', '!=', $customer->id)
+                            ->count()
+                        : 0,
                 ];
             })->values();
 

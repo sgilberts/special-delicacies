@@ -28,21 +28,29 @@ class WeeklyMenuService
     {
         return [
             'title' => ['required', 'string', 'min:2', 'max:150'],
+            'programme' => ['nullable', 'in:'.implode(',', WeeklyMenu::PROGRAMMES)],
             'week_start' => ['required', 'date_format:Y-m-d'],
             'week_end' => ['required', 'date_format:Y-m-d', 'after_or_equal:week_start'],
+            'service_dates' => ['nullable', 'array', 'max:31'],
+            'service_dates.*' => ['date_format:Y-m-d'],
             'visibility' => ['nullable', 'in:'.implode(',', WeeklyMenu::VISIBILITIES)],
             'organisation_ids' => ['nullable', 'array', 'max:100'],
             'organisation_ids.*' => ['integer', 'exists:organisations,id'],
             'order_cutoff_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'publication_notes' => ['nullable', 'string', 'max:2000'],
             'items' => ['required', 'array', 'min:1', 'max:100'],
             'items.*.menu_item_id' => ['nullable', 'integer', 'exists:menu_items,id'],
             'items.*.category_id' => ['nullable', 'integer', 'exists:menu_categories,id'],
             'items.*.name' => ['nullable', 'string', 'min:2', 'max:150'],
             'items.*.description' => ['nullable', 'string', 'max:1000'],
+            'items.*.ingredients' => ['nullable', 'string', 'max:2000'],
             'items.*.image_path' => ['nullable', 'string', 'max:255'],
             'items.*.unit_price' => ['required', 'numeric', 'min:0', 'max:99999999'],
             'items.*.is_enabled' => ['nullable', 'boolean'],
+            'items.*.capacity' => ['nullable', 'integer', 'min:1', 'max:100000'],
+            'items.*.dietary_tags' => ['nullable', 'array', 'max:20'],
+            'items.*.dietary_tags.*' => ['string', 'max:60'],
             'items.*.available_days' => ['required', 'array', 'min:1', 'max:7'],
             'items.*.available_days.*' => ['integer', 'between:1,7'],
         ];
@@ -54,12 +62,15 @@ class WeeklyMenuService
             $menu = WeeklyMenu::create([
                 'reference' => $this->uniqueReference(),
                 'title' => trim((string) $data['title']),
+                'programme' => $data['programme'] ?? WeeklyMenu::PROGRAMME_CORPORATE,
                 'week_start' => $data['week_start'],
                 'week_end' => $data['week_end'],
+                'service_dates' => $this->serviceDates($data, (string) $data['week_start'], (string) $data['week_end']),
                 'status' => WeeklyMenu::STATUS_DRAFT,
                 'visibility' => $data['visibility'] ?? WeeklyMenu::VISIBILITY_ALL,
                 'order_cutoff_at' => $data['order_cutoff_at'] ?? null,
                 'notes' => $data['notes'] ?? null,
+                'publication_notes' => $data['publication_notes'] ?? null,
                 'created_by' => $actor->id,
                 'updated_by' => $actor->id,
             ]);
@@ -84,13 +95,22 @@ class WeeklyMenuService
                 throw new DomainException('Only an unpublished menu can be edited. Unpublish it first.');
             }
 
+            $weekStart = (string) ($data['week_start'] ?? $locked->week_start->toDateString());
+            $weekEnd = (string) ($data['week_end'] ?? $locked->week_end->toDateString());
+            $datesChanged = array_key_exists('service_dates', $data)
+                || array_key_exists('week_start', $data)
+                || array_key_exists('week_end', $data);
+
             $locked->forceFill([
                 'title' => trim((string) ($data['title'] ?? $locked->title)),
-                'week_start' => $data['week_start'] ?? $locked->week_start,
-                'week_end' => $data['week_end'] ?? $locked->week_end,
+                'programme' => $data['programme'] ?? $locked->programme,
+                'week_start' => $weekStart,
+                'week_end' => $weekEnd,
+                'service_dates' => $datesChanged ? $this->serviceDates($data, $weekStart, $weekEnd) : $locked->service_dates,
                 'visibility' => $data['visibility'] ?? $locked->visibility,
                 'order_cutoff_at' => array_key_exists('order_cutoff_at', $data) ? $data['order_cutoff_at'] : $locked->order_cutoff_at,
                 'notes' => array_key_exists('notes', $data) ? $data['notes'] : $locked->notes,
+                'publication_notes' => array_key_exists('publication_notes', $data) ? $data['publication_notes'] : $locked->publication_notes,
                 'updated_by' => $actor->id,
             ])->save();
 
@@ -128,8 +148,8 @@ class WeeklyMenuService
             if ($locked->status !== WeeklyMenu::STATUS_DRAFT) {
                 throw new DomainException('Only an unpublished menu can be deleted.');
             }
-            if ($locked->corporateOrders()->exists()) {
-                throw new DomainException('This menu already has corporate orders and cannot be deleted.');
+            if ($locked->corporateOrders()->exists() || $locked->schoolOrders()->exists()) {
+                throw new DomainException('This menu already has meal orders and cannot be deleted.');
             }
             $this->audit->log($actor, 'weekly_menu.deleted', 'Deleted a draft weekly corporate menu', $locked, ['title' => $locked->title], null, $request);
             $locked->delete();
@@ -184,14 +204,22 @@ class WeeklyMenuService
             $days = array_values(array_unique(array_map('intval', $row['available_days'] ?? [])));
             sort($days);
 
+            $tags = array_values(array_unique(array_filter(array_map(
+                fn ($tag) => is_string($tag) ? trim($tag) : null,
+                (array) ($row['dietary_tags'] ?? []),
+            ))));
+
             $menu->items()->create([
                 'menu_item_id' => $menuItem?->id,
                 'category_id' => $row['category_id'] ?? $menuItem?->category_id,
                 'name' => $name,
                 'description' => $row['description'] ?? $menuItem?->description,
+                'ingredients' => $row['ingredients'] ?? null,
                 'image_path' => $row['image_path'] ?? $menuItem?->image_path,
                 'unit_price' => number_format((float) $row['unit_price'], 2, '.', ''),
                 'is_enabled' => (bool) ($row['is_enabled'] ?? true),
+                'capacity' => isset($row['capacity']) && $row['capacity'] !== '' ? (int) $row['capacity'] : null,
+                'dietary_tags' => $tags === [] ? null : $tags,
                 'available_days' => $days,
                 'position' => $index,
             ]);
@@ -223,11 +251,18 @@ class WeeklyMenuService
         return $reference;
     }
 
-    /** Customer-facing availability check for one organisation. */
+    /**
+     * Customer-facing availability check for one organisation.
+     *
+     * Phase 14 (P14.4): the programme is enforced in the query, so a school can
+     * never receive a corporate menu and vice versa, whatever the visibility
+     * setting. Unpublished menus are excluded here, never by the UI.
+     */
     public function availableFor(Organisation $organisation)
     {
         return WeeklyMenu::query()
             ->published()
+            ->where('programme', WeeklyMenu::programmeFor($organisation))
             ->where('week_end', '>=', today()->toDateString())
             ->where(function ($query) use ($organisation): void {
                 $query->where('visibility', WeeklyMenu::VISIBILITY_ALL)
@@ -236,6 +271,45 @@ class WeeklyMenuService
             ->with(['items' => fn ($items) => $items->where('is_enabled', true)])
             ->orderBy('week_start')
             ->get();
+    }
+
+    /**
+     * Resolve the explicit service dates for a menu.
+     *
+     * A supplied list must stay inside the menu week and is stored sorted and
+     * unique. An empty list means "every day of the week", which preserves the
+     * Phase 13 behaviour for corporate menus that never set one.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<int, string>
+     */
+    private function serviceDates(array $data, string $weekStart, string $weekEnd): array
+    {
+        $dates = array_values(array_unique(array_filter(array_map(
+            fn ($date) => is_string($date) ? substr($date, 0, 10) : null,
+            (array) ($data['service_dates'] ?? []),
+        ))));
+        sort($dates);
+
+        if ($dates === []) {
+            $dates = [];
+            $cursor = \Illuminate\Support\Carbon::parse($weekStart)->startOfDay();
+            $end = \Illuminate\Support\Carbon::parse($weekEnd)->startOfDay();
+            while ($cursor->lte($end)) {
+                $dates[] = $cursor->toDateString();
+                $cursor->addDay();
+            }
+
+            return $dates;
+        }
+
+        foreach ($dates as $date) {
+            if ($date < $weekStart || $date > $weekEnd) {
+                throw new DomainException("The service date {$date} is outside the menu week ({$weekStart} – {$weekEnd}).");
+            }
+        }
+
+        return $dates;
     }
 
     /** Category list used by the staff editor. */

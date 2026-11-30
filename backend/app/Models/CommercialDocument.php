@@ -11,7 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'document_number', 'document_type', 'related_document_id', 'status', 'customer_id', 'organisation_id', 'issue_date', 'expiry_date',
     'currency', 'subtotal', 'discount_amount', 'discount_description', 'tax_amount', 'total', 'notes', 'terms',
     'created_by', 'updated_by', 'issued_by', 'issued_at', 'accepted_at', 'declined_at', 'cancelled_at',
-    'voided_at', 'void_reason',
+    'voided_at', 'void_reason', 'corporate_meal_order_id', 'corporate_revision',
+    'school_meal_order_id', 'school_revision',
 ])]
 class CommercialDocument extends Model
 {
