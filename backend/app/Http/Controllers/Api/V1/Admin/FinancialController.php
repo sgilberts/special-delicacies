@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\PaymentGateway;
 use App\Models\PaymentTransaction;
+use App\Models\RefundRequest;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,11 +15,42 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class FinancialController extends Controller
 {
+    /**
+     * Build a subquery that aggregates confirmed and pending refund amounts
+     * per payment_transaction_id from the canonical refund_requests table.
+     * Returns a query object suitable for use as a lateral or inline join.
+     *
+     * Confirmed: status = 'confirmed' (money has actually left the business).
+     * Pending:   status IN RESERVING_STATUSES but NOT confirmed (reserved but not yet settled).
+     */
+    private function refundSubquery(): \Illuminate\Database\Query\Builder
+    {
+        $confirmedStatus = RefundRequest::STATUS_CONFIRMED;
+        $reservingStatuses = RefundRequest::RESERVING_STATUSES;
+        $pendingStatuses = array_values(array_filter(
+            $reservingStatuses,
+            static fn (string $s): bool => $s !== $confirmedStatus,
+        ));
+
+        $confirmedIn = implode(', ', array_map(static fn ($s) => "'{$s}'", [$confirmedStatus]));
+        $pendingIn   = implode(', ', array_map(static fn ($s) => "'{$s}'", $pendingStatuses));
+
+        return DB::table('refund_requests as rr')
+            ->select('rr.payment_transaction_id')
+            ->selectRaw("COALESCE(SUM(CASE WHEN rr.status IN ({$confirmedIn}) THEN rr.amount ELSE 0 END), 0) AS confirmed_refund_amount")
+            ->selectRaw("COALESCE(SUM(CASE WHEN rr.status IN ({$pendingIn}) THEN rr.amount ELSE 0 END), 0) AS pending_refund_amount")
+            ->selectRaw("SUM(CASE WHEN rr.status IN ({$confirmedIn}) THEN 1 ELSE 0 END) AS confirmed_refund_count")
+            ->groupBy('rr.payment_transaction_id');
+    }
+
     /** Daily aggregates across history, with no individual-order download. */
     public function snapshot(): JsonResponse
     {
+        $refundSub = $this->refundSubquery();
+
         $daily = DB::table('payment_transactions as pt')
             ->join('orders as o', 'o.id', '=', 'pt.order_id')
+            ->leftJoinSub($refundSub, 'rr_agg', 'rr_agg.payment_transaction_id', '=', 'pt.id')
             ->selectRaw('pt.reporting_date as date')
             ->selectRaw('COUNT(DISTINCT o.id) as order_count')
             ->selectRaw("COUNT(DISTINCT CASE WHEN pt.status = 'succeeded' AND o.status <> 'cancelled' THEN o.id END) as paid_orders")
@@ -30,6 +62,7 @@ class FinancialController extends Controller
             ->selectRaw("COALESCE(SUM(CASE WHEN pt.status = 'pending' AND o.status <> 'cancelled' THEN pt.amount ELSE 0 END), 0) as outstanding")
             ->selectRaw("COALESCE(SUM(CASE WHEN pt.status = 'failed' THEN pt.amount ELSE 0 END), 0) as failed_amount")
             ->selectRaw("COALESCE(SUM(CASE WHEN pt.status = 'cancelled' THEN pt.amount ELSE 0 END), 0) as cancelled_amount")
+            // Legacy field: transactions whose status column is 'refunded' (kept for backward-compat).
             ->selectRaw("COALESCE(SUM(CASE WHEN pt.status = 'refunded' THEN pt.amount ELSE 0 END), 0) as refunded_amount")
             ->selectRaw("SUM(CASE WHEN pt.status = 'pending' THEN 1 ELSE 0 END) as pending_count")
             ->selectRaw("SUM(CASE WHEN pt.status = 'failed' THEN 1 ELSE 0 END) as failed_count")
@@ -37,6 +70,10 @@ class FinancialController extends Controller
             ->selectRaw("SUM(CASE WHEN pt.status = 'refunded' THEN 1 ELSE 0 END) as refunded_count")
             ->selectRaw("COALESCE(SUM(CASE WHEN pt.status = 'succeeded' AND o.order_type = 'dine_in' AND o.status <> 'cancelled' THEN pt.amount ELSE 0 END), 0) as dine_in_collected")
             ->selectRaw("COALESCE(SUM(CASE WHEN pt.status = 'succeeded' AND o.order_type = 'delivery' AND o.status <> 'cancelled' THEN pt.amount ELSE 0 END), 0) as delivery_collected")
+            // Canonical refund fields sourced from refund_requests (not payment_transactions.status).
+            ->selectRaw('COALESCE(SUM(COALESCE(rr_agg.confirmed_refund_amount, 0)), 0) as canonical_confirmed_refund_amount')
+            ->selectRaw('COALESCE(SUM(COALESCE(rr_agg.pending_refund_amount, 0)), 0) as canonical_pending_refund_amount')
+            ->selectRaw('COALESCE(SUM(COALESCE(rr_agg.confirmed_refund_count, 0)), 0) as canonical_confirmed_refund_count')
             ->groupBy('pt.reporting_date')
             ->orderBy('date')
             ->get();
@@ -64,6 +101,13 @@ class FinancialController extends Controller
             ->map(fn (PaymentGateway $gateway) => ['provider' => $gateway->provider, 'name' => $gateway->display_name])
             ->values();
 
+        // Build a snapshot-level refund summary from canonical refund_requests data.
+        // All arithmetic uses integer minor units to avoid floating-point errors.
+        $confirmedRefundTotal = (int) $daily->sum(fn ($day) => $this->amountToMinor($day->canonical_confirmed_refund_amount));
+        $pendingRefundTotal   = (int) $daily->sum(fn ($day) => $this->amountToMinor($day->canonical_pending_refund_amount));
+        $grossCollectedTotal  = (int) $daily->sum(fn ($day) => $this->amountToMinor($day->collected));
+        $netRetainedMinor     = max(0, $grossCollectedTotal - $confirmedRefundTotal);
+
         return response()->json(['success' => true, 'data' => [
             'timezone' => config('app.timezone', 'Africa/Accra'),
             'currency' => 'GHS',
@@ -72,6 +116,13 @@ class FinancialController extends Controller
             'coverage' => [
                 'from' => $daily->first()?->date,
                 'to' => $daily->last()?->date,
+            ],
+            // Canonical refund summary at snapshot level (sourced from refund_requests).
+            'refund_summary' => [
+                'gross_collected' => $this->minorToDecimal($grossCollectedTotal),
+                'confirmed_refund_amount' => $this->minorToDecimal($confirmedRefundTotal),
+                'pending_refund_amount' => $this->minorToDecimal($pendingRefundTotal),
+                'net_retained_amount' => $this->minorToDecimal($netRetainedMinor),
             ],
             'daily' => $daily->map(fn ($day) => [
                 'date' => $day->date,
@@ -85,6 +136,7 @@ class FinancialController extends Controller
                 'outstanding' => $this->money($day->outstanding),
                 'failed_amount' => $this->money($day->failed_amount),
                 'cancelled_amount' => $this->money($day->cancelled_amount),
+                // Legacy field: payment_transactions.status = 'refunded' (kept for backward-compat).
                 'refunded_amount' => $this->money($day->refunded_amount),
                 'pending_count' => (int) $day->pending_count,
                 'failed_count' => (int) $day->failed_count,
@@ -92,6 +144,13 @@ class FinancialController extends Controller
                 'refunded_count' => (int) $day->refunded_count,
                 'dine_in_collected' => $this->money($day->dine_in_collected),
                 'delivery_collected' => $this->money($day->delivery_collected),
+                // Canonical refund fields sourced from refund_requests (not payment_transactions.status).
+                'confirmed_refund_amount' => $this->money($day->canonical_confirmed_refund_amount),
+                'pending_refund_amount' => $this->money($day->canonical_pending_refund_amount),
+                'confirmed_refund_count' => (int) $day->canonical_confirmed_refund_count,
+                'net_retained' => $this->minorToDecimal(
+                    max(0, $this->amountToMinor($day->collected) - $this->amountToMinor($day->canonical_confirmed_refund_amount))
+                ),
             ])->values(),
             'daily_channels' => $dailyChannels->map(fn ($channel) => [
                 'date' => $channel->date,
@@ -226,5 +285,34 @@ class FinancialController extends Controller
     {
         $value ??= '';
         return preg_match('/^[=+\-@\t\r]/', $value) ? "'".$value : $value;
+    }
+
+    /**
+     * Convert a decimal string amount (e.g. "50.00") to integer minor units.
+     * Uses only integer arithmetic — no floating point.
+     */
+    private function amountToMinor(mixed $amount): int
+    {
+        $value = (string) $amount;
+        if (! preg_match('/^(-?)(\d+)(?:\.(\d{1,2}))?$/', $value, $parts)) {
+            return 0;
+        }
+        $wholePart    = (int) $parts[2];
+        $fractionPart = (int) str_pad(substr($parts[3] ?? '', 0, 2), 2, '0');
+        $minor        = $wholePart * 100 + $fractionPart;
+        return $parts[1] === '-' ? -$minor : $minor;
+    }
+
+    /**
+     * Convert integer minor units to a "X.XX" decimal string.
+     * Uses only integer arithmetic — no floating point.
+     */
+    private function minorToDecimal(int $minor): string
+    {
+        $sign        = $minor < 0 ? '-' : '';
+        $abs         = abs($minor);
+        $wholePart   = intdiv($abs, 100);
+        $fractionPart = $abs % 100;
+        return $sign.$wholePart.'.'.str_pad((string) $fractionPart, 2, '0', STR_PAD_LEFT);
     }
 }

@@ -8,9 +8,11 @@ use App\Models\CustomerCreditLedgerEntry;
 use App\Models\Organisation;
 use App\Models\PaymentReceiptIntent;
 use App\Models\PaymentTransaction;
+use App\Models\RefundRequest;
 use App\Models\User;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
 class CustomerCreditService
@@ -19,6 +21,7 @@ class CustomerCreditService
 
     public function eligibleReceipts(array $filters = [])
     {
+        $reservingStatuses = RefundRequest::reservingStatusesSql();
         $query = PaymentTransaction::query()
             ->with(['customer:id,name,email,phone', 'organisation:id,name,reference', 'receiptIntent'])
             ->where('payment_purpose', 'invoice')->whereNull('order_id')
@@ -27,7 +30,7 @@ class CustomerCreditService
                 $payer->where(fn (Builder $q) => $q->whereNotNull('customer_id')->whereNull('organisation_id'))
                     ->orWhere(fn (Builder $q) => $q->whereNull('customer_id')->whereNotNull('organisation_id'));
             })
-            ->whereRaw("payment_transactions.amount > COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa JOIN payment_allocation_operations po ON po.id = pa.payment_allocation_operation_id LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE po.payment_transaction_id = payment_transactions.id AND pr.id IS NULL), 0) + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.source_payment_transaction_id = payment_transactions.id AND ce.entry_type = 'designation'), 0) - COALESCE((SELECT SUM(rev.amount) FROM customer_credit_ledger_entries rev JOIN customer_credit_ledger_entries orig ON orig.id = rev.reverses_entry_id WHERE orig.source_payment_transaction_id = payment_transactions.id AND orig.entry_type = 'designation' AND rev.entry_type = 'reversal'), 0)")
+            ->whereRaw("payment_transactions.amount > COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa JOIN payment_allocation_operations po ON po.id = pa.payment_allocation_operation_id LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE po.payment_transaction_id = payment_transactions.id AND pr.id IS NULL), 0) + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.source_payment_transaction_id = payment_transactions.id AND ce.entry_type = 'designation'), 0) - COALESCE((SELECT SUM(rev.amount) FROM customer_credit_ledger_entries rev JOIN customer_credit_ledger_entries orig ON orig.id = rev.reverses_entry_id WHERE orig.source_payment_transaction_id = payment_transactions.id AND orig.entry_type = 'designation' AND rev.entry_type = 'reversal'), 0) + COALESCE((SELECT SUM(rr.amount) FROM refund_requests rr WHERE rr.payment_transaction_id = payment_transactions.id AND rr.status IN ({$reservingStatuses})), 0)")
             ->orderByDesc('received_at')->orderByDesc('id');
 
         if (filled($filters['search'] ?? null)) {
@@ -68,25 +71,35 @@ class CustomerCreditService
         if (! in_array($intent, ['deposit', 'advance'], true)) throw new DomainException('Choose deposit or advance payment intent.');
         $this->assertReference($operationReference);
 
-        return DB::transaction(function () use ($paymentId, $intent, $operationReference, $reason, $actor): PaymentReceiptIntent {
-            $payment = PaymentTransaction::query()->lockForUpdate()->find($paymentId);
-            if (! $payment) throw new DomainException('Receipt not found.');
-            $this->assertEligibleReceipt($payment);
-            if ($this->allocations->availableMinorForPayment($payment->id) <= 0) throw new DomainException('The receipt has no unallocated balance.');
-            $existing = PaymentReceiptIntent::query()->where('payment_transaction_id', $payment->id)->first();
-            if ($existing) {
-                if ($existing->intent === $intent && $existing->operation_reference === $operationReference
-                    && trim($existing->reason) === trim($reason) && (int) $existing->actor_user_id === (int) $actor->id) return $existing;
-                throw new DomainException('This receipt already has a deposit or advance designation.');
-            }
-            return PaymentReceiptIntent::query()->create([
-                'payment_transaction_id' => $payment->id, 'intent' => $intent,
-                'operation_reference' => $operationReference, 'reason' => trim($reason),
-                'actor_user_id' => $actor->id, 'actor_user_id_snapshot' => $actor->id,
-                'actor_name_snapshot' => $actor->name, 'actor_reference_snapshot' => 'user:'.$actor->id,
-                'designated_at' => now(),
-            ]);
-        }, 3);
+        try {
+            return DB::transaction(function () use ($paymentId, $intent, $operationReference, $reason, $actor): PaymentReceiptIntent {
+                $payment = PaymentTransaction::query()->lockForUpdate()->find($paymentId);
+                if (! $payment) throw new DomainException('Receipt not found.');
+                $this->assertEligibleReceipt($payment);
+                if ($this->allocations->availableMinorForPayment($payment->id) <= 0) throw new DomainException('The receipt has no unallocated balance.');
+
+                $existing = PaymentReceiptIntent::query()->where('payment_transaction_id', $payment->id)->first();
+                if ($existing) {
+                    if ($this->sameIntent($existing, $intent, $operationReference, $reason, $actor)) return $existing;
+                    throw new DomainException('This receipt already has a deposit or advance designation.');
+                }
+
+                $existingByReference = PaymentReceiptIntent::query()->where('operation_reference', $operationReference)->first();
+                if ($existingByReference) {
+                    throw new DomainException('This operation reference was already used for a different receipt.');
+                }
+
+                return PaymentReceiptIntent::query()->create([
+                    'payment_transaction_id' => $payment->id, 'intent' => $intent,
+                    'operation_reference' => $operationReference, 'reason' => trim($reason),
+                    'actor_user_id' => $actor->id, 'actor_user_id_snapshot' => $actor->id,
+                    'actor_name_snapshot' => $actor->name, 'actor_reference_snapshot' => 'user:'.$actor->id,
+                    'designated_at' => now(),
+                ]);
+            }, 3);
+        } catch (QueryException $exception) {
+            return $this->resolveClassifyConflict($exception, $paymentId, $intent, $operationReference, $reason, $actor);
+        }
     }
 
     public function designateCredit(int $paymentId, string $amount, string $operationReference, string $reason, User $actor): CustomerCreditLedgerEntry
@@ -352,5 +365,67 @@ class CustomerCreditService
     private function assertReference(string $reference): void
     {
         if (! preg_match('/^[A-Za-z0-9._:-]{8,100}$/', $reference)) throw new DomainException('The operation reference is invalid.');
+    }
+
+    private function sameIntent(PaymentReceiptIntent $existing, string $intent, string $operationReference, string $reason, User $actor): bool
+    {
+        return $existing->intent === $intent
+            && $existing->operation_reference === $operationReference
+            && trim($existing->reason) === trim($reason)
+            && (int) $existing->actor_user_id === (int) $actor->id;
+    }
+
+    private function resolveClassifyConflict(
+        QueryException $exception,
+        int $paymentId,
+        string $intent,
+        string $operationReference,
+        string $reason,
+        User $actor
+    ): PaymentReceiptIntent {
+        $referenceConflict = $this->isIntentUniqueConflict($exception, 'operation_reference');
+        $paymentConflict = $this->isIntentUniqueConflict($exception, 'payment_transaction_id');
+        if (! $referenceConflict && ! $paymentConflict) {
+            throw $exception;
+        }
+
+        if ($referenceConflict) {
+            $byReference = PaymentReceiptIntent::query()->where('operation_reference', $operationReference)->first();
+            if ($byReference) {
+                if ((int) $byReference->payment_transaction_id === $paymentId) {
+                    if ($this->sameIntent($byReference, $intent, $operationReference, $reason, $actor)) {
+                        return $byReference;
+                    }
+                    throw new DomainException('This receipt already has a deposit or advance designation.');
+                }
+            }
+            throw new DomainException('This operation reference was already used for a different receipt.');
+        }
+
+        if ($paymentConflict) {
+            $byPayment = PaymentReceiptIntent::query()->where('payment_transaction_id', $paymentId)->first();
+            if ($byPayment) {
+                if ($this->sameIntent($byPayment, $intent, $operationReference, $reason, $actor)) {
+                    return $byPayment;
+                }
+                throw new DomainException('This receipt already has a deposit or advance designation.');
+            }
+        }
+
+        throw $exception;
+    }
+
+    private function isIntentUniqueConflict(QueryException $exception, string $column): bool
+    {
+        $errorInfo = $exception->errorInfo ?? [];
+        $driverCode = (int) ($errorInfo[1] ?? 0);
+        $message = strtolower($exception->getMessage());
+
+        return str_contains($message, 'payment_receipt_intents')
+            && str_contains($message, $column)
+            && ($driverCode === 1062
+                || $driverCode === 19
+                || str_contains($message, 'unique constraint')
+                || str_contains($message, 'duplicate entry'));
     }
 }

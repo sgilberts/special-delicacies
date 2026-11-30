@@ -39,6 +39,7 @@ class PaymentAllocationController extends Controller
             'currency' => $payment->currency,
             'payment_allocated_amount' => PaymentAllocationService::formatMinorUnits($this->allocations->paymentAllocatedMinorForPayment($payment->id)),
             'credit_designated_amount' => PaymentAllocationService::formatMinorUnits($this->allocations->creditDesignatedMinorForPayment($payment->id)),
+            'refunded_amount' => PaymentAllocationService::formatMinorUnits($this->allocations->refundCommittedMinorForPayment($payment->id)),
             'unallocated_amount' => PaymentAllocationService::formatMinorUnits($this->allocations->availableMinorForPayment($payment->id)),
             'status' => $payment->status,
             'verified_at' => $payment->verified_at,

@@ -29,13 +29,13 @@ class GatewayPaymentService
     }
 
     /**
-     * Stage 4C: refund capability. Only Paystack has a documented refund API
-     * among the integrated providers; Hubtel and Korapay collections have no
-     * refund endpoint implemented, so they must use the manual path.
+     * Stage 4C: refund capability. Paystack and Kora have documented refund
+     * APIs; Hubtel remains manual-only until partial refunds, idempotency and
+     * callback verification are confirmed.
      */
     public function supportsRefunds(?string $provider): bool
     {
-        return $provider === 'paystack';
+        return in_array($provider, ['paystack', 'korapay'], true);
     }
 
     public function refundGatewayFor(?string $provider): ?PaymentGateway
@@ -64,6 +64,15 @@ class GatewayPaymentService
         $gateway = $this->refundGatewayFor($payment->provider);
         if (! $gateway) throw new ProviderRefundUnavailable(new RuntimeException('Refund credentials are not configured for this payment provider.'));
 
+        return match ($payment->provider) {
+            'paystack' => $this->initiatePaystackRefund($gateway, $payment, $amount, $refundReference, $idempotencyKey),
+            'korapay' => $this->initiateKoraRefund($gateway, $payment, $amount, $refundReference, $idempotencyKey),
+            default => throw ProviderRefundUnavailable::from(new RuntimeException('Automated refunds are not supported for this provider.')),
+        };
+    }
+
+    private function initiatePaystackRefund(PaymentGateway $gateway, PaymentTransaction $payment, string $amount, string $refundReference, string $idempotencyKey): array
+    {
         $minor = PaymentAllocationService::toMinorUnits($amount);
         try {
             $response = Http::withToken($gateway->secret_key)->acceptJson()->timeout(20)
@@ -102,6 +111,71 @@ class GatewayPaymentService
         ];
     }
 
+    private function initiateKoraRefund(PaymentGateway $gateway, PaymentTransaction $payment, string $amount, string $refundReference, string $idempotencyKey): array
+    {
+        $currency = strtoupper((string) $payment->currency);
+        if ($currency !== 'GHS') {
+            throw ProviderRefundRejected::from(new RuntimeException('Kora refunds are only supported in GHS.'));
+        }
+        if (strlen($idempotencyKey) > 50) {
+            throw ProviderRefundRejected::from(new RuntimeException('Kora refund reference exceeds the 50-character limit.'));
+        }
+        $paymentRef = $payment->transaction_reference ?: $payment->provider_reference;
+        if (! filled($paymentRef)) {
+            throw ProviderRefundRejected::from(new RuntimeException('Original payment transaction reference is missing for Kora refund.'));
+        }
+
+        $minor = PaymentAllocationService::toMinorUnits($amount);
+        if ($minor <= 0) {
+            throw ProviderRefundRejected::from(new RuntimeException('Refund amount must be greater than zero.'));
+        }
+
+        $webhookUrl = rtrim((string) config('app.url'), '/').'/api/v1/payments/korapay/webhook';
+
+        try {
+            $response = Http::withToken($gateway->secret_key)->acceptJson()->timeout(20)
+                ->post('https://api.korapay.com/merchant/api/v1/refunds/initiate', [
+                    'payment_reference' => (string) $paymentRef,
+                    'reference' => $idempotencyKey,
+                    'amount' => $this->minorToMajorAmount($minor),
+                    'reason' => mb_substr('Refund '.$refundReference, 0, 200),
+                    'webhook_url' => mb_substr($webhookUrl, 0, 200),
+                ]);
+        } catch (ConnectionException $exception) {
+            throw ProviderRefundUnavailable::from($exception);
+        }
+
+        if ($response->serverError() || $response->status() === 409) {
+            throw ProviderRefundUnavailable::from(new RuntimeException('Kora did not confirm the refund request.'));
+        }
+        $body = $response->json();
+        if (! $response->successful() || ! is_array($body) || ! data_get($body, 'status')) {
+            throw ProviderRefundRejected::from(new RuntimeException('Kora rejected the refund request.'));
+        }
+
+        $data = data_get($body, 'data');
+        if (! is_array($data)) {
+            throw ProviderRefundUnavailable::from(new RuntimeException('Kora returned an invalid refund response payload.'));
+        }
+
+        $returnedRef = $data['refund_reference'] ?? $data['reference'] ?? null;
+        if (isset($data['reference']) && (string) $data['reference'] !== $idempotencyKey) {
+            throw ProviderRefundUnavailable::from(new RuntimeException('Kora returned a different refund reference.'));
+        }
+
+        $returnedMinor = $this->koraAmountToMinor($data['amount_returned'] ?? $data['amount'] ?? null) ?? $minor;
+        $returnedCurrency = is_string($data['currency'] ?? null) ? strtoupper(trim((string) $data['currency'])) : $currency;
+
+        return [
+            'provider' => 'korapay',
+            'provider_refund_reference' => is_scalar($returnedRef) && trim((string) $returnedRef) !== '' ? trim((string) $returnedRef) : $idempotencyKey,
+            'provider_status' => $this->mapKoraRefundStatus($data['status'] ?? null),
+            'amount_minor' => $returnedMinor,
+            'currency' => $returnedCurrency,
+            'raw' => $data,
+        ];
+    }
+
     /**
      * Look a refund up by its stable reference so an unconfirmed submission can
      * be reconciled without issuing a second refund.
@@ -113,6 +187,15 @@ class GatewayPaymentService
         $gateway = $this->refundGatewayFor($payment->provider);
         if (! $gateway) throw new RuntimeException('Refund credentials are not configured for this payment provider.');
 
+        return match ($payment->provider) {
+            'paystack' => $this->findPaystackRefundByReference($gateway, $idempotencyKey),
+            'korapay' => $this->findKoraRefundByReference($gateway, $idempotencyKey),
+            default => throw new RuntimeException('Automated refund lookup is not supported for this provider.'),
+        };
+    }
+
+    private function findPaystackRefundByReference(PaymentGateway $gateway, string $idempotencyKey): ?array
+    {
         $response = Http::withToken($gateway->secret_key)->acceptJson()->timeout(20)
             ->get('https://api.paystack.co/refund', ['reference' => $idempotencyKey, 'perPage' => 50]);
 
@@ -137,6 +220,35 @@ class GatewayPaymentService
         return null;
     }
 
+    private function findKoraRefundByReference(PaymentGateway $gateway, string $idempotencyKey): ?array
+    {
+        $response = Http::withToken($gateway->secret_key)->acceptJson()->timeout(20)
+            ->get('https://api.korapay.com/merchant/api/v1/refunds/'.rawurlencode($idempotencyKey));
+
+        if ($response->status() === 404) {
+            return null;
+        }
+        $body = $response->json();
+        if (! $response->successful() || ! is_array($body) || ! data_get($body, 'status')) {
+            throw new RuntimeException('Kora could not look up the refund.');
+        }
+
+        $data = data_get($body, 'data');
+        if (! is_array($data) || $data === []) {
+            return null;
+        }
+
+        $ref = $data['refund_reference'] ?? $data['reference'] ?? $idempotencyKey;
+
+        return [
+            'provider_refund_reference' => is_scalar($ref) && trim((string) $ref) !== '' ? trim((string) $ref) : $idempotencyKey,
+            'provider_status' => $this->mapKoraRefundStatus($data['status'] ?? null),
+            'amount_minor' => $this->koraAmountToMinor($data['amount_returned'] ?? $data['amount'] ?? null),
+            'currency' => is_string($data['currency'] ?? null) ? strtoupper(trim((string) $data['currency'])) : null,
+            'raw' => $data,
+        ];
+    }
+
     /**
      * @return array{provider_status:?string, amount_minor:?int, currency:?string, raw:array}
      */
@@ -144,6 +256,20 @@ class GatewayPaymentService
     {
         $gateway = $this->refundGatewayFor($payment->provider);
         if (! $gateway) throw new RuntimeException('Refund credentials are not configured for this payment provider.');
+
+        if ($payment->provider === 'korapay') {
+            $found = $this->findKoraRefundByReference($gateway, $providerRefundReference);
+            if (! $found) {
+                throw new RuntimeException('Kora could not confirm the refund.');
+            }
+
+            return [
+                'provider_status' => $found['provider_status'],
+                'amount_minor' => $found['amount_minor'],
+                'currency' => $found['currency'],
+                'raw' => $found['raw'],
+            ];
+        }
 
         $response = Http::withToken($gateway->secret_key)->acceptJson()->timeout(20)
             ->get('https://api.paystack.co/refund/'.rawurlencode($providerRefundReference));
@@ -159,6 +285,38 @@ class GatewayPaymentService
             'currency' => $data['currency'] ?? null,
             'raw' => $data,
         ];
+    }
+
+    private function minorToMajorAmount(int $minor): float
+    {
+        return (float) sprintf('%d.%02d', intdiv($minor, 100), $minor % 100);
+    }
+
+    private function koraAmountToMinor(mixed $amount): ?int
+    {
+        if (! is_int($amount) && ! is_float($amount) && ! (is_string($amount) && is_numeric($amount))) {
+            return null;
+        }
+        $normalized = number_format((float) $amount, 2, '.', '');
+        if ((float) $normalized <= 0) {
+            return null;
+        }
+
+        return PaymentAllocationService::toMinorUnits($normalized);
+    }
+
+    private function mapKoraRefundStatus(mixed $status): ?string
+    {
+        if (! is_string($status)) {
+            return null;
+        }
+
+        return match (strtolower(trim($status))) {
+            'success', 'processed', 'completed' => 'processed',
+            'processing', 'pending' => 'pending',
+            'failed', 'declined', 'rejected' => 'failed',
+            default => strtolower(trim($status)),
+        };
     }
 
     public function initialize(Order $order): string

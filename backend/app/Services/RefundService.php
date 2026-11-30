@@ -402,26 +402,210 @@ class RefundService
     }
 
     /**
+     * Apply an authenticated Paystack refund webhook outcome atomically through
+     * the canonical RefundRequest lifecycle.
+     *
+     * @return 'processed'|'duplicate'|'ignored_stale'
+     */
+    public function applyGatewayOutcome(
+        RefundRequest $refundRequest,
+        string $status,
+        ?string $gatewayReference,
+        ?string $message,
+        ?int $amountMinor,
+        ?string $currency,
+        ?string $merchantReference = null,
+        ?string $providerTransactionReference = null,
+        ?string $eventName = null,
+    ): string {
+        if (! in_array($status, ['processed', 'pending', 'failed'], true)) {
+            throw new DomainException('Unsupported provider refund outcome.');
+        }
+
+        return DB::transaction(function () use (
+            $refundRequest,
+            $status,
+            $gatewayReference,
+            $message,
+            $amountMinor,
+            $currency,
+            $merchantReference,
+            $providerTransactionReference,
+            $eventName,
+        ): string {
+            $refund = RefundRequest::query()->lockForUpdate()->with('payment')->findOrFail($refundRequest->id);
+            $payment = $refund->payment;
+            if (! $payment || (int) $refund->payment_transaction_id !== (int) $payment->id) {
+                throw new DomainException('The refund is not linked to a valid payment transaction.');
+            }
+            if (! in_array($payment->provider, ['paystack', 'korapay'], true) || ($refund->metadata['mode'] ?? null) !== 'provider') {
+                throw new DomainException('This refund is not eligible for automated provider webhook updates.');
+            }
+            $providerLabel = $payment->provider === 'korapay' ? 'Kora' : 'Paystack';
+            if ($refund->provider_refund_reference !== null && $gatewayReference !== null
+                && (string) $refund->provider_refund_reference !== (string) $gatewayReference) {
+                throw new DomainException('The provider refund reference does not match the recorded refund.');
+            }
+            if ($merchantReference !== null
+                && ! hash_equals(self::deterministicProviderIdempotencyKey($refund->refund_reference), $merchantReference)) {
+                throw new DomainException('The merchant refund reference does not match this refund request.');
+            }
+            if ($providerTransactionReference !== null) {
+                $matchesProviderRef = filled($payment->provider_reference)
+                    && (string) $payment->provider_reference === $providerTransactionReference;
+                $matchesTransactionRef = filled($payment->transaction_reference)
+                    && (string) $payment->transaction_reference === $providerTransactionReference;
+                if (! $matchesProviderRef && ! $matchesTransactionRef) {
+                    throw new DomainException('The webhook transaction reference does not match this refund payment.');
+                }
+            }
+
+            $expectedMinor = PaymentAllocationService::toMinorUnits((string) $refund->amount);
+            if ($amountMinor === null || $amountMinor <= 0 || $amountMinor !== $expectedMinor
+                || strtoupper((string) $currency) !== strtoupper((string) $refund->currency)) {
+                throw new DomainException('The provider refund amount or currency does not match the refund request.');
+            }
+
+            $paymentTotalMinor = PaymentAllocationService::toMinorUnits((string) $payment->amount);
+            $totalCommittedMinor = $this->allocations->paymentAllocatedMinorForPayment($payment->id)
+                + $this->allocations->creditDesignatedMinorForPayment($payment->id)
+                + $this->allocations->refundCommittedMinorForPayment($payment->id);
+            if ($totalCommittedMinor > $paymentTotalMinor) {
+                throw new DomainException('Refund exceeds the remaining refundable amount for this payment.');
+            }
+
+            if ($refund->status === RefundRequest::STATUS_CONFIRMED) {
+                return $status === 'processed' ? 'duplicate' : 'ignored_stale';
+            }
+            if ($refund->status === RefundRequest::STATUS_FAILED) {
+                if ($status === 'failed') {
+                    return 'duplicate';
+                }
+                if ($status === 'pending') {
+                    return 'ignored_stale';
+                }
+                throw new DomainException('A failed refund cannot be confirmed by webhook.');
+            }
+            if ($refund->status === RefundRequest::STATUS_REJECTED) {
+                throw new DomainException('A rejected refund cannot be updated by webhook.');
+            }
+            if (! in_array($refund->status, [RefundRequest::STATUS_SUBMITTING, RefundRequest::STATUS_SUBMITTED], true)) {
+                throw new DomainException('Only submitting or submitted refunds can accept provider webhook outcomes.');
+            }
+
+            $resolvedReference = $gatewayReference ?: $refund->provider_refund_reference;
+            $label = $eventName ?: 'refund.'.$status;
+
+            if ($refund->status === RefundRequest::STATUS_SUBMITTING) {
+                $refund->forceFill([
+                    'status' => RefundRequest::STATUS_SUBMITTED,
+                    'provider_refund_reference' => $resolvedReference,
+                    'metadata' => array_merge((array) $refund->metadata, [
+                        'mode' => 'provider',
+                        'provider_outcome' => 'accepted',
+                        'provider_status' => $message ?: 'pending',
+                    ]),
+                ])->save();
+                $this->event(
+                    $refund,
+                    'reconciled',
+                    RefundRequest::STATUS_SUBMITTING,
+                    RefundRequest::STATUS_SUBMITTED,
+                    null,
+                    'Paystack webhook resolved unconfirmed submission ('.$label.').',
+                    $resolvedReference,
+                    ['mode' => 'provider', 'source' => 'webhook', 'provider_status' => $message],
+                );
+                if ($status === 'pending') {
+                    $this->audit->log(null, 'stage4c.refund.reconciled', 'Paystack webhook resolved refund '.$refund->refund_reference.' as submitted.', $refund, null, ['provider_refund_reference' => $resolvedReference, 'source' => 'webhook']);
+                    return 'processed';
+                }
+            }
+
+            if ($status === 'pending') {
+                if ($refund->provider_refund_reference === null && $resolvedReference !== null) {
+                    $refund->forceFill([
+                        'provider_refund_reference' => $resolvedReference,
+                        'metadata' => array_merge((array) $refund->metadata, ['provider_status' => $message ?: 'pending']),
+                    ])->save();
+                    $this->event($refund, 'provider_pending', RefundRequest::STATUS_SUBMITTED, RefundRequest::STATUS_SUBMITTED, null, 'Paystack reported refund pending.', $resolvedReference, ['mode' => 'provider', 'source' => 'webhook']);
+                    return 'processed';
+                }
+                return 'duplicate';
+            }
+
+            if ($status === 'processed') {
+                $refund->forceFill([
+                    'status' => RefundRequest::STATUS_CONFIRMED,
+                    'provider_refund_reference' => $resolvedReference,
+                    'confirmed_by' => null,
+                    'confirmed_at' => now(),
+                    'verification_reference' => $resolvedReference,
+                    'verification_evidence' => 'Verified Paystack refund webhook ('.$label.').',
+                    'metadata' => array_merge((array) $refund->metadata, [
+                        'mode' => 'provider',
+                        'provider_outcome' => 'processed',
+                        'provider_status' => $message ?: 'processed',
+                    ]),
+                ])->save();
+                $this->event(
+                    $refund,
+                    'confirmed',
+                    RefundRequest::STATUS_SUBMITTED,
+                    RefundRequest::STATUS_CONFIRMED,
+                    null,
+                    'Confirmed by Paystack webhook ('.$label.').',
+                    $resolvedReference,
+                    ['mode' => 'provider', 'source' => 'webhook'],
+                );
+
+                if ($this->policy->markTransactionRefunded() && $this->refundableMinor($payment) === 0) {
+                    $payment->forceFill(['status' => 'refunded'])->save();
+                }
+
+                $this->audit->log(null, 'stage4c.refund.confirmed', 'Confirmed refund '.$refund->refund_reference.' via Paystack webhook.', $refund, null, [
+                    'amount' => $refund->amount, 'currency' => $refund->currency, 'mode' => 'provider', 'reference' => $resolvedReference, 'source' => 'webhook',
+                ]);
+                return 'processed';
+            }
+
+            $failureReason = filled($message) ? 'Paystack reported refund failure: '.trim((string) $message) : 'Paystack reported refund failure.';
+            $refund->forceFill([
+                'status' => RefundRequest::STATUS_FAILED,
+                'provider_refund_reference' => $resolvedReference,
+                'failed_at' => now(),
+                'failure_reason' => $failureReason,
+                'metadata' => array_merge((array) $refund->metadata, [
+                    'mode' => 'provider',
+                    'provider_outcome' => 'failed',
+                    'provider_status' => $message ?: 'failed',
+                ]),
+            ])->save();
+            $this->event(
+                $refund,
+                'failed',
+                RefundRequest::STATUS_SUBMITTED,
+                RefundRequest::STATUS_FAILED,
+                null,
+                $failureReason,
+                $resolvedReference,
+                ['mode' => 'provider', 'source' => 'webhook'],
+            );
+            $this->audit->log(null, 'stage4c.refund.failed', 'Marked refund '.$refund->refund_reference.' as failed via Paystack webhook.', $refund, null, [
+                'reason' => $failureReason, 'source' => 'webhook',
+            ]);
+            return 'processed';
+        }, 3);
+    }
+
+    /**
      * Refundable = receipt amount − allocations − credit designations − all
-     * refunds that are still live (requested, approved, submitted, confirmed).
+     * refunds that are still live or confirmed (requested, approved,
+     * submitting, submitted, confirmed).
      */
     public function refundableMinor(PaymentTransaction $payment): int
     {
-        $committed = RefundRequest::query()
-            ->where('payment_transaction_id', $payment->id)
-            ->whereIn('status', [
-                RefundRequest::STATUS_REQUESTED, RefundRequest::STATUS_APPROVED,
-                // An unresolved provider submission still reserves the funds.
-                RefundRequest::STATUS_SUBMITTING,
-                RefundRequest::STATUS_SUBMITTED, RefundRequest::STATUS_CONFIRMED,
-            ])->sum('amount');
-
-        return max(0,
-            PaymentAllocationService::toMinorUnits((string) $payment->amount)
-            - PaymentAllocationService::toMinorUnits((string) ($committed ?: '0'))
-            - $this->allocations->paymentAllocatedMinorForPayment($payment->id)
-            - $this->allocations->creditDesignatedMinorForPayment($payment->id)
-        );
+        return $this->allocations->availableMinorForPayment($payment->id);
     }
 
     private function assertRefundablePayment(PaymentTransaction $payment): void
@@ -489,6 +673,11 @@ class RefundService
      * again by that key.
      */
     public function providerIdempotencyKey(string $refundReference): string
+    {
+        return self::deterministicProviderIdempotencyKey($refundReference);
+    }
+
+    public static function deterministicProviderIdempotencyKey(string $refundReference): string
     {
         return 'sdr'.substr(hash('sha256', 'stage4c:'.$refundReference), 0, 32);
     }
@@ -559,17 +748,17 @@ class RefundService
         $this->event($refund, 'provider_error', $refund->status, $refund->status, $actor, $message, null, ['mode' => 'provider', 'provider_outcome' => $outcome]);
     }
 
-    private function event(RefundRequest $refund, string $action, ?string $from, ?string $to, User $actor, ?string $reason = null, ?string $providerReference = null, ?array $metadata = null): void
+    private function event(RefundRequest $refund, string $action, ?string $from, ?string $to, ?User $actor, ?string $reason = null, ?string $providerReference = null, ?array $metadata = null): void
     {
         RefundEvent::query()->create([
             'refund_request_id' => $refund->id,
             'action' => $action,
             'from_status' => $from,
             'to_status' => $to,
-            'actor_user_id' => $actor->id,
-            'actor_user_id_snapshot' => $actor->id,
-            'actor_name_snapshot' => $actor->name,
-            'actor_reference_snapshot' => 'user:'.$actor->id,
+            'actor_user_id' => $actor?->id,
+            'actor_user_id_snapshot' => $actor?->id,
+            'actor_name_snapshot' => $actor?->name ?? ($refund->provider === 'korapay' ? 'Kora Webhook' : 'Paystack Webhook'),
+            'actor_reference_snapshot' => $actor ? 'user:'.$actor->id : ($refund->provider === 'korapay' ? 'webhook:korapay' : 'webhook:paystack'),
             'reason' => $reason,
             'provider_reference' => $providerReference,
             'metadata' => $metadata,

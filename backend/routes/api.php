@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\V1\PasswordRecoveryController;
 use App\Http\Controllers\Api\V1\ContactController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\CustomerCreditController;
+use App\Http\Controllers\Api\V1\CustomerDepositController;
 use App\Http\Controllers\Api\V1\CustomerCommercialDocumentController;
 use App\Http\Controllers\Api\V1\OrganisationController;
 use App\Http\Controllers\Api\V1\OrganisationInvitationController;
@@ -34,6 +35,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminPaymentGatewayController;
 use App\Http\Controllers\Api\V1\Admin\FinancialController;
 use App\Http\Controllers\Api\V1\Admin\PaymentAllocationController;
 use App\Http\Controllers\Api\V1\Admin\CustomerCreditController as AdminCustomerCreditController;
+use App\Http\Controllers\Api\V1\Admin\DepositController;
 use App\Http\Controllers\Api\V1\Admin\CommercialDocumentController;
 use App\Http\Controllers\Api\V1\Admin\RefundController;
 use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
@@ -43,6 +45,7 @@ use App\Http\Controllers\Api\V1\PublicContentController;
 use App\Http\Controllers\Api\V1\PublicDeliveryZoneController;
 use App\Http\Controllers\Api\V1\TableQrController;
 use App\Http\Middleware\EnsureCustomerAccount;
+use App\Http\Middleware\EnsureCustomerFullyVerified;
 use App\Http\Middleware\EnsureStaffAccount;
 use App\Http\Middleware\EnsureOrganisationPermission;
 use Illuminate\Http\Request;
@@ -95,15 +98,24 @@ Route::prefix('v1')->group(function () {
         Route::post('/logout', [CustomerController::class, 'logout']);
         Route::post('/verification/{channel}/request', [AccountVerificationController::class, 'requestCustomer'])->middleware('throttle:5,1');
         Route::post('/verification/{channel}/verify', [AccountVerificationController::class, 'verifyCustomer'])->middleware('throttle:10,1');
-        Route::get('/quotations', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'quotation');
-        Route::get('/quotations/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'quotation');
-        Route::get('/quotations/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'quotation');
-        Route::post('/quotations/{commercialDocument}/accept', [CustomerCommercialDocumentController::class, 'accept'])->defaults('type', 'quotation');
-        Route::post('/quotations/{commercialDocument}/decline', [CustomerCommercialDocumentController::class, 'decline'])->defaults('type', 'quotation');
-        Route::get('/invoices', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'invoice');
-        Route::get('/invoices/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'invoice');
-        Route::get('/invoices/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'invoice');
-        Route::get('/credit', [CustomerCreditController::class, 'index']);
+        Route::middleware(EnsureCustomerFullyVerified::class)->group(function () {
+            Route::get('/quotations', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'quotation');
+            Route::get('/quotations/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'quotation');
+            Route::get('/quotations/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'quotation');
+            Route::post('/quotations/{commercialDocument}/accept', [CustomerCommercialDocumentController::class, 'accept'])->defaults('type', 'quotation');
+            Route::post('/quotations/{commercialDocument}/decline', [CustomerCommercialDocumentController::class, 'decline'])->defaults('type', 'quotation');
+            Route::get('/invoices', [CustomerCommercialDocumentController::class, 'index'])->defaults('type', 'invoice');
+            Route::get('/invoices/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'invoice');
+            Route::get('/invoices/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'invoice');
+            Route::get('/credit', [CustomerCreditController::class, 'index']);
+        });
+        Route::middleware(EnsureCustomerFullyVerified::class)->prefix('deposits')->group(function () {
+            Route::get('/options', [CustomerDepositController::class, 'options']);
+            Route::get('/', [CustomerDepositController::class, 'index']);
+            Route::post('/', [CustomerDepositController::class, 'store']);
+            Route::get('/{reference}', [CustomerDepositController::class, 'show']);
+            Route::post('/{reference}/verify', [CustomerDepositController::class, 'verify']);
+        });
         Route::get('/invitations', [OrganisationInvitationController::class, 'inbox']);
         Route::post('/invitations/{invitation}/accept', [OrganisationInvitationController::class, 'accept']);
 
@@ -348,6 +360,24 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:financials.allocations.view,financials.allocations.manage');
             Route::post('/payment-allocations/{paymentAllocation}/reverse', [PaymentAllocationController::class, 'reverse'])
                 ->middleware(['permission:financials.allocations.reverse', 'throttle:20,1']);
+        });
+
+        Route::prefix('admin/deposits')->group(function () {
+            Route::get('/payers', [DepositController::class, 'payers'])
+                ->middleware('permission:financials.deposits.manage');
+            Route::get('/', [DepositController::class, 'index'])
+                ->middleware('permission:financials.deposits.view,financials.deposits.manage');
+            Route::post('/', [DepositController::class, 'store'])
+                ->middleware('permission:financials.deposits.manage');
+            Route::get('/{deposit}', [DepositController::class, 'show'])
+                ->whereNumber('deposit')
+                ->middleware('permission:financials.deposits.view,financials.deposits.manage');
+            Route::post('/{deposit}/verify', [DepositController::class, 'verify'])
+                ->whereNumber('deposit')
+                ->middleware('permission:financials.deposits.manage');
+            Route::post('/{deposit}/reject', [DepositController::class, 'reject'])
+                ->whereNumber('deposit')
+                ->middleware('permission:financials.deposits.manage');
         });
 
         Route::prefix('admin/customer-credit')->group(function () {

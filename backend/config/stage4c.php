@@ -27,7 +27,7 @@ return [
         'allow_different_method' => env('STAGE4C_REFUND_DIFFERENT_METHOD', false),
         // D12: never auto-confirm; provider submission is opt-in.
         'provider_submission_enabled' => env('STAGE4C_PROVIDER_REFUNDS_ENABLED', false),
-        'providers_with_refund_support' => ['paystack'],
+        'providers_with_refund_support' => ['paystack', 'korapay'],
         // D12a: keep payment_transactions.status as succeeded; report refunds
         // from refund_requests instead of rewriting the receipt.
         'mark_transaction_refunded' => env('STAGE4C_MARK_REFUNDED', false),

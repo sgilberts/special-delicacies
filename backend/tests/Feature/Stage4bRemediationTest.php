@@ -12,8 +12,11 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\CustomerCreditService;
 use DomainException;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use PDOException;
 use Tests\TestCase;
 
 /**
@@ -146,7 +149,7 @@ class Stage4bRemediationTest extends TestCase
             $entry->forceFill(['reason' => 'Tampered history'])->save();
             $this->fail('Ledger entries must not be updated.');
         } catch (DomainException $exception) {
-            $this->assertStringContainsString('immutable', $exception->getMessage());
+            $this->assertStringContainsString('append-only and cannot be updated', $exception->getMessage());
         }
         try {
             $entry->delete();
@@ -212,6 +215,100 @@ class Stage4bRemediationTest extends TestCase
             'intent' => 'deposit', 'operation_reference' => 'remediation-intent-5', 'reason' => 'Not allowed',
         ])->assertForbidden();
         $this->assertSame(0, PaymentReceiptIntent::query()->count());
+    }
+
+    public function test_duplicate_operation_reference_rejection_leaves_original_retry_and_ledger_untouched(): void
+    {
+        $first = $this->receipt($this->customer, '15.00', 'REMEDIATION-PAY-8');
+        $second = $this->receipt($this->customer, '15.00', 'REMEDIATION-PAY-9');
+        $credit = app(CustomerCreditService::class);
+
+        $original = $credit->classifyReceipt($first->id, 'deposit', 'remediation-intent-6', 'Initial receipt', $this->actor);
+        $exactReplay = $credit->classifyReceipt($first->id, 'deposit', 'remediation-intent-6', 'Initial receipt', $this->actor);
+        $this->assertSame($original->id, $exactReplay->id);
+
+        try {
+            $credit->classifyReceipt($second->id, 'deposit', 'remediation-intent-6', 'Conflicting receipt', $this->actor);
+            $this->fail('A duplicate operation reference on another receipt must be rejected.');
+        } catch (DomainException $exception) {
+            $this->assertStringContainsString('already used', $exception->getMessage());
+        }
+
+        try {
+            $credit->classifyReceipt($first->id, 'deposit', 'remediation-intent-other', 'Mismatched retry', $this->actor);
+            $this->fail('An inconsistent retry on the same receipt must be rejected.');
+        } catch (DomainException $exception) {
+            $this->assertStringContainsString('already has a deposit or advance designation', $exception->getMessage());
+        }
+
+        $retryAfterRejection = $credit->classifyReceipt($first->id, 'deposit', 'remediation-intent-6', 'Initial receipt', $this->actor);
+        $this->assertSame($original->id, $retryAfterRejection->id);
+        $this->assertSame(1, PaymentReceiptIntent::query()->count());
+        $this->assertSame(0, CustomerCreditLedgerEntry::query()->count());
+    }
+
+    public function test_unique_constraint_race_on_operation_reference_resolves_to_domain_exception_without_partial_effects(): void
+    {
+        $first = $this->receipt($this->customer, '20.00', 'REMEDIATION-PAY-10');
+        $second = $this->receipt($this->customer, '20.00', 'REMEDIATION-PAY-11');
+        $credit = app(CustomerCreditService::class);
+
+        $injected = false;
+        PaymentReceiptIntent::creating(function () use (&$injected, $first): void {
+            if ($injected) {
+                return;
+            }
+            $injected = true;
+            DB::table('payment_receipt_intents')->insert([
+                'payment_transaction_id' => $first->id,
+                'intent' => 'deposit',
+                'operation_reference' => 'remediation-race-intent-1',
+                'reason' => 'Concurrent winner',
+                'actor_user_id' => $this->actor->id,
+                'actor_user_id_snapshot' => $this->actor->id,
+                'actor_name_snapshot' => $this->actor->name,
+                'actor_reference_snapshot' => 'user:'.$this->actor->id,
+                'designated_at' => now(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        try {
+            $credit->classifyReceipt($second->id, 'deposit', 'remediation-race-intent-1', 'Concurrent loser', $this->actor);
+            $this->fail('A unique-constraint race on operation_reference must throw a DomainException.');
+        } catch (DomainException $exception) {
+            $this->assertStringContainsString('already used', $exception->getMessage());
+        } finally {
+            PaymentReceiptIntent::flushEventListeners();
+        }
+
+        $this->assertNull(PaymentReceiptIntent::query()->where('payment_transaction_id', $second->id)->first());
+        $this->assertSame(0, CustomerCreditLedgerEntry::query()->count());
+    }
+
+    public function test_unrelated_query_exception_during_classification_is_not_masked_as_duplicate_reference(): void
+    {
+        $payment = $this->receipt($this->customer, '30.00', 'REMEDIATION-PAY-12');
+        $credit = app(CustomerCreditService::class);
+
+        PaymentReceiptIntent::creating(function (): void {
+            $pdoException = new PDOException('SQLSTATE[23000]: Integrity constraint violation: 19 UNIQUE constraint failed: unrelated_table.other_column');
+            $pdoException->errorInfo = ['23000', 19, 'UNIQUE constraint failed: unrelated_table.other_column'];
+            throw new QueryException('sqlite', 'insert into "unrelated_table"', [], $pdoException);
+        });
+
+        try {
+            $credit->classifyReceipt($payment->id, 'deposit', 'remediation-intent-7', 'Unrelated failure', $this->actor);
+            $this->fail('Unrelated database constraint failures must not be converted into DomainException.');
+        } catch (QueryException $exception) {
+            $this->assertStringContainsString('unrelated_table.other_column', $exception->getMessage());
+        } finally {
+            PaymentReceiptIntent::flushEventListeners();
+        }
+
+        $this->assertSame(0, PaymentReceiptIntent::query()->count());
+        $this->assertSame(0, CustomerCreditLedgerEntry::query()->count());
     }
 
     private function receipt(Customer $payer, string $amount, string $reference, array $overrides = []): PaymentTransaction

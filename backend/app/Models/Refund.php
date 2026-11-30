@@ -5,7 +5,18 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use LogicException;
 
+/**
+ * @deprecated DEC-02: Legacy refund model retained strictly for read-only historical evidence.
+ *
+ * All active refund operations MUST use {@see RefundRequest}, {@see RefundEvent},
+ * and {@see \App\Services\RefundService}.
+ *
+ * Historical data preservation: the underlying `refunds` table may contain historical
+ * financial evidence and MUST NOT be dropped, truncated, renamed, or altered.
+ * Accidental writes through this model are blocked at runtime.
+ */
 #[Fillable([
     'refund_reference', 'status', 'refund_method', 'payment_transaction_id', 'payment_allocation_id', 'order_id',
     'commercial_document_id', 'customer_id', 'organisation_id', 'amount', 'currency', 'reason', 'notes',
@@ -44,6 +55,21 @@ class Refund extends Model
         self::STATUS_SUBMITTED, self::STATUS_PENDING_REVIEW, self::STATUS_APPROVED,
         self::STATUS_PROCESSING, self::STATUS_COMPLETED,
     ];
+
+    protected static function booted(): void
+    {
+        $blockWrite = static function (string $action): never {
+            throw new LogicException(
+                "Legacy App\\Models\\Refund is deprecated and read-only ({$action} blocked). "
+                .'Use App\\Models\\RefundRequest, App\\Models\\RefundEvent, and App\\Services\\RefundService.'
+            );
+        };
+
+        static::creating(static fn () => $blockWrite('create'));
+        static::updating(static fn () => $blockWrite('update'));
+        static::saving(static fn () => $blockWrite('save'));
+        static::deleting(static fn () => $blockWrite('delete'));
+    }
 
     protected function casts(): array
     {

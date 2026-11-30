@@ -4,177 +4,329 @@ namespace App\Services;
 
 use App\Models\PaymentGateway;
 use App\Models\PaymentTransaction;
-use App\Models\Refund;
+use App\Models\RefundRequest;
 use DomainException;
-use Illuminate\Support\Facades\Http;
 
 /**
- * Provider communication for refunds. It deliberately does not change refund
- * status: RefundService owns the lifecycle and only accepts verified provider
- * evidence. Paystack is the only provider with an implemented automated refund
- * contract in the existing integration; Hubtel and Kora refunds must be
- * recorded as manual outcomes until their contracts are authorised.
+ * Provider webhook parsing and verification for canonical RefundRequest records.
+ *
+ * It deliberately does not mutate refund status directly: RefundService owns the
+ * lifecycle and only accepts verified provider evidence. Supports Paystack and
+ * Kora refund webhooks; Hubtel remains manual-only.
  */
 class RefundGatewayService
 {
     public function __construct(private readonly GatewayPaymentService $payments) {}
 
-    public function gatewayForPayment(PaymentTransaction $payment): ?PaymentGateway
-    {
-        if ($payment->order_id !== null) {
-            $order = $payment->order()->first();
-            if ($order?->payment_gateway_id) {
-                $gateway = PaymentGateway::query()->find($order->payment_gateway_id);
-                if ($gateway && $this->hasCredentials($gateway)) return $gateway;
-            }
-        }
-        if (filled($payment->provider)) {
-            $gateway = PaymentGateway::query()->where('provider', $payment->provider)
-                ->whereNotNull('secret_key')->orderByDesc('is_default')->first();
-            if ($gateway && $this->hasCredentials($gateway)) return $gateway;
-        }
-        return null;
-    }
-
-    public function supportsAutomatedRefunds(?PaymentGateway $gateway): bool
-    {
-        return $gateway?->provider === 'paystack';
-    }
-
     /**
-     * Submit a refund to the provider. Returns only what the provider actually
-     * said; the caller decides whether it is pending, completed or failed.
+     * Parse an authenticated Paystack refund callback against canonical RefundRequest records.
      *
-     * @return array{status: string, gateway_reference: ?string, message: ?string}
-     */
-    public function submit(Refund $refund, PaymentTransaction $payment): array
-    {
-        $gateway = $this->gatewayForPayment($payment);
-        if (! $gateway) {
-            throw new DomainException('No enabled gateway account with credentials is available for this payment.');
-        }
-        if (! $this->supportsAutomatedRefunds($gateway)) {
-            throw new DomainException('Automated refunds are not implemented for this provider. Choose customer credit or record a manual refund.');
-        }
-
-        return match ($gateway->provider) {
-            'paystack' => $this->submitPaystack($gateway, $refund, $payment),
-            default => throw new DomainException('Automated refunds are not implemented for this provider.'),
-        };
-    }
-
-    /** @return array{status: string, gateway_reference: ?string, message: ?string} */
-    public function verify(Refund $refund, PaymentTransaction $payment): array
-    {
-        $gateway = $this->gatewayForPayment($payment);
-        if (! $gateway || ! $this->supportsAutomatedRefunds($gateway)) {
-            throw new DomainException('Automated refund verification is not available for this payment.');
-        }
-        if (! filled($refund->gateway_reference)) {
-            throw new DomainException('The refund has no provider reference to verify.');
-        }
-
-        $response = Http::withToken($gateway->secret_key)->acceptJson()->timeout(20)
-            ->get('https://api.paystack.co/refund/'.rawurlencode((string) $refund->gateway_reference));
-        $body = $response->json();
-        if (! $response->successful() || ! data_get($body, 'status')) {
-            throw new DomainException(data_get($body, 'message') ?: 'The provider could not confirm the refund status.');
-        }
-        $data = data_get($body, 'data', []);
-
-        return [
-            'status' => strtolower((string) data_get($data, 'status', 'pending')),
-            'gateway_reference' => (string) (data_get($data, 'id') ?: $refund->gateway_reference),
-            'message' => is_string(data_get($body, 'message')) ? data_get($body, 'message') : null,
-        ];
-    }
-
-    /**
-     * Parse an authenticated Paystack refund callback.
-     *
-     * Returns null when the payload is not a refund event, so the existing
-     * charge webhook keeps handling payment events unchanged.
-     *
-     * @return array{valid: bool, refund: ?Refund, status: string, gateway_reference: ?string, message: ?string, amount_minor: ?int, currency: ?string}|null
+     * Returns null when the payload is not a refund event (with valid or invalid signature),
+     * so the existing charge/deposit webhook continues handling payment events unchanged.
      */
     public function parsePaystackRefundWebhook(string $payload, string $legacySignature, string $signatureHeader): ?array
     {
         $body = json_decode($payload, true);
-        if (! is_array($body)) return null;
-        $event = strtolower((string) ($body['event'] ?? ''));
-        if (! in_array($event, ['refund.processed', 'refund.failed', 'refund.pending'], true)) return null;
-
-        $gateway = PaymentGateway::query()->where('provider', 'paystack')->whereNotNull('secret_key')
-            ->orderByDesc('is_default')->first();
-        if (! $gateway) return ['valid' => false, 'refund' => null, 'status' => $event, 'gateway_reference' => null, 'message' => null, 'amount_minor' => null, 'currency' => null];
-        if (! $this->payments->validPaystackWebhookSignature($gateway, $payload, $legacySignature, $signatureHeader)) {
-            return ['valid' => false, 'refund' => null, 'status' => $event, 'gateway_reference' => null, 'message' => null, 'amount_minor' => null, 'currency' => null];
-        }
-
-        $data = is_array($body['data'] ?? null) ? $body['data'] : [];
-        $providerReference = data_get($data, 'id') ?? data_get($data, 'refund_reference');
-        $refund = is_scalar($providerReference)
-            ? Refund::query()->where('gateway_reference', (string) $providerReference)->first()
-            : null;
-        if (! $refund) {
-            // Fall back to the merchant note carrying our own refund reference.
-            $note = (string) (data_get($data, 'merchant_note') ?? '');
-            if (preg_match('/REF-\d{4}-\d{8}/', $note, $matches)) {
-                $refund = Refund::query()->where('refund_reference', $matches[0])->first();
+        if (! is_array($body)) {
+            $authenticatedGateway = $this->matchingPaystackGateway($payload, $legacySignature, $signatureHeader);
+            if ($authenticatedGateway !== null) {
+                return ['valid' => true, 'supported' => true, 'malformed' => true, 'reason' => 'malformed_json'];
             }
+
+            return null;
         }
 
-        $amount = data_get($data, 'amount');
+        $event = strtolower((string) ($body['event'] ?? ''));
+        if (! str_starts_with($event, 'refund.')) {
+            return null;
+        }
+
+        if ($this->matchingPaystackGateway($payload, $legacySignature, $signatureHeader) === null) {
+            return ['valid' => false, 'reason' => 'invalid_signature'];
+        }
+
+        if (! in_array($event, ['refund.processed', 'refund.failed', 'refund.pending'], true)) {
+            return ['valid' => true, 'supported' => false, 'event' => $event, 'reason' => 'unsupported_event'];
+        }
+
+        $data = $body['data'] ?? null;
+        if (! is_array($data)) {
+            return ['valid' => true, 'supported' => true, 'malformed' => true, 'event' => $event, 'reason' => 'malformed_data'];
+        }
+
+        $providerRefundReference = $this->scalarString(data_get($data, 'id')) ?? $this->scalarString(data_get($data, 'refund_reference'));
+        $merchantRefundReference = $this->scalarString(data_get($data, 'reference'));
+        $providerTransactionRef = $this->extractTransactionReference($data);
+
+        $rawAmount = data_get($data, 'amount');
+        $amountMinor = is_int($rawAmount)
+            ? $rawAmount
+            : (is_string($rawAmount) && ctype_digit($rawAmount) ? (int) $rawAmount : null);
+        $currency = is_string(data_get($data, 'currency')) ? strtoupper(trim((string) data_get($data, 'currency'))) : null;
+
+        if ($amountMinor === null || $amountMinor <= 0 || ! filled($currency)) {
+            return ['valid' => true, 'supported' => true, 'malformed' => true, 'event' => $event, 'reason' => 'invalid_amount_or_currency'];
+        }
+
+        [$refund, $resolutionError] = $this->resolveRefundRequest($providerRefundReference, $merchantRefundReference);
+        if (! $refund) {
+            return [
+                'valid' => true,
+                'supported' => true,
+                'resolved' => false,
+                'event' => $event,
+                'reason' => $resolutionError,
+            ];
+        }
+
         $status = $event === 'refund.processed' ? 'processed' : ($event === 'refund.failed' ? 'failed' : 'pending');
 
         return [
             'valid' => true,
+            'supported' => true,
+            'resolved' => true,
+            'event' => $event,
             'refund' => $refund,
             'status' => $status,
-            'gateway_reference' => is_scalar($providerReference) ? (string) $providerReference : null,
-            'message' => is_string(data_get($data, 'status')) ? data_get($data, 'status') : null,
-            'amount_minor' => is_numeric($amount) ? (int) $amount : null,
-            'currency' => is_string(data_get($data, 'currency')) ? strtoupper((string) data_get($data, 'currency')) : null,
+            'gateway_reference' => $providerRefundReference,
+            'merchant_reference' => $merchantRefundReference,
+            'transaction_reference' => $providerTransactionRef,
+            'message' => is_string(data_get($data, 'status')) ? (string) data_get($data, 'status') : null,
+            'amount_minor' => $amountMinor,
+            'currency' => $currency,
         ];
     }
 
-    /** @return array{status: string, gateway_reference: ?string, message: ?string} */
-    private function submitPaystack(PaymentGateway $gateway, Refund $refund, PaymentTransaction $payment): array
+    private function matchingPaystackGateway(string $payload, string $legacySignature, string $signatureHeader): ?PaymentGateway
     {
-        $transaction = $payment->provider_reference ?: $payment->transaction_reference;
-        $response = Http::withToken($gateway->secret_key)->acceptJson()->timeout(20)
-            ->post('https://api.paystack.co/refund', [
-                'transaction' => $transaction,
-                'amount' => PaymentAllocationService::toMinorUnits((string) $refund->amount),
-                'currency' => $refund->currency,
-                'customer_note' => mb_substr($refund->reason, 0, 255),
-                'merchant_note' => mb_substr($refund->refund_reference.' · '.$refund->reason, 0, 255),
-            ]);
-        $body = $response->json();
-        if (! $response->successful() || ! data_get($body, 'status')) {
+        $gateways = PaymentGateway::query()
+            ->where('provider', 'paystack')
+            ->whereNotNull('secret_key')
+            ->orderByDesc('is_default')
+            ->get();
+
+        foreach ($gateways as $gateway) {
+            if ($this->payments->validPaystackWebhookSignature($gateway, $payload, $legacySignature, $signatureHeader)) {
+                return $gateway;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{0: ?RefundRequest, 1: ?string} */
+    private function resolveRefundRequest(?string $providerRefundReference, ?string $merchantRefundReference): array
+    {
+        if ($providerRefundReference === null && $merchantRefundReference === null) {
+            return [null, 'missing_refund_identifier'];
+        }
+
+        $matchedById = collect();
+        if ($providerRefundReference !== null) {
+            $matchedById = RefundRequest::query()
+                ->with('payment')
+                ->where('provider_refund_reference', $providerRefundReference)
+                ->get();
+            if ($matchedById->count() > 1) {
+                return [null, 'ambiguous_refund_match'];
+            }
+        }
+
+        $matchedByReference = collect();
+        if ($merchantRefundReference !== null) {
+            $matchedByReference = RefundRequest::query()
+                ->with('payment')
+                ->where(function ($query): void {
+                    $query->where('provider', 'paystack')
+                        ->orWhereHas('payment', fn ($payment) => $payment->where('provider', 'paystack'));
+                })
+                ->get()
+                ->filter(function (RefundRequest $candidate) use ($merchantRefundReference): bool {
+                    $storedKey = $candidate->metadata['provider_idempotency_key'] ?? null;
+                    $derivedKey = RefundService::deterministicProviderIdempotencyKey($candidate->refund_reference);
+
+                    return (is_string($storedKey) && hash_equals($storedKey, $merchantRefundReference))
+                        || hash_equals($derivedKey, $merchantRefundReference);
+                })
+                ->values();
+            if ($matchedByReference->count() > 1) {
+                return [null, 'ambiguous_refund_match'];
+            }
+        }
+
+        $byId = $matchedById->first();
+        $byRef = $matchedByReference->first();
+        if ($byId && $byRef && (int) $byId->id !== (int) $byRef->id) {
+            return [null, 'ambiguous_refund_match'];
+        }
+
+        $resolved = $byId ?: $byRef;
+
+        return $resolved ? [$resolved, null] : [null, 'refund_not_found'];
+    }
+
+    /**
+     * Parse an authenticated Kora refund webhook (`refund.success`, `refund.failed`)
+     * against canonical RefundRequest records.
+     *
+     * Returns null when the payload is not a refund event so the existing charge
+     * webhook path continues handling `charge.*` events unchanged.
+     */
+    public function parseKoraRefundWebhook(string $payload, string $signature): ?array
+    {
+        $body = json_decode($payload, true);
+        if (! is_array($body)) {
+            return null;
+        }
+
+        $rawEvent = is_array($body['event'] ?? null) ? ($body['event']['type'] ?? '') : ($body['event'] ?? '');
+        $event = strtolower(trim((string) $rawEvent));
+        if (! str_starts_with($event, 'refund.')) {
+            return null;
+        }
+
+        $data = $body['data'] ?? null;
+        if (! is_array($data)) {
+            return ['valid' => false, 'reason' => 'invalid_signature'];
+        }
+
+        if ($this->matchingKoraGateway($data, $signature) === null) {
+            return ['valid' => false, 'reason' => 'invalid_signature'];
+        }
+
+        if (! in_array($event, ['refund.success', 'refund.failed'], true)) {
+            return ['valid' => true, 'supported' => false, 'event' => $event, 'reason' => 'unsupported_event'];
+        }
+
+        $reference = $this->scalarString(data_get($data, 'reference')) ?? $this->scalarString(data_get($data, 'refund_reference'));
+        $paymentReference = $this->scalarString(data_get($data, 'payment_reference'));
+
+        $rawAmount = data_get($data, 'amount');
+        $amountMinor = null;
+        if (is_int($rawAmount) || is_float($rawAmount) || (is_string($rawAmount) && is_numeric($rawAmount))) {
+            $normalized = number_format((float) $rawAmount, 2, '.', '');
+            if ((float) $normalized > 0) {
+                $amountMinor = PaymentAllocationService::toMinorUnits($normalized);
+            }
+        }
+        $currency = is_string(data_get($data, 'currency')) ? strtoupper(trim((string) data_get($data, 'currency'))) : null;
+
+        if ($amountMinor === null || $amountMinor <= 0 || ! filled($currency)) {
+            return ['valid' => true, 'supported' => true, 'malformed' => true, 'event' => $event, 'reason' => 'invalid_amount_or_currency'];
+        }
+
+        [$refund, $resolutionError] = $this->resolveKoraRefundRequest($reference);
+        if (! $refund) {
             return [
-                'status' => 'failed',
-                'gateway_reference' => null,
-                'message' => is_string(data_get($body, 'message')) ? data_get($body, 'message') : 'The provider rejected the refund request.',
+                'valid' => true,
+                'supported' => true,
+                'resolved' => false,
+                'event' => $event,
+                'reason' => $resolutionError,
             ];
         }
-        $data = data_get($body, 'data', []);
+
+        $status = $event === 'refund.success' ? 'processed' : 'failed';
 
         return [
-            'status' => strtolower((string) data_get($data, 'status', 'pending')),
-            'gateway_reference' => data_get($data, 'id') !== null ? (string) data_get($data, 'id') : (data_get($data, 'refund_reference') !== null ? (string) data_get($data, 'refund_reference') : null),
-            'message' => is_string(data_get($body, 'message')) ? data_get($body, 'message') : null,
+            'valid' => true,
+            'supported' => true,
+            'resolved' => true,
+            'event' => $event,
+            'refund' => $refund,
+            'status' => $status,
+            'gateway_reference' => $reference,
+            'merchant_reference' => $reference,
+            'transaction_reference' => $paymentReference,
+            'message' => is_string(data_get($data, 'status')) ? (string) data_get($data, 'status') : null,
+            'amount_minor' => $amountMinor,
+            'currency' => $currency,
         ];
     }
 
-    private function hasCredentials(PaymentGateway $gateway): bool
+    private function matchingKoraGateway(array $data, string $signature): ?PaymentGateway
     {
-        return match ($gateway->provider) {
-            'paystack' => filled($gateway->public_key) && filled($gateway->secret_key),
-            'hubtel' => filled($gateway->public_key) && filled($gateway->secret_key)
-                && filled(data_get($gateway->configuration, 'collection_account_number')),
-            'korapay' => filled($gateway->secret_key),
-            default => false,
-        };
+        if ($signature === '') {
+            return null;
+        }
+        $canonicalData = json_encode($data);
+        if (! is_string($canonicalData)) {
+            return null;
+        }
+
+        $gateways = PaymentGateway::query()
+            ->where('provider', 'korapay')
+            ->whereNotNull('secret_key')
+            ->orderByDesc('is_default')
+            ->get();
+
+        foreach ($gateways as $gateway) {
+            $expected = hash_hmac('sha256', $canonicalData, $gateway->secret_key);
+            if (hash_equals($expected, strtolower($signature)) || hash_equals($expected, $signature)) {
+                return $gateway;
+            }
+        }
+
+        return null;
+    }
+
+    /** @return array{0: ?RefundRequest, 1: ?string} */
+    private function resolveKoraRefundRequest(?string $reference): array
+    {
+        if ($reference === null) {
+            return [null, 'missing_refund_identifier'];
+        }
+
+        $matches = RefundRequest::query()
+            ->with('payment')
+            ->where(function ($query): void {
+                $query->where('provider', 'korapay')
+                    ->orWhereHas('payment', fn ($payment) => $payment->where('provider', 'korapay'));
+            })
+            ->get()
+            ->filter(function (RefundRequest $candidate) use ($reference): bool {
+                if (filled($candidate->provider_refund_reference) && hash_equals((string) $candidate->provider_refund_reference, $reference)) {
+                    return true;
+                }
+                $storedKey = $candidate->metadata['provider_idempotency_key'] ?? null;
+                $derivedKey = RefundService::deterministicProviderIdempotencyKey($candidate->refund_reference);
+
+                return (is_string($storedKey) && hash_equals($storedKey, $reference))
+                    || hash_equals($derivedKey, $reference);
+            })
+            ->values();
+
+        if ($matches->count() > 1) {
+            return [null, 'ambiguous_refund_match'];
+        }
+
+        $resolved = $matches->first();
+
+        return $resolved ? [$resolved, null] : [null, 'refund_not_found'];
+    }
+
+    private function extractTransactionReference(array $data): ?string
+    {
+        $direct = $this->scalarString(data_get($data, 'transaction_reference'));
+        if ($direct !== null) {
+            return $direct;
+        }
+
+        $transaction = data_get($data, 'transaction');
+        if (is_array($transaction)) {
+            return $this->scalarString(data_get($transaction, 'reference')) ?? $this->scalarString(data_get($transaction, 'id'));
+        }
+
+        return $this->scalarString($transaction);
+    }
+
+    private function scalarString(mixed $value): ?string
+    {
+        if (! is_scalar($value) || is_bool($value)) {
+            return null;
+        }
+        $trimmed = trim((string) $value);
+
+        return $trimmed === '' ? null : $trimmed;
     }
 }
