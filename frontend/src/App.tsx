@@ -95,6 +95,7 @@ const AdminCustomerCreditPage = lazy(() => import("@/pages/admin/AdminCustomerCr
 const AdminRefundsPage = lazy(() => import("@/pages/admin/AdminRefundsPage"));
 const AdminCreditNotesPage = lazy(() => import("@/pages/admin/AdminCreditNotesPage"));
 const AdminCreditReversalsPage = lazy(() => import("@/pages/admin/AdminCreditReversalsPage"));
+const AdminReportsPage = lazy(() => import("@/pages/admin/AdminReportsPage"));
 const PasswordRecoveryPage = lazy(() => import("@/pages/account/PasswordRecoveryPage"));
 const NotFoundPage = lazy(() => import("@/pages/public/NotFoundPage"));
 
@@ -207,6 +208,22 @@ function App() {
         <Route path="settings" element={<AdminSettingsPage />} />
         <Route path="content" element={<AdminContentPage />} />
         <Route path="audit-logs" element={<AdminAuditLogsPage />} />
+        {/* Phase 19: management reporting. The page itself shows only the report tabs the user may open. */}
+        <Route
+          path="reports"
+          element={
+            <ProtectedRoute
+              requiredPermissions={[
+                "reports.dashboard.view", "reports.catering.view", "reports.corporate.view", "reports.school.view",
+                "reports.production.view", "reports.delivery.view", "reports.reservations.view", "reports.quotations.view",
+                "reports.receivables.view", "reports.payments.view", "reports.refunds.view", "reports.customers.view",
+                "reports.exceptions.view",
+              ]}
+            >
+              <AdminReportsPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="profile" element={<AdminProfilePage />} />
         <Route path="financials" element={<AdminFinancialsPage />} />
         <Route path="payment-allocations" element={<ProtectedRoute requiredPermissions={["financials.allocations.view", "financials.allocations.manage"]}><AdminPaymentAllocationsPage /></ProtectedRoute>} />
