@@ -1,7 +1,10 @@
 # Phase 20 — Discovery and Design: Customer CRM, Loyalty and Marketing
 
 **Phase:** 20 (P20.0 — baseline and discovery)
-**Status:** P20.0 complete. No Phase 20 schema, endpoint or interface has been implemented yet.
+**Status:** P20.0 complete, and P20.1 – P20.6 are now implemented on the restrictive defaults (C1, C2, L2, L8
+and V3 approved; every other decision still open). See `PHASE-20-IMPLEMENTATION-REPORT.md` for what shipped
+and `PHASE-20-OWNER-DECISIONS.md` §10 for the approved answers. P20.7 (referrals, birthdays/anniversaries)
+was **not** built: R1–R4 and B1–B3 are undecided.
 **Register date:** 2026-12-01
 **Companion document:** `PHASE-20-OWNER-DECISIONS.md` (the decisions that gate P20.3 – P20.7).
 
@@ -723,10 +726,10 @@ system (light / dark / system, user-selectable) which every new screen must use.
 |---|---|---|
 | `PHASE-20-DISCOVERY-AND-DESIGN.md` | P20.0 | **this file** |
 | `PHASE-20-OWNER-DECISIONS.md` | P20.0 | **written** |
-| `PHASE-20-LOYALTY-RULES.md` | P20.3 / P20.4 | it must record the *approved* earning, reversal, expiry and redemption rules; writing it now would mean inventing them |
-| `PHASE-20-MARKETING-CONSENT-AND-CAMPAIGNS.md` | P20.6 | it must record the approved consent model and the implemented send behaviour |
-| `PHASE-20-API.md` | P20.1 → P20.7 | it lists endpoints; none exist yet |
-| `PHASE-20-IMPLEMENTATION-REPORT.md` | P20.8 | it records files, migrations, permissions, test results and browser evidence for the implemented phase |
+| `PHASE-20-LOYALTY-RULES.md` | P20.3 / P20.4 | **written** — records the approved earning basis and rate (L2), the disabled catalogue (L8) and the restrictive defaults for the open loyalty rows |
+| `PHASE-20-MARKETING-CONSENT-AND-CAMPAIGNS.md` | P20.6 | not written — the consent model and the disabled send path are documented in `PHASE-20-API.md` §6; a separate document is deferred until M1–M6 are decided |
+| `PHASE-20-API.md` | P20.1 → P20.7 | **written** — every implemented endpoint with its permission and enforced rule |
+| `PHASE-20-IMPLEMENTATION-REPORT.md` | P20.8 | **written** — files, migrations, permissions, test results and browser evidence |
 
 ---
 

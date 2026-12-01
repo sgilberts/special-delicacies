@@ -34,6 +34,10 @@ import {
   Package,
   Factory,
   BarChart3,
+  Coins,
+  Megaphone,
+  MessageSquareHeart,
+  Ticket,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -213,6 +217,29 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   }
   if (customerSupportItems.length > 0) {
     sections.push({ heading: "Customer Support", items: customerSupportItems });
+  }
+
+  // Phase 20: customer relationships, internal feedback, loyalty, vouchers and
+  // marketing. Each entry follows its own permission, so ordinary staff never
+  // gain loyalty configuration or campaign management implicitly.
+  const customerManagementItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["crm.view"], user?.roles)) {
+    customerManagementItems.push({ label: "CRM / Customers", to: "/admin/crm", icon: Contact });
+  }
+  if (hasAnyPermission(userPermissions, ["crm.view_feedback"], user?.roles)) {
+    customerManagementItems.push({ label: "Customer Feedback", to: "/admin/customer-feedback", icon: MessageSquareHeart });
+  }
+  if (hasAnyPermission(userPermissions, ["loyalty.view"], user?.roles)) {
+    customerManagementItems.push({ label: "Loyalty Management", to: "/admin/loyalty", icon: Coins });
+  }
+  if (hasAnyPermission(userPermissions, ["marketing.view", "marketing.manage_vouchers"], user?.roles)) {
+    customerManagementItems.push({ label: "Vouchers", to: "/admin/vouchers", icon: Ticket });
+  }
+  if (hasAnyPermission(userPermissions, ["marketing.view"], user?.roles)) {
+    customerManagementItems.push({ label: "Marketing", to: "/admin/marketing", icon: Megaphone });
+  }
+  if (customerManagementItems.length > 0) {
+    sections.push({ heading: "Customer Management", items: customerManagementItems });
   }
 
   // Phase 17: one production workspace across every order source, plus the

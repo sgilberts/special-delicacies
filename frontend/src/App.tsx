@@ -96,6 +96,16 @@ const AdminRefundsPage = lazy(() => import("@/pages/admin/AdminRefundsPage"));
 const AdminCreditNotesPage = lazy(() => import("@/pages/admin/AdminCreditNotesPage"));
 const AdminCreditReversalsPage = lazy(() => import("@/pages/admin/AdminCreditReversalsPage"));
 const AdminReportsPage = lazy(() => import("@/pages/admin/AdminReportsPage"));
+
+// Phase 20: CRM, internal feedback, loyalty, vouchers and marketing.
+const AdminCrmPage = lazy(() => import("@/pages/admin/AdminCrmPage"));
+const AdminFeedbackPage = lazy(() => import("@/pages/admin/AdminFeedbackPage"));
+const AdminLoyaltyPage = lazy(() => import("@/pages/admin/AdminLoyaltyPage"));
+const AdminVouchersPage = lazy(() => import("@/pages/admin/AdminVouchersPage"));
+const AdminMarketingPage = lazy(() => import("@/pages/admin/AdminMarketingPage"));
+const CustomerLoyaltyPage = lazy(() => import("@/pages/customer/CustomerLoyaltyPage"));
+const CustomerFeedbackPage = lazy(() => import("@/pages/customer/CustomerFeedbackPage"));
+const CustomerMarketingPage = lazy(() => import("@/pages/customer/CustomerMarketingPage"));
 const PasswordRecoveryPage = lazy(() => import("@/pages/account/PasswordRecoveryPage"));
 const NotFoundPage = lazy(() => import("@/pages/public/NotFoundPage"));
 
@@ -126,6 +136,10 @@ function App() {
         <Route path="account/addresses" element={<CustomerProtectedRoute><CustomerAddressesPage /></CustomerProtectedRoute>} />
         <Route path="account/deposits" element={<CustomerProtectedRoute><CustomerDepositsPage /></CustomerProtectedRoute>} />
         <Route path="account/notifications" element={<CustomerProtectedRoute><NotificationCentrePage /></CustomerProtectedRoute>} />
+        {/* Phase 20: the customer's own loyalty, internal feedback and marketing consent. */}
+        <Route path="account/loyalty" element={<CustomerProtectedRoute><CustomerLoyaltyPage /></CustomerProtectedRoute>} />
+        <Route path="account/feedback" element={<CustomerProtectedRoute><CustomerFeedbackPage /></CustomerProtectedRoute>} />
+        <Route path="account/marketing" element={<CustomerProtectedRoute><CustomerMarketingPage /></CustomerProtectedRoute>} />
         <Route path="account/documents" element={<CustomerProtectedRoute><CustomerDocumentsPage /></CustomerProtectedRoute>} />
         <Route path="account/payments" element={<CustomerProtectedRoute><CustomerPaymentsPage /></CustomerProtectedRoute>} />
         <Route path="account/documents/:documentType/:documentId" element={<CustomerProtectedRoute><CustomerDocumentDetailPage /></CustomerProtectedRoute>} />
@@ -244,6 +258,13 @@ function App() {
         <Route path="credit-notes" element={<ProtectedRoute requiredPermissions={["financials.credit_notes.view", "financials.credit_notes.create", "financials.credit_notes.approve"]}><AdminCreditNotesPage /></ProtectedRoute>} />
         <Route path="credit-reversals" element={<ProtectedRoute requiredPermissions={["financials.credit_reversals.view", "financials.credit_reversals.initiate", "financials.credit_reversals.approve"]}><AdminCreditReversalsPage /></ProtectedRoute>} />
         <Route path="customers" element={<ProtectedRoute requiredPermissions={["customers.view"]}><AdminCustomersPage /></ProtectedRoute>} />
+        {/* Phase 20: CRM, internal feedback, loyalty, vouchers and marketing.
+            Each route carries the same permission its navigation entry uses. */}
+        <Route path="crm" element={<ProtectedRoute requiredPermissions={["crm.view"]}><AdminCrmPage /></ProtectedRoute>} />
+        <Route path="customer-feedback" element={<ProtectedRoute requiredPermissions={["crm.view_feedback"]}><AdminFeedbackPage /></ProtectedRoute>} />
+        <Route path="loyalty" element={<ProtectedRoute requiredPermissions={["loyalty.view"]}><AdminLoyaltyPage /></ProtectedRoute>} />
+        <Route path="vouchers" element={<ProtectedRoute requiredPermissions={["marketing.view", "marketing.manage_vouchers"]}><AdminVouchersPage /></ProtectedRoute>} />
+        <Route path="marketing" element={<ProtectedRoute requiredPermissions={["marketing.view"]}><AdminMarketingPage /></ProtectedRoute>} />
         <Route path="chat" element={<AdminChatPage />} />
         <Route path="chat/settings" element={<AdminChatSettingsPage />} />
       </Route>

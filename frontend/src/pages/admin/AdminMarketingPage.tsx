@@ -243,8 +243,9 @@ export default function AdminMarketingPage() {
       {tab === "campaigns" && (
         <section className="space-y-3">
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-            <p className="font-semibold">Campaign sending is disabled.</p>
-            <p className="mt-1">{sending.message ?? "The owner must approve the marketing consent and delivery policy before any message is sent."}</p>
+            <p className="font-semibold">
+              {sending.message ?? "Campaign sending is disabled. The owner must approve the marketing consent and delivery policy before any message is sent."}
+            </p>
           </div>
 
           {canCampaigns && (

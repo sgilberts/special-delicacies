@@ -444,14 +444,32 @@ pm run lint):** 0 errors.
 
 ## Phase 20 — Customer CRM, Loyalty and Marketing
 
-**Status:** P20.0 (baseline and discovery) complete — no Phase 20 behaviour implemented; owner decisions outstanding
-**Completion Date:** 2026-12-01 (P20.0)
-**Reports:** `docs/PHASE-20-DISCOVERY-AND-DESIGN.md`, `docs/PHASE-20-OWNER-DECISIONS.md`
+**Status:** P20.0 (baseline and discovery) complete, then P20.1 – P20.6 implemented on the restrictive defaults; **not accepted** — owner review outstanding
+**Completion Date:** 2026-12-01
+**Reports:** `docs/PHASE-20-DISCOVERY-AND-DESIGN.md`, `docs/PHASE-20-OWNER-DECISIONS.md`,
+`docs/PHASE-20-IMPLEMENTATION-REPORT.md`, `docs/PHASE-20-LOYALTY-RULES.md`, `docs/PHASE-20-API.md`
 
 - Baseline verified on branch `crm-loyalty-marketing` at `9f13f102455722e143699cd5756e807197be2839` with a clean working tree. PR #32 (Phase 18) and PR #33 (Phase 19) are both **merged** into `main` from separate source branches and both merge commits are ancestors of this branch, so Phase 20 builds directly on the accepted Phase 19 baseline. No PR was merged, no history rewritten and no branch deleted.
-- **No file, migration, table, column, endpoint, permission or interface was added by Phase 20 yet.** The only changes in this package are the two Phase 20 documents and this log entry.
+- **No file, migration, table, column, endpoint, permission or interface was added by the P20.0 package.** The only changes in that package are the two Phase 20 documents and this log entry; the implementation package below adds the schema, endpoints and interfaces.
 - Discovery recorded the existing customer identity (`customers`, verification timestamps, `account_security_challenges`), the organisation model (`organisations.type`, memberships, per-membership grants), the service-history join map for orders, catering, commercial documents, reservations, corporate and school programmes, the Phase 19 customer activity report and its metric definitions, the append-only customer credit ledger, the Phase 18 notification pipeline and its transactional-only preference model, the mail (`log`) and SMS (`UnavailableSmsOtpDelivery`) provider state, and the audit and RBAC conventions.
 - Recorded finding **F1:** order receipts are written with `order_id` only and never carry `customer_id`, so `payment_transactions.customer_id` alone is an incomplete customer-spend measure; `CustomerFinancialOverviewService` and the Phase 19 financial report therefore omit ordinary order receipts from customer-attributed payments. Phase 20 does not change that behaviour; the attribution basis is an owner decision.
 - The design proposes additive CRM, loyalty, voucher, consent, campaign, referral and important-date models, a `domain.action` permission set granted to `super-admin` only, config-first policy files that fail closed, and a documentation plan that defers `PHASE-20-LOYALTY-RULES.md`, `PHASE-20-MARKETING-CONSENT-AND-CAMPAIGNS.md`, `PHASE-20-API.md` and `PHASE-20-IMPLEMENTATION-REPORT.md` to the packages that can record real, approved behaviour.
 - Verification: baseline backend suite **833 tests / 4,971 assertions / 5 skipped / 0 failures** on SQLite and the same on a disposable MySQL 8.4.13 schema (`sd_p20_baseline`, created for the run and dropped afterwards; `special_delicacies_db` untouched). Frontend `npm run lint` 0 errors (107 warnings) and `npm run build` succeeded. No Phase 20 behaviour exists to verify in a browser.
 - Environment note: `php artisan test` aborts mid-suite at the 128 MB PHP default because the child process does not inherit `-d memory_limit`; run `vendor/bin/phpunit -d memory_limit=-1` directly.
+
+### P20.1 – P20.6 — implementation
+
+**Status:** implemented and verified; **not accepted** — owner review outstanding
+**Completion Date:** 2026-12-01
+**Report:** `docs/PHASE-20-IMPLEMENTATION-REPORT.md` (rules: `PHASE-20-LOYALTY-RULES.md`, endpoints: `PHASE-20-API.md`)
+
+- Five **additive** migrations create the CRM, loyalty, voucher and marketing tables and 20 permissions; no existing table, column, index or record is altered. Permissions are granted to `super-admin` only, matching `customers.*` and `financials.*`.
+- Approved owner decisions **C1**, **C2**, **L2**, **L8** and **V3** are implemented and recorded in the register (§10). Everything else keeps the restrictive default; where a default would itself be a business rule the capability is disabled — no loyalty redemption, no manual point adjustment, no spending segments or lifetime value, no campaign send, no percentage voucher, no public promotion, no referrals or birthday offers.
+- Loyalty points are awarded on verified receipts at the approved 10 points per GHS 1.00, idempotently per receipt, floored to whole points, restaurant orders only, delivery fee excluded. Confirmed refunds reverse proportionally as a new `reverse` entry; the original award is never edited and the balance never goes negative. The ledger is separate from the customer credit ledger. A rate change is audited with the previous and new values and applies prospectively only.
+- A voucher redemption is a record: `orders.total` and the gateway amount are never changed. One voucher per order, fixed amount only, total usage limit mandatory, targeted issuance only.
+- Marketing consent is append-only and separate from the transactional notification preferences; campaign drafting and approval use different permissions and sending answers `409` while disabled.
+- Frontend: five lazy-loaded admin routes under a new permission-gated **Customer Management** sidebar group (`/admin/crm`, `/admin/customer-feedback`, `/admin/loyalty`, `/admin/vouchers`, `/admin/marketing`) and three customer routes linked from `/account` (`/account/loyalty`, `/account/feedback`, `/account/marketing`). A UI defect that printed refusal messages twice on the loyalty and marketing pages was fixed.
+- Verification: Phase 20 suites **107 tests / 452 assertions** on SQLite and the same on a disposable MySQL 8.4 schema (dropped afterwards); full backend suite **918 tests / 5,237 assertions / 5 skipped / 7 errors**, every error the pre-existing missing GD extension in image-upload tests. Frontend `npm run lint` 0 errors (114 warnings), `npx tsc -b` clean, `npm run test:rbac` 12 pass, `npm run test:customers` 19 pass, `npm run build` succeeded.
+- Browser: signed in as a disposable super-admin and a disposable customer. All five admin pages and all three customer pages rendered with the expected content (rate `10.0000` with its previous→new history, the L8 redemption banner, segment counts, consent and feedback forms), no console errors, no horizontal overflow at the mobile viewport. Writing actions and non-super-admin grant visibility were covered by feature tests only.
+- Cleanup: the earlier acceptance voucher, campaign, feedback, loyalty entries, orders and receipts and the temporary acceptance accounts were deleted, together with this run's disposable accounts; the disposable MySQL schemas were dropped. `special_delicacies` keeps only seeded staff users and the seeded categories.
+
