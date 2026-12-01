@@ -51,6 +51,10 @@ import {
   CreditCard,
   Landmark,
   PieChart,
+  Brain,
+  TrendingUp,
+  AlertTriangle,
+  Sparkles,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -253,6 +257,38 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
     contractItems.push({ label: "Recurring Meals", to: "/admin/recurring-meals", icon: CalendarDays });
   }
   if (contractItems.length > 0) sections.push({ heading: "Contracts", items: contractItems });
+
+  // Phase 27: forecasting and business intelligence. Every entry needs its own
+  // permission, so a manager sees only the intelligence areas they may open.
+  const intelligenceItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["business_intelligence.dashboard.view"], user?.roles)) {
+    intelligenceItems.push({ label: "Business Intelligence", to: "/admin/intelligence", icon: Brain });
+  }
+  if (hasAnyPermission(userPermissions, ["forecasting.ingredients.view"], user?.roles)) {
+    intelligenceItems.push({ label: "Ingredient Forecast", to: "/admin/intelligence/ingredient-forecast", icon: Package });
+  }
+  if (hasAnyPermission(userPermissions, ["forecasting.production.view"], user?.roles)) {
+    intelligenceItems.push({ label: "Production Forecast", to: "/admin/intelligence/production-forecast", icon: Factory });
+  }
+  if (hasAnyPermission(userPermissions, ["forecasting.purchasing.view"], user?.roles)) {
+    intelligenceItems.push({ label: "Purchasing Suggestions", to: "/admin/intelligence/purchasing-suggestions", icon: ShoppingCart });
+  }
+  if (hasAnyPermission(userPermissions, ["forecasting.menu.view"], user?.roles)) {
+    intelligenceItems.push({ label: "Menu Planning", to: "/admin/intelligence/menu-planning", icon: Utensils });
+  }
+  if (hasAnyPermission(userPermissions, ["business_intelligence.sales.view"], user?.roles)) {
+    intelligenceItems.push({ label: "Sales Intelligence", to: "/admin/intelligence/sales", icon: TrendingUp });
+  }
+  if (hasAnyPermission(userPermissions, ["business_intelligence.reservations.view", "business_intelligence.events.view"], user?.roles)) {
+    intelligenceItems.push({ label: "Reservation Trends", to: "/admin/intelligence/reservations", icon: CalendarDays });
+  }
+  if (hasAnyPermission(userPermissions, ["business_intelligence.anomalies.view"], user?.roles)) {
+    intelligenceItems.push({ label: "Anomalies", to: "/admin/intelligence/anomalies", icon: AlertTriangle });
+  }
+  if (hasAnyPermission(userPermissions, ["business_intelligence.ai_assistant.use"], user?.roles)) {
+    intelligenceItems.push({ label: "Management Assistant", to: "/admin/intelligence/assistant", icon: Sparkles });
+  }
+  if (intelligenceItems.length > 0) sections.push({ heading: "Intelligence", items: intelligenceItems });
 
   // Phase 14: school accounts have their own administration section, gated by
   // the school_accounts permissions so corporate staff do not see them.

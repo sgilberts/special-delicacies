@@ -421,3 +421,14 @@ export function formatDateTime(value: string | null | undefined): string {
 }
 
 export const HORIZON_OPTIONS = [7, 14, 21, 28] as const;
+
+/** Build the API URL for an authorised intelligence CSV export. */
+export function intelligenceExportUrl(path: string, params: Record<string, unknown>): string {
+  const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  });
+  const suffix = query.toString();
+  return `${base}${path}${suffix ? `?${suffix}` : ""}`;
+}
