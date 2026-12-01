@@ -51,6 +51,13 @@ const AdminContentPage = lazy(() => import("@/pages/admin/AdminContentPage"));
 const AdminAuditLogsPage = lazy(() => import("@/pages/admin/AdminAuditLogsPage"));
 const AdminProfilePage = lazy(() => import("@/pages/admin/AdminProfilePage"));
 const AdminFinancialsPage = lazy(() => import("@/pages/admin/AdminFinancialsPage"));
+const AdminFinancialManagementPage = lazy(() => import("@/pages/admin/AdminFinancialManagementPage"));
+const AdminFinancialCategoriesPage = lazy(() => import("@/pages/admin/AdminFinancialCategoriesPage"));
+const AdminReceivablesPage = lazy(() => import("@/pages/admin/AdminReceivablesPage"));
+const AdminPayablesPage = lazy(() => import("@/pages/admin/AdminPayablesPage"));
+const AdminCreditLimitsPage = lazy(() => import("@/pages/admin/AdminCreditLimitsPage"));
+const AdminCostCentresPage = lazy(() => import("@/pages/admin/AdminCostCentresPage"));
+const AdminOperationalSummaryPage = lazy(() => import("@/pages/admin/AdminOperationalSummaryPage"));
 const AdminPaymentAllocationsPage = lazy(() => import("@/pages/admin/AdminPaymentAllocationsPage"));
 const AdminCustomersPage = lazy(() => import("@/pages/admin/AdminCustomersPage"));
 const AdminChatPage = lazy(() => import("@/pages/admin/AdminChatPage"));
@@ -270,6 +277,14 @@ function App() {
         />
         <Route path="profile" element={<AdminProfilePage />} />
         <Route path="financials" element={<AdminFinancialsPage />} />
+        {/* Phase 25: financial management records, receivables, payables and controls. */}
+        <Route path="financials/management" element={<ProtectedRoute requiredPermissions={["financials.categories.view", "financials.receivables.view", "financials.payables.view", "financials.credit_limits.view", "financials.credit_limits.set", "financials.cost_centres.view", "financials.operational_summary.view"]}><AdminFinancialManagementPage /></ProtectedRoute>} />
+        <Route path="financials/categories" element={<ProtectedRoute requiredPermissions={["financials.categories.view"]}><AdminFinancialCategoriesPage /></ProtectedRoute>} />
+        <Route path="financials/receivables" element={<ProtectedRoute requiredPermissions={["financials.receivables.view"]}><AdminReceivablesPage /></ProtectedRoute>} />
+        <Route path="financials/payables" element={<ProtectedRoute requiredPermissions={["financials.payables.view"]}><AdminPayablesPage /></ProtectedRoute>} />
+        <Route path="financials/credit-limits" element={<ProtectedRoute requiredPermissions={["financials.credit_limits.view", "financials.credit_limits.set"]}><AdminCreditLimitsPage /></ProtectedRoute>} />
+        <Route path="financials/cost-centres" element={<ProtectedRoute requiredPermissions={["financials.cost_centres.view"]}><AdminCostCentresPage /></ProtectedRoute>} />
+        <Route path="financials/operational-summary" element={<ProtectedRoute requiredPermissions={["financials.operational_summary.view"]}><AdminOperationalSummaryPage /></ProtectedRoute>} />
         <Route path="payment-allocations" element={<ProtectedRoute requiredPermissions={["financials.allocations.view", "financials.allocations.manage"]}><AdminPaymentAllocationsPage /></ProtectedRoute>} />
         <Route path="customer-credit" element={<ProtectedRoute requiredPermissions={["financials.deposits.view", "financials.deposits.manage", "financials.customer_credit.view", "financials.customer_credit.manage"]}><AdminCustomerCreditPage /></ProtectedRoute>} />
         <Route path="commercial-documents" element={<ProtectedRoute requiredPermissions={["commercial_documents.view"]}><AdminCommercialDocumentsPage /></ProtectedRoute>} />

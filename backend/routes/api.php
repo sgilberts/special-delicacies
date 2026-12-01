@@ -1,6 +1,12 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
+use App\Http\Controllers\Api\V1\Admin\Finance\CostCentreController;
+use App\Http\Controllers\Api\V1\Admin\Finance\CustomerCreditLimitController;
+use App\Http\Controllers\Api\V1\Admin\Finance\FinancialCategoryController;
+use App\Http\Controllers\Api\V1\Admin\Finance\OperationalSummaryController;
+use App\Http\Controllers\Api\V1\Admin\Finance\PayablesController;
+use App\Http\Controllers\Api\V1\Admin\Finance\ReceivablesController;
 use App\Http\Controllers\Api\V1\Admin\AdminCustomerController;
 use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyController;
 use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyRewardController;
@@ -623,6 +629,83 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:financials.allocations.view,financials.allocations.manage');
             Route::post('/payment-allocations/{paymentAllocation}/reverse', [PaymentAllocationController::class, 'reverse'])
                 ->middleware(['permission:financials.allocations.reverse', 'throttle:20,1']);
+        });
+
+        // Phase 25: financial management records and reporting. Every endpoint
+        // carries its own permission; the financial services enforce the rules
+        // the OR-based middleware cannot express (category type, self-approval).
+        Route::prefix('admin/financials')->group(function () {
+            Route::get('/categories', [FinancialCategoryController::class, 'index'])
+                ->middleware('permission:financials.categories.view');
+            Route::post('/categories', [FinancialCategoryController::class, 'store'])
+                ->middleware(['permission:financials.categories.income.manage,financials.categories.expense.manage', 'throttle:30,1']);
+            Route::get('/categories/{category}', [FinancialCategoryController::class, 'show'])
+                ->whereNumber('category')
+                ->middleware('permission:financials.categories.view');
+            Route::patch('/categories/{category}', [FinancialCategoryController::class, 'update'])
+                ->whereNumber('category')
+                ->middleware(['permission:financials.categories.income.manage,financials.categories.expense.manage', 'throttle:30,1']);
+            Route::post('/categories/{category}/active', [FinancialCategoryController::class, 'setActive'])
+                ->whereNumber('category')
+                ->middleware(['permission:financials.categories.income.manage,financials.categories.expense.manage', 'throttle:30,1']);
+
+            Route::get('/receivables/summary', [ReceivablesController::class, 'summary'])
+                ->middleware('permission:financials.receivables.view');
+            Route::get('/receivables/export.csv', [ReceivablesController::class, 'export'])
+                ->middleware('permission:financials.receivables.view,financials.reports.export');
+            Route::get('/receivables', [ReceivablesController::class, 'index'])
+                ->middleware('permission:financials.receivables.view');
+            Route::get('/receivables/{document}', [ReceivablesController::class, 'show'])
+                ->whereNumber('document')
+                ->middleware('permission:financials.receivables.view');
+
+            Route::get('/payables/summary', [PayablesController::class, 'summary'])
+                ->middleware('permission:financials.payables.view');
+            Route::get('/payables/suppliers', [PayablesController::class, 'suppliers'])
+                ->middleware('permission:financials.payables.view');
+            Route::get('/payables/export.csv', [PayablesController::class, 'export'])
+                ->middleware('permission:financials.payables.view,financials.reports.export');
+            Route::get('/payables', [PayablesController::class, 'index'])
+                ->middleware('permission:financials.payables.view');
+
+            Route::get('/credit-limits', [CustomerCreditLimitController::class, 'index'])
+                ->middleware('permission:financials.credit_limits.view,financials.credit_limits.set');
+            Route::post('/credit-limits', [CustomerCreditLimitController::class, 'store'])
+                ->middleware(['permission:financials.credit_limits.set', 'throttle:30,1']);
+            Route::get('/credit-limits/{creditLimit}', [CustomerCreditLimitController::class, 'show'])
+                ->whereNumber('creditLimit')
+                ->middleware('permission:financials.credit_limits.view,financials.credit_limits.set');
+            Route::post('/credit-limits/{creditLimit}/approve', [CustomerCreditLimitController::class, 'approve'])
+                ->whereNumber('creditLimit')
+                ->middleware(['permission:financials.credit_limits.approve', 'throttle:30,1']);
+            Route::post('/credit-limits/{creditLimit}/reject', [CustomerCreditLimitController::class, 'reject'])
+                ->whereNumber('creditLimit')
+                ->middleware(['permission:financials.credit_limits.approve', 'throttle:30,1']);
+            Route::post('/credit-limits/{creditLimit}/suspend', [CustomerCreditLimitController::class, 'suspend'])
+                ->whereNumber('creditLimit')
+                ->middleware(['permission:financials.credit_limits.approve', 'throttle:30,1']);
+            Route::post('/credit-limits/{creditLimit}/remove', [CustomerCreditLimitController::class, 'remove'])
+                ->whereNumber('creditLimit')
+                ->middleware(['permission:financials.credit_limits.approve', 'throttle:30,1']);
+
+            Route::get('/cost-centres', [CostCentreController::class, 'index'])
+                ->middleware('permission:financials.cost_centres.view');
+            Route::post('/cost-centres', [CostCentreController::class, 'store'])
+                ->middleware(['permission:financials.cost_centres.manage', 'throttle:30,1']);
+            Route::get('/cost-centres/{costCentre}', [CostCentreController::class, 'show'])
+                ->whereNumber('costCentre')
+                ->middleware('permission:financials.cost_centres.view');
+            Route::patch('/cost-centres/{costCentre}', [CostCentreController::class, 'update'])
+                ->whereNumber('costCentre')
+                ->middleware(['permission:financials.cost_centres.manage', 'throttle:30,1']);
+            Route::post('/cost-centres/{costCentre}/active', [CostCentreController::class, 'setActive'])
+                ->whereNumber('costCentre')
+                ->middleware(['permission:financials.cost_centres.manage', 'throttle:30,1']);
+
+            Route::get('/operational-summary', [OperationalSummaryController::class, 'index'])
+                ->middleware('permission:financials.operational_summary.view');
+            Route::get('/operational-summary/export.csv', [OperationalSummaryController::class, 'export'])
+                ->middleware('permission:financials.operational_summary.view,financials.reports.export');
         });
 
         Route::prefix('admin/customer-credit')->group(function () {
