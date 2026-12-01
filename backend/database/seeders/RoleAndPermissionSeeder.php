@@ -344,6 +344,22 @@ class RoleAndPermissionSeeder extends Seeder
             ['name' => 'View Customer Activity Reports', 'slug' => 'reports.customers.view', 'description' => 'View customer activity reporting'],
             ['name' => 'View Operational Exceptions', 'slug' => 'reports.exceptions.view', 'description' => 'View the operational exceptions report'],
             ['name' => 'Export Reports', 'slug' => 'reports.export', 'description' => 'Download CSV exports of reports the user may already view'],
+
+            // Phase 23: kitchen display and advanced kitchen operations. Listed
+            // here so a re-seed keeps the grant matrix defined by the Phase 23
+            // migration instead of syncing these permissions away from the
+            // kitchen role. None of them grants financial authority.
+            ['name' => 'View Kitchen Display', 'slug' => 'kitchen.view', 'description' => 'Open the kitchen command centre, live queue and station queues'],
+            ['name' => 'Operate Kitchen Work', 'slug' => 'kitchen.operate', 'description' => 'Acknowledge, start, progress and complete preparation work'],
+            ['name' => 'Manage Kitchen Stations', 'slug' => 'kitchen.stations.manage', 'description' => 'Create, edit, activate and deactivate preparation stations'],
+            ['name' => 'Assign Kitchen Work', 'slug' => 'kitchen.assign', 'description' => 'Assign or reassign preparation work and station staffing'],
+            ['name' => 'Manage Batch Production', 'slug' => 'kitchen.batches.manage', 'description' => 'Create and complete traceable batch and bulk preparation runs'],
+            ['name' => 'Perform Kitchen Quality Checks', 'slug' => 'kitchen.quality_check', 'description' => 'Record a quality-check result on prepared work'],
+            ['name' => 'Manage Kitchen Packaging', 'slug' => 'kitchen.packaging', 'description' => 'Start packaging and confirm kitchen packaging completion'],
+            ['name' => 'Record Kitchen Handover', 'slug' => 'kitchen.handover', 'description' => 'Hand prepared work over to collection or dispatch'],
+            ['name' => 'Manage Kitchen Alerts', 'slug' => 'kitchen.alerts.manage', 'description' => 'Review and acknowledge delayed preparation alerts'],
+            ['name' => 'View Kitchen History', 'slug' => 'kitchen.history.view', 'description' => 'Read the kitchen activity and handover history'],
+            ['name' => 'View Kitchen Dietary Detail', 'slug' => 'kitchen.dietary.view', 'description' => 'Read dietary, allergen and special-meal instructions in the kitchen display'],
         ];
 
         $permissionModels = [];
@@ -382,6 +398,10 @@ class RoleAndPermissionSeeder extends Seeder
                         && ! str_starts_with($slug, 'inventory.')
                         && ! str_starts_with($slug, 'procurement.')
                         && ! str_starts_with($slug, 'suppliers.')
+                        // Phase 23: kitchen station configuration, assignment,
+                        // alert review and history are granted deliberately, never
+                        // to every administrator by default.
+                        && ! str_starts_with($slug, 'kitchen.')
                         && $slug !== 'reverb.monitor'
                 )),
             ],
@@ -429,6 +449,16 @@ class RoleAndPermissionSeeder extends Seeder
                     'production.labels.generate',
                     'production.labels.reprint',
                     'production.packaging.verify',
+                    // Phase 23 kitchen display and preparation authority. Station
+                    // configuration, assignment, alert review and history stay
+                    // supervisor-level grants and are not given to every cook.
+                    'kitchen.view',
+                    'kitchen.operate',
+                    'kitchen.batches.manage',
+                    'kitchen.quality_check',
+                    'kitchen.packaging',
+                    'kitchen.handover',
+                    'kitchen.dietary.view',
                 ],
             ],
             'delivery-staff' => [

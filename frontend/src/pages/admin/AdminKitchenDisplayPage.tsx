@@ -64,6 +64,7 @@ type JobItem = {
   dietary_profile: string | null;
   notes: string | null;
   packaging_required: boolean;
+  package_verified_at: string | null;
   label_code: string | null;
 };
 
@@ -571,6 +572,29 @@ export default function AdminKitchenDisplayPage() {
     }
   };
 
+  /** Phase 17 requires every packaging line to be verified before packaging can
+   *  be completed. The KDS records that verification through the existing
+   *  production endpoint instead of bypassing the check. */
+  const verifyPackages = async () => {
+    if (!selected) return;
+    const unverified = (selected.items ?? []).filter((item) => item.packaging_required && !item.package_verified_at);
+    if (unverified.length === 0) return;
+
+    setBusyId(selected.id);
+    try {
+      for (const item of unverified) {
+        await api.post(`/admin/production/${selected.id}/packaging/items/${item.id}/verify`, {});
+      }
+      success("Package lines verified.");
+      await refreshAll();
+      await openDetail(selected.id);
+    } catch (requestError) {
+      toastError(apiMessage(requestError, "Package verification could not be recorded."));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const counts = summary?.counts ?? {};
   const statCards = [
     { key: "new", label: "New work", value: counts.new ?? 0, icon: Plus },
@@ -831,7 +855,7 @@ export default function AdminKitchenDisplayPage() {
                       <ActionButton label="Complete" icon={CheckCircle2} busy={busyId === job.id} onClick={() => void runAction(job.id, "complete", undefined, "Preparation completed.")} />
                     )}
                     {canOperate && job.status === "preparation_completed" && (
-                      <ActionButton label="To quality" icon={ShieldAlert} busy={busyId === job.id} onClick={() => void runAction(job.id, "quality", undefined, "Sent to quality check.")} />
+                      <ActionButton label="To quality" icon={ShieldAlert} busy={busyId === job.id} onClick={() => void runAction(job.id, "quality/submit", undefined, "Sent to quality check.")} />
                     )}
                     {canQuality && job.status === "quality_check" && (
                       <ActionButton
@@ -843,10 +867,10 @@ export default function AdminKitchenDisplayPage() {
                         }}
                       />
                     )}
-                    {canPack && job.status === "ready_for_packaging" && (
+                    {canPack && job.status === "ready_for_packaging" && !job.timestamps?.packaging_started_at && (
                       <ActionButton label="Packaging" icon={Package} busy={busyId === job.id} onClick={() => void runAction(job.id, "packaging/start", undefined, "Packaging started.")} />
                     )}
-                    {canPack && job.status === "packaged" && (
+                    {canPack && job.status === "ready_for_packaging" && job.timestamps?.packaging_started_at && (
                       <ActionButton label="Packed" icon={Package} busy={busyId === job.id} onClick={() => void runAction(job.id, "packaging/complete", undefined, "Packaging completed.")} />
                     )}
                     {canHandover && (job.status === "ready_for_collection" || job.status === "ready_for_dispatch") && (
@@ -1318,7 +1342,7 @@ export default function AdminKitchenDisplayPage() {
                       <ActionButton label="Complete preparation" icon={CheckCircle2} busy={busyId === selected.id} onClick={() => void runAction(selected.id, "complete", undefined, "Preparation completed.")} />
                     )}
                     {canOperate && selected.status === "preparation_completed" && (
-                      <ActionButton label="Submit to quality" icon={ShieldAlert} busy={busyId === selected.id} onClick={() => void runAction(selected.id, "quality", undefined, "Sent to quality check.")} />
+                      <ActionButton label="Submit to quality" icon={ShieldAlert} busy={busyId === selected.id} onClick={() => void runAction(selected.id, "quality/submit", undefined, "Sent to quality check.")} />
                     )}
                     {canQuality && selected.status === "quality_check" && (
                       <>
@@ -1326,10 +1350,13 @@ export default function AdminKitchenDisplayPage() {
                         <ActionButton label="Return for correction" icon={AlertTriangle} busy={busyId === selected.id} onClick={() => void recordQuality(false)} />
                       </>
                     )}
-                    {canPack && selected.status === "ready_for_packaging" && (
+                    {canPack && selected.status === "ready_for_packaging" && !selected.timestamps?.packaging_started_at && (
                       <ActionButton label="Start packaging" icon={Package} busy={busyId === selected.id} onClick={() => void runAction(selected.id, "packaging/start", undefined, "Packaging started.")} />
                     )}
-                    {canPack && selected.status === "packaged" && (
+                    {canPack && selected.status === "ready_for_packaging" && (selected.items ?? []).some((item) => item.packaging_required && !item.package_verified_at) && (
+                      <ActionButton label="Verify packages" icon={CheckCircle2} busy={busyId === selected.id} onClick={() => void verifyPackages()} />
+                    )}
+                    {canPack && selected.status === "ready_for_packaging" && (
                       <ActionButton label="Complete packaging" icon={Package} busy={busyId === selected.id} onClick={() => void runAction(selected.id, "packaging/complete", undefined, "Packaging completed.")} />
                     )}
                     {canHandover && selected.status === "packaged" && (
