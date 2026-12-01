@@ -443,6 +443,9 @@ Asserted by `…deactivated customer cannot use an existing access token…` in 
 
 ### K1 — Backend, in-memory SQLite (default profile)
 
+Recorded at `32279bc`; the continuation commits (`8f187ea`, `cf10a47`) added tests that are covered
+by the MySQL run in §K2, which is the authoritative count at the current HEAD.
+
 The full suite was executed in six isolated chunks (each chunk its own PHPUnit process, own
 in-memory database) because a single process exhausted the original 128 MB CLI limit.
 
@@ -479,9 +482,26 @@ OK (12 tests, 93 assertions)
 ### K2 — Backend, MySQL 8.4.13 (disposable profile)
 
 Executed in four chunks against four separate disposable databases
-(`special_delicacies_mysql_chunk{1..4}_test`), each created for this run. Results are recorded in
-`PHASE-28-DATABASE-AND-MIGRATION-REPORT.md` §5 and repeated in the implementation report; the
-MySQL run is the authoritative evidence for locking, unique-index and decimal behaviour.
+(`special_delicacies_mysql_chunk{1..4}_test`), plus a dedicated concurrency process, each a
+separate PHPUnit process. The MySQL run is the authoritative evidence for locking, unique-index
+and decimal behaviour.
+
+```
+BASE44_MYSQL_TEST_DATABASE=special_delicacies_mysql_chunkN_test
+BASE44_MYSQL_CONCURRENCY=1   (concurrency process only)
+
+Chunk 1  278 tests  2,352 assertions  OK   1m 21.9s
+Chunk 2  284 tests  1,593 assertions  OK   1m 41.4s
+Chunk 3  292 tests  1,338 assertions  OK   1m 15.5s
+Chunk 4  296 tests  1,781 assertions  OK   1m 24.8s
+Concurrency  7 tests  14 assertions   OK   4m 18.4s   (5 reservation races + 2 stock row-lock cases)
+TOTAL  1,157 tests  7,078 assertions  0 failures  0 skipped
+```
+
+Selecting MySQL requires `BASE44_MYSQL_TEST_DATABASE`; exporting `DB_CONNECTION=mysql` alone is
+overridden back to SQLite by `Tests\TestCase`, so such a run is a SQLite run. The full migration
+up → down → up cycle (111 migrations) also passed on a disposable MySQL database — see
+`PHASE-28-DATABASE-AND-MIGRATION-REPORT.md` §3–§4.
 
 ### K3 — Frontend
 
@@ -571,6 +591,12 @@ methodology limitation and the code-level review.
 | Business intelligence dashboard | signed in | freshness card + limitations + metric cards render; **PASS** |
 | Menu planning insight | signed in | 2 rows, no error state, desktop + mobile, `mobileOverflow 0`; **PASS** |
 | Customers list | signed in, mobile | no horizontal overflow; page renders (captured mid-load) ; **PASS** for layout |
+| Content request deduplication | home load with several consumers | exactly **1** `/content` request; **PASS** |
+| Public mobile nav drawer | open / close via the header menu button | dialog "Site navigation", **7** links, opens and closes; **PASS** |
+| Drawer, dark theme | open while `data-theme=dark` | panel `rgb(41, 33, 28)`, ink `rgb(245, 238, 229)`; **PASS** |
+| Drawer, light theme | open while resolved theme is light | panel `rgb(255, 255, 255)`, ink `rgb(48, 32, 25)`; **PASS** |
+| Admin account menu | open from the admin header | `role="menu"` with My Profile, Restaurant Settings, Reverb Monitor, Log out; **PASS** |
+| Mobile overflow (675 px) | `scrollWidth - clientWidth` | `0`; **PASS** |
 | Console errors on the pages exercised | `consoleLogs({level:'error'})` | `[]`; **PASS** |
 
 ### Not verified in the browser
@@ -602,7 +628,7 @@ this environment. They are reported as **NOT VERIFIED**, not as passing.
 | H — Delivery | **PASS** for authorisation and service behaviour |
 | I — Intelligence | **PASS** after fixing D-28-01; assistant round trip and anomaly acknowledgement not verified live |
 | J — Auth, RBAC, isolation | **PASS** |
-| K — Automated regression | **PASS** — 1,150 backend tests, 56 frontend tests, 0 product failures |
+| K — Automated regression | **PASS** — 1,157 backend tests on MySQL 8.4.13 (§K2), 56 frontend tests, 0 product failures |
 | L — Real-time / queue / scheduler | **PARTIAL** — authorisation and queue verified; live push not verifiable |
 | M — Performance | **PASS** at this dataset size, with the scale caveat stated |
 | N — Browser acceptance | **PASS** for the surfaces listed; the remainder reported as not verified |
