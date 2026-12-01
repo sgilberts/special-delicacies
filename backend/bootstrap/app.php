@@ -33,10 +33,24 @@ return Application::configure(basePath: dirname(__DIR__))
         // validation error — is not written to the error log. Only unexpected
         // failures should reach the log.
         $exceptions->dontReport([\App\Exceptions\InventoryRuleException::class]);
+        // Phase 25: a violated financial-management rule (duplicate category,
+        // self-approval, invalid credit-limit transition) is a validation
+        // failure answered with 422, not a server error.
+        $exceptions->dontReport([\App\Exceptions\FinanceRuleException::class]);
         // Phase 21: a violated stock or procurement rule is a validation
         // failure, not a server error. The context carries supporting detail
         // (for example the intervening movements that blocked a count approval).
         $exceptions->render(function (\App\Exceptions\InventoryRuleException $exception, \Illuminate\Http\Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $exception->getMessage(),
+                    'context' => $exception->context,
+                ], 422);
+            }
+        });
+
+        $exceptions->render(function (\App\Exceptions\FinanceRuleException $exception, \Illuminate\Http\Request $request) {
             if ($request->is('api/*')) {
                 return response()->json([
                     'success' => false,

@@ -45,6 +45,12 @@ import {
   ArrowLeftRight,
   PackageCheck,
   ContactRound,
+  Layers,
+  Receipt,
+  Wallet,
+  CreditCard,
+  Landmark,
+  PieChart,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -161,6 +167,34 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
 
   const financeItems: NavItem[] = [];
   if (isSuperAdmin || userPermissions.includes("financials.view")) financeItems.push({ label: "Financial Management", to: "/admin/financials", icon: WalletCards });
+  // Phase 25: financial management records. Each item appears only for the
+  // capability it needs, so a user with receivables access never sees payables.
+  const phase25ViewPermissions = [
+    "financials.categories.view", "financials.receivables.view", "financials.payables.view",
+    "financials.credit_limits.view", "financials.credit_limits.set", "financials.cost_centres.view",
+    "financials.operational_summary.view",
+  ];
+  if (hasAnyPermission(userPermissions, phase25ViewPermissions, user?.roles)) {
+    financeItems.push({ label: "Financial Overview", to: "/admin/financials/management", icon: Layers });
+  }
+  if (hasAnyPermission(userPermissions, ["financials.categories.view"], user?.roles)) {
+    financeItems.push({ label: "Categories", to: "/admin/financials/categories", icon: Layers });
+  }
+  if (hasAnyPermission(userPermissions, ["financials.receivables.view"], user?.roles)) {
+    financeItems.push({ label: "Receivables", to: "/admin/financials/receivables", icon: Receipt });
+  }
+  if (hasAnyPermission(userPermissions, ["financials.payables.view"], user?.roles)) {
+    financeItems.push({ label: "Payables", to: "/admin/financials/payables", icon: Wallet });
+  }
+  if (hasAnyPermission(userPermissions, ["financials.credit_limits.view", "financials.credit_limits.set"], user?.roles)) {
+    financeItems.push({ label: "Credit Limits", to: "/admin/financials/credit-limits", icon: CreditCard });
+  }
+  if (hasAnyPermission(userPermissions, ["financials.cost_centres.view"], user?.roles)) {
+    financeItems.push({ label: "Cost Centres", to: "/admin/financials/cost-centres", icon: Landmark });
+  }
+  if (hasAnyPermission(userPermissions, ["financials.operational_summary.view"], user?.roles)) {
+    financeItems.push({ label: "Operational Summary", to: "/admin/financials/operational-summary", icon: PieChart });
+  }
   if (hasAnyPermission(userPermissions, ["financials.allocations.view", "financials.allocations.manage"], user?.roles)) {
     financeItems.push({ label: "Payment Allocations", to: "/admin/payment-allocations", icon: WalletCards });
   }
