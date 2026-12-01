@@ -141,6 +141,25 @@ Broadcast::channel('production.job.{jobId}', function (User $user, int $jobId) {
     return $job !== null && app(\App\Services\ProductionChannelAccess::class)->job($user, $job);
 });
 
+// Phase 21: inventory and procurement operational channels. Both are private
+// and authorised by the same permissions that guard their API routes, so stock
+// or purchasing detail never reaches an unentitled subscriber.
+Broadcast::channel('inventory.operations', function (User $user) {
+    return $user->is_active && $user->hasAnyPermission([
+        'inventory.view',
+        'inventory.view_movements',
+        'inventory.view_reports',
+    ]);
+});
+
+Broadcast::channel('procurement.operations', function (User $user) {
+    return $user->is_active && $user->hasAnyPermission([
+        'procurement.view',
+        'procurement.view_reports',
+        'suppliers.view',
+    ]);
+});
+
 // Delivery operational channel: delivery staff and Super Admin only
 Broadcast::channel('orders.delivery', function (User $user) {
     if (! $user->is_active) {

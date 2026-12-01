@@ -38,6 +38,12 @@ import {
   Megaphone,
   MessageSquareHeart,
   Ticket,
+  Boxes,
+  ClipboardCheck,
+  ShoppingCart,
+  ArrowLeftRight,
+  PackageCheck,
+  ContactRound,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -317,6 +323,32 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   }
   if (staffSecurityItems.length > 0) {
     sections.push({ heading: "Staff & Security", items: staffSecurityItems });
+  }
+
+  // Phase 21: inventory, procurement and suppliers. Every entry follows its own
+  // permission so an administrator only sees the workspaces they may use.
+  const inventoryItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["inventory.view"], user?.roles)) {
+    inventoryItems.push({ label: "Inventory", to: "/admin/inventory", icon: Boxes, end: true });
+    inventoryItems.push({ label: "Stock Items", to: "/admin/inventory/items", icon: ClipboardList });
+    inventoryItems.push({ label: "Stock Operations", to: "/admin/inventory/operations", icon: ArrowLeftRight });
+    inventoryItems.push({ label: "Stock Counts", to: "/admin/inventory/counts", icon: ClipboardCheck });
+  }
+  if (hasAnyPermission(userPermissions, ["inventory.view_reports"], user?.roles)) {
+    inventoryItems.push({ label: "Inventory Reports", to: "/admin/inventory/reports", icon: BarChart3 });
+  }
+  if (hasAnyPermission(userPermissions, ["suppliers.view"], user?.roles)) {
+    inventoryItems.push({ label: "Suppliers", to: "/admin/suppliers", icon: ContactRound });
+  }
+  if (hasAnyPermission(userPermissions, ["procurement.view"], user?.roles)) {
+    inventoryItems.push({ label: "Requisitions", to: "/admin/procurement/requisitions", icon: FileText });
+    inventoryItems.push({ label: "Purchase Orders", to: "/admin/procurement/orders", icon: ShoppingCart });
+  }
+  if (hasAnyPermission(userPermissions, ["procurement.view_reports"], user?.roles)) {
+    inventoryItems.push({ label: "Procurement Reports", to: "/admin/procurement/reports", icon: PackageCheck });
+  }
+  if (inventoryItems.length > 0) {
+    sections.push({ heading: "Inventory & Procurement", items: inventoryItems });
   }
 
   // Phase 9: System & Content

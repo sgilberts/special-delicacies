@@ -28,5 +28,21 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        // Phase 21: a violated stock or procurement rule is a validation
+        // failure, not a server error, so it is answered with 422 and — like a
+        // validation error — is not written to the error log. Only unexpected
+        // failures should reach the log.
+        $exceptions->dontReport([\App\Exceptions\InventoryRuleException::class]);
+        // Phase 21: a violated stock or procurement rule is a validation
+        // failure, not a server error. The context carries supporting detail
+        // (for example the intervening movements that blocked a count approval).
+        $exceptions->render(function (\App\Exceptions\InventoryRuleException $exception, \Illuminate\Http\Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $exception->getMessage(),
+                    'context' => $exception->context,
+                ], 422);
+            }
+        });
     })->create();
