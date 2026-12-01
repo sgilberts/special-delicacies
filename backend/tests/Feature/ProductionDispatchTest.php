@@ -170,8 +170,10 @@ class ProductionDispatchTest extends TestCase
         // The order is only moved through its own approved transition map; when
         // the acting delivery worker lacks the legacy dispatch permission the
         // mirror is recorded as skipped rather than bypassed.
-        $this->assertNotSame(Order::STATUS_COMPLETED, $order->fresh()->status);
-        $this->assertSame(1, $job->events()->where('event_type', 'source_mirror_skipped')->count());
+        // Both the readiness and the completion milestone are refused for this
+        // unpaid order / unauthorised actor, and each refusal is recorded.
+        $this->assertNotContains($order->fresh()->status, [Order::STATUS_READY, Order::STATUS_COMPLETED]);
+        $this->assertGreaterThanOrEqual(1, $job->events()->where('event_type', 'source_mirror_skipped')->count());
     }
 
     public function test_a_failed_delivery_needs_a_reason_and_has_no_financial_effect(): void

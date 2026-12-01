@@ -120,12 +120,16 @@ class ProductionSchoolLabelTest extends TestCase
             'checks' => ['label'],
         ])->assertStatus(422);
 
-        $this->postJson("/api/v1/admin/production/{$job->id}/packaging/items/{$item->id}/verify")->assertOk();
+        // A full package verification also fails while the label is missing.
+        $this->postJson("/api/v1/admin/production/{$job->id}/packaging/items/{$item->id}/verify")
+            ->assertStatus(422);
 
         $this->patchJson("/api/v1/admin/production/{$job->id}/status", ['status' => ProductionJob::STATUS_PACKAGED])
             ->assertStatus(422);
 
         $this->postJson("/api/v1/admin/production/{$job->id}/labels", [])->assertOk();
+
+        $this->postJson("/api/v1/admin/production/{$job->id}/packaging/items/{$item->id}/verify")->assertOk();
 
         $this->patchJson("/api/v1/admin/production/{$job->id}/status", ['status' => ProductionJob::STATUS_PACKAGED])
             ->assertOk();

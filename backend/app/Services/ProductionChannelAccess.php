@@ -18,10 +18,15 @@ class ProductionChannelAccess
 {
     public function kitchen(User $user): bool
     {
+        // `production.view` alone is a read-only queue permission that delivery
+        // staff also hold; it must never grant the kitchen channel, whose
+        // payloads and follow-up reads cover school and organisation work.
         return $user->is_active && (
             $user->hasRole('super-admin')
-            || $user->hasPermission('production.view')
+            || $user->hasPermission('production.update_status')
+            || $user->hasPermission('production.manage')
             || $user->hasPermission('production.view_dietary_warnings')
+            || $user->hasPermission('production.packaging.view')
             || $user->hasPermission('orders.prepare')
             || $user->hasPermission('orders.ready')
         );
