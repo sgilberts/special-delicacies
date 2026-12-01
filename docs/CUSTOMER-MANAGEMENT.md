@@ -142,3 +142,78 @@ browser instead.
 - Whether a future hard-delete-with-guard workflow is wanted (currently archive only).
 - Address and other extended profile fields are not part of the customer model; the form and
   modal expose exactly the fields the model supports.
+
+---
+
+# Phase 20 — CRM, loyalty, feedback, vouchers and marketing
+
+The customer record above is the base for Phase 20. Everything below is **additive**: the existing
+`customers` table, its endpoints and its permissions are unchanged.
+
+## Administration surfaces
+
+| Route | Page | Permission to open |
+|---|---|---|
+| `/admin/crm` | Customer CRM: listing, profile, categories, notes, segments, service history | `crm.view` |
+| `/admin/customer-feedback` | Internal feedback moderation queue | `crm.view_feedback` |
+| `/admin/loyalty` | Programme settings, earning rate, accounts, points ledger, reward definitions | `loyalty.view` |
+| `/admin/vouchers` | Voucher listing, creation, issuance and redemption records | `marketing.view` or `marketing.manage_vouchers` |
+| `/admin/marketing` | Consent overview, audience preview, campaign drafts | `marketing.view` |
+
+They appear in the sidebar under **Customer Management**, each entry shown only to a staff member holding
+its own permission, so ordinary staff never see the section. Inside a page, each action is gated again by
+its own permission (assigning a category needs `crm.manage_categories`, changing the rate needs
+`loyalty.manage_program`, moderating needs `crm.moderate_feedback`, and so on). The server enforces the same
+grants, so a hidden control is never the only protection.
+
+## Customer surfaces
+
+| Route | Page |
+|---|---|
+| `/account/loyalty` | Points balance, earning rate, ledger history, reward availability |
+| `/account/feedback` | Submit feedback and read previously submitted feedback |
+| `/account/marketing` | Marketing consent per channel, with the statement that it is separate from order notifications |
+
+Links sit in the header of `/account`. All three are customer-authenticated pages and read only the signed-in
+customer's own records.
+
+## Permissions
+
+Created by `2026_12_02_000005_add_crm_loyalty_marketing_permissions`, granted to `super-admin` only — the
+default `admin` role receives none of them, matching `customers.*`. A super-admin grants them in
+**Staff & Security → Roles & Permissions**.
+
+| Prefix | Permissions |
+|---|---|
+| `crm.` | `view`, `view_customer_history`, `manage_categories`, `manage_notes`, `manage_segments`, `view_customer_value`, `view_feedback`, `moderate_feedback` |
+| `loyalty.` | `view`, `manage_program`, `view_ledger`, `adjust_points`, `manage_rewards`, `approve_redemption` |
+| `marketing.` | `view`, `manage_vouchers`, `manage_campaigns`, `manage_consent`, `send_campaigns`, `view_campaign_results` |
+
+`crm.view_customer_value`, `loyalty.adjust_points`, `loyalty.approve_redemption` and
+`marketing.view_campaign_results` exist for approved workflows that do not exist yet; no endpoint uses them.
+
+## Money separation
+
+CRM access alone never reveals money. Spend and value stay behind the existing
+`GET /admin/customers/{id}/financials` (`customers.view_financials`), and the CRM profile payload carries
+activity counts only. Loyalty points are not money and never touch the credit ledger, receipts, invoices or
+allocations. A voucher redemption is recorded and never changes `orders.total` (decision V3).
+
+## Policy and documentation
+
+- `docs/PHASE-20-OWNER-DECISIONS.md` — every rule that affects money, entitlement or outbound messaging,
+  with the five approved answers and their implementation mapping.
+- `docs/PHASE-20-LOYALTY-RULES.md` — the approved earning, reversal and redemption rules.
+- `docs/PHASE-20-API.md` — endpoints, permissions and enforced rules.
+- `docs/PHASE-20-IMPLEMENTATION-REPORT.md` — files, migrations, tests and browser evidence.
+
+## Verification
+
+| Check | Result |
+|---|---|
+| Phase 20 backend tests (SQLite) | 107 passed, 452 assertions |
+| Phase 20 backend tests (MySQL 8.4) | 107 passed, 452 assertions |
+| Full backend suite (SQLite) | see `PHASE-20-IMPLEMENTATION-REPORT.md` |
+| Frontend `npm run lint` / `npx tsc -b` | 0 errors / clean |
+| Frontend `npm run test:rbac` / `test:customers` | 12 passed / 19 passed |
+| Browser | see `PHASE-20-IMPLEMENTATION-REPORT.md` for exactly which surfaces were driven and which were not |

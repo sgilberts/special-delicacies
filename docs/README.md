@@ -47,3 +47,11 @@ Files named `PHASE-*.md` preserve decisions and implementation details from thei
 
 - [Stage 4B Deposits and Customer Credit Acceptance Report](STAGE-4B-DEPOSITS-AND-CREDIT-ACCEPTANCE-REPORT.md) — Delivered deposit workflows, credit ledger invariants, verification results, and deferred items.
 - [Stage 4B Authenticated Browser Acceptance Report](STAGE-4B-AUTHENTICATED-BROWSER-ACCEPTANCE-REPORT.md) — Email-or-phone customer login, both-contact verification gate, authenticated browser acceptance, PR #1 diff review, and outstanding dependencies.
+
+## Phase 20 — Customer CRM, loyalty and marketing
+
+- [Phase 20 Discovery and Design](PHASE-20-DISCOVERY-AND-DESIGN.md) — Verified baseline, proposed CRM/loyalty/voucher/consent/campaign models, work packages, risks and the documentation plan.
+- [Phase 20 Owner Decision Register](PHASE-20-OWNER-DECISIONS.md) — C1–C6, L1–L11, V1–V7, M1–M6, R1–R4, B1–B3: options, recommended defaults, what ships while a row is open, and §10 mapping the five approved answers to the code.
+- [Phase 20 Loyalty Rules](PHASE-20-LOYALTY-RULES.md) — Approved earning basis and rate, reversal on confirmed refunds, expiry and adjustment state, the disabled reward catalogue, ledger model and tests.
+- [Phase 20 API](PHASE-20-API.md) — Every implemented customer and admin endpoint with its permission, parameters and enforced rule.
+- [Phase 20 Implementation Report](PHASE-20-IMPLEMENTATION-REPORT.md) — What shipped, migrations, services, permissions, frontend routes, SQLite/MySQL test results, browser evidence, limitations and cleanup.

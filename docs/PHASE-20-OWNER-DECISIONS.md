@@ -4,8 +4,12 @@
 place, separated into what the code **will implement** once answered and what **only the owner may decide**.
 **Companion document:** `PHASE-20-DISCOVERY-AND-DESIGN.md`.
 **Register date:** 2026-12-01
-**Current state:** nothing in this register is decided. No loyalty, voucher, campaign, referral or
-birthday/anniversary behaviour is implemented, and no default has been invented to fill a gap.
+**Current state:** five decisions are approved and implemented — **C1** (categories), **C2** (feedback),
+**L2** (earning rate and basis), **L8** (no reward catalogue) and **V3** (voucher redemption is a record).
+Every other row is still open, and the code runs the restrictive default recorded here instead of
+inventing a rule. Nothing that touches money, entitlement or outbound messaging proceeds on a guess: the
+loyalty ledger, voucher redemption and campaign sending are the parts that stay disabled or record-only
+until their rows are answered. Section 10 maps each approved answer to the code that implements it.
 
 > Authorising Phase 20 does not approve these rules. Until a row is decided, the corresponding capability is
 > either not built (P20.2 onwards) or built and **disabled** behind a config flag that defaults to off.
@@ -32,26 +36,26 @@ Config files are created in the package that first needs them (`config/crm.php`,
 
 | # | Decision | Recommended default | Blocks | State |
 |---|---|---|---|---|
-| C1 | Can a customer hold several categories, and is `individual` explicit or implied? | Several categories allowed; `individual` stored explicitly | P20.1 | Open |
-| C2 | Who may submit feedback, and when may it be shown publicly? | Signed-in customers only; never public in Phase 20 (stays `pending`/`approved` internally) | P20.1 | Open |
+| C1 | Can a customer hold several categories, and is `individual` explicit or implied? | Several categories allowed; `individual` stored explicitly | P20.1 | Approved — implemented |
+| C2 | Who may submit feedback, and when may it be shown publicly? | Signed-in customers only; never public in Phase 20 (stays `pending`/`approved` internally) | P20.1 | Approved — implemented |
 | C3 | Which segment dimensions and thresholds are approved? | Activity-count dimensions only; no spending segment | P20.2 | Open |
 | C4 | What is the customer lifetime-value metric basis? | Net verified receipts attributed to the customer, per currency | P20.2 | Open |
 | C5 | Who may see customer spend and value inside the CRM? | `crm.view_customer_value` **plus** a financial grant | P20.2 | Open |
 | C6 | Are guest receipts (order with no `customer_id`) attributed by phone number? | No attribution; guest orders are reported as unattributed | P20.2 | Open |
 | L1 | Which purchases qualify for points? | Verified receipts on completed, non-cancelled orders; catering/corporate/school excluded until approved | P20.3 | Open |
-| L2 | What is the earning rate and its basis? | **No rate.** Owner must supply points per GHS 1.00 | P20.3 | Open |
+| L2 | What is the earning rate and its basis? | **No rate.** Owner must supply points per GHS 1.00 | P20.3 | Approved — implemented |
 | L3 | Rounding, minimum qualifying amount, maximum award | Floor to whole points; no minimum; no maximum | P20.3 | Open |
 | L4 | When are points awarded? | On verified receipt (`status = succeeded`) | P20.3 | Open |
 | L5 | What happens to points on refund/reversal/credit note? | Full reversal of the awarded points, proportionally for partial refunds | P20.3 | Open |
 | L6 | Do points expire? | No expiry | P20.3 | Open |
 | L7 | Who may adjust points manually, and is a second approval required? | `loyalty.adjust_points`, super-admin only, reason mandatory, independent approver for any positive adjustment | P20.3 | Open |
-| L8 | Which rewards exist and what do they cost in points? | No catalogue. Owner must supply each reward and its points cost | P20.4 | Open |
+| L8 | Which rewards exist and what do they cost in points? | No catalogue. Owner must supply each reward and its points cost | P20.4 | Approved — implemented |
 | L9 | Redemption limits and whether rewards combine with discounts | One reward per transaction; never combined with a voucher | P20.4 | Open |
 | L10 | Cancelling or refunding a redeemed reward | Reverse the redemption and restore the points; never restore expired points | P20.4 | Open |
 | L11 | Can points be earned by a guest or a phone-matched account? | No; points require a signed-in, verified customer | P20.4 | Open |
 | V1 | Which discount types are allowed? | Fixed amount only until percentage rules are approved | P20.5 | Open |
 | V2 | Can vouchers be combined with each other or with loyalty rewards? | One voucher per transaction, never stacked | P20.5 | Open |
-| V3 | Does a voucher change the amount charged on an order? | **Record only** until approved: store the redemption, do not alter `orders.total` | P20.5 | Open |
+| V3 | Does a voucher change the amount charged on an order? | **Record only** until approved: store the redemption, do not alter `orders.total` | P20.5 | Approved — implemented |
 | V4 | Who may receive a voucher, and how is it issued? | Targeted issuance to specific customers; no public codes | P20.5 | Open |
 | V5 | Usage limits (total and per customer) | Per-customer limit of 1; total limit required on every voucher | P20.5 | Open |
 | V6 | Which services may a voucher apply to? | Restaurant orders only | P20.5 | Open |
@@ -726,26 +730,26 @@ Everything else stays disabled until the corresponding row above is answered.
 
 | # | Decision | Answer | Date | By |
 |---|---|---|---|---|
-| C1 | | | | |
-| C2 | | | | |
+| C1 | Several categories per customer; `individual` stored explicitly | 2026-12-01 | Owner |
+| C2 | Signed-in customers only; internal moderation, never published | 2026-12-01 | Owner |
 | C3 | | | | |
 | C4 | | | | |
 | C5 | | | | |
 | C6 | | | | |
 | L1 | | | | |
-| L2 | points per GHS 1.00: | | | |
+| L2 | points per GHS 1.00: **10**, on verified receipts | 2026-12-01 | Owner |
 | L3 | | | | |
 | L4 | | | | |
 | L5 | | | | |
 | L6 | | | | |
 | L7 | | | | |
-| L8 | reward catalogue: | | | |
+| L8 | reward catalogue: none yet — redemption stays disabled | 2026-12-01 | Owner |
 | L9 | | | | |
 | L10 | | | | |
 | L11 | | | | |
 | V1 | | | | |
 | V2 | | | | |
-| V3 | | | | |
+| V3 | Record only: a redemption never changes `orders.total` or the gateway amount | 2026-12-01 | Owner |
 | V4 | | | | |
 | V5 | | | | |
 | V6 | | | | |
@@ -763,3 +767,20 @@ Everything else stays disabled until the corresponding row above is answered.
 | B1 | | | | |
 | B2 | offer: | | | |
 | B3 | | | | |
+
+---
+
+## 10. Decision log — approved answers and what implements them
+
+| # | Approved answer | Implemented in | Verified by |
+|---|---|---|---|
+| C1 | A customer may hold several categories; `individual` is a stored assignment, never implied | `config/crm.php → categories`; `customer_categories` / `customer_category_assignments`; `CustomerCategoryService` | `tests/Feature/Crm/CustomerCategoryTest.php` |
+| C2 | Signed-in customers only, internal use, never published | `config/crm.php → feedback.public_publication = false`; `CustomerFeedbackService`; `CustomerFeedbackController` (customer + admin) | `tests/Feature/Crm/CustomerFeedbackTest.php` |
+| L2 | 10 points per GHS 1.00 of eligible, verified receipts | `loyalty_programme_settings.points_per_unit`; `LoyaltyEarningService`; `AdminLoyaltyController` | `tests/Feature/Loyalty/LoyaltyEarningTest.php`, `LoyaltySettingsTest.php` |
+| L8 | No redeemable reward catalogue yet; definitions may be drafted | `config/loyalty.php → redemption.enabled = false`; `LoyaltyRedemptionService::redeem()` rejects every attempt; `AdminLoyaltyRewardController` | `tests/Feature/Loyalty/LoyaltyRedemptionTest.php` |
+| V3 | A redemption is recorded; order totals and gateway amounts are never changed | `config/marketing.php → vouchers.apply_to_order_total = false`; `VoucherService::redeem()` | `tests/Feature/Marketing/VoucherTest.php` |
+
+Open rows keep the restrictive defaults shown in the summary table. Where a default would itself be a
+business rule — the earning rate, a reward catalogue, a campaign send, a voucher that changes a total, a
+referral programme, a birthday offer — the corresponding capability is disabled rather than defaulted.
+See `PHASE-20-LOYALTY-RULES.md` for the loyalty rules in full and `PHASE-20-API.md` for the endpoints.
