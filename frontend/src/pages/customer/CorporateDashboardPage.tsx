@@ -73,6 +73,7 @@ export default function CorporateDashboardPage() {
               {organisation.abilities.place_orders && (
                 <Link to={`/account/corporate/${organisation.id}/orders/new`} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-white no-underline">New meal order</Link>
               )}
+              <Link to={`/account/organisations/${organisation.id}/contracts`} className="inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold no-underline" style={{ borderColor: "var(--color-border)", color: "var(--color-text)" }}>Contracts</Link>
             </div>
           </section>
         ))}

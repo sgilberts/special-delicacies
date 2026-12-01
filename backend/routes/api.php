@@ -7,6 +7,10 @@ use App\Http\Controllers\Api\V1\Admin\Finance\FinancialCategoryController;
 use App\Http\Controllers\Api\V1\Admin\Finance\OperationalSummaryController;
 use App\Http\Controllers\Api\V1\Admin\Finance\PayablesController;
 use App\Http\Controllers\Api\V1\Admin\Finance\ReceivablesController;
+use App\Http\Controllers\Api\V1\Admin\Contracts\RecurringOccurrenceController;
+use App\Http\Controllers\Api\V1\Admin\Contracts\RecurringPlanController;
+use App\Http\Controllers\Api\V1\Admin\Contracts\ServiceContractController;
+use App\Http\Controllers\Api\V1\OrganisationContractController;
 use App\Http\Controllers\Api\V1\Admin\AdminCustomerController;
 use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyController;
 use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyRewardController;
@@ -331,6 +335,20 @@ Route::prefix('v1')->group(function () {
             Route::patch('/members/{membership}/role', [OrganisationController::class, 'updateMemberRole'])->middleware(EnsureOrganisationPermission::class.':members.roles.manage');
             Route::patch('/members/{membership}/financial-access', [OrganisationController::class, 'updateMemberFinancialAccess'])->middleware(EnsureOrganisationPermission::class.':members.roles.manage');
             Route::patch('/members/{membership}/status', [OrganisationController::class, 'updateMemberStatus'])->middleware(EnsureOrganisationPermission::class.':members.manage');
+
+            // Phase 26: organisation representatives see their own contracts,
+            // recurring plans and upcoming service occurrences, and confirm the
+            // meal quantity where the organisation role allows it.
+            Route::get('/contracts', [OrganisationContractController::class, 'index'])
+                ->middleware(EnsureOrganisationPermission::class.':contracts.view');
+            Route::get('/contracts/{contract}', [OrganisationContractController::class, 'show'])
+                ->whereNumber('contract')
+                ->middleware(EnsureOrganisationPermission::class.':contracts.view');
+            Route::get('/recurring-occurrences', [OrganisationContractController::class, 'occurrences'])
+                ->middleware(EnsureOrganisationPermission::class.':contracts.view');
+            Route::post('/recurring-occurrences/{occurrence}/confirm', [OrganisationContractController::class, 'confirmQuantity'])
+                ->whereNumber('occurrence')
+                ->middleware([EnsureOrganisationPermission::class.':contracts.confirm', 'throttle:30,1']);
         });
     });
 
@@ -706,6 +724,114 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:financials.operational_summary.view');
             Route::get('/operational-summary/export.csv', [OperationalSummaryController::class, 'export'])
                 ->middleware('permission:financials.operational_summary.view,financials.reports.export');
+        });
+
+        // Phase 26: service contracts, recurring meal plans and scheduled service
+        // occurrences. Lifecycle, approval and idempotency rules are enforced by
+        // the contract services; the middleware only proves the capability.
+        Route::prefix('admin/contracts')->group(function () {
+            Route::get('/', [ServiceContractController::class, 'index'])
+                ->middleware('permission:contracts.view');
+            Route::post('/', [ServiceContractController::class, 'store'])
+                ->middleware(['permission:contracts.manage', 'throttle:30,1']);
+            Route::get('/organisations', [ServiceContractController::class, 'organisations'])
+                ->middleware('permission:contracts.view');
+            Route::get('/{contract}', [ServiceContractController::class, 'show'])
+                ->whereNumber('contract')
+                ->middleware('permission:contracts.view');
+            Route::patch('/{contract}', [ServiceContractController::class, 'update'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.manage', 'throttle:30,1']);
+            Route::post('/{contract}/submit', [ServiceContractController::class, 'submit'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.manage', 'throttle:30,1']);
+            Route::post('/{contract}/approve', [ServiceContractController::class, 'approve'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.approve', 'throttle:30,1']);
+            Route::post('/{contract}/activate', [ServiceContractController::class, 'activate'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.approve', 'throttle:30,1']);
+            Route::post('/{contract}/suspend', [ServiceContractController::class, 'suspend'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.approve', 'throttle:30,1']);
+            Route::post('/{contract}/resume', [ServiceContractController::class, 'resume'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.approve', 'throttle:30,1']);
+            Route::post('/{contract}/expire', [ServiceContractController::class, 'expire'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.approve', 'throttle:30,1']);
+            Route::post('/{contract}/terminate', [ServiceContractController::class, 'terminate'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.approve', 'throttle:30,1']);
+            Route::post('/{contract}/renew', [ServiceContractController::class, 'renew'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.manage', 'throttle:20,1']);
+            Route::post('/{contract}/amendments', [ServiceContractController::class, 'storeAmendment'])
+                ->whereNumber('contract')
+                ->middleware(['permission:contracts.amend', 'throttle:30,1']);
+            Route::post('/{contract}/amendments/{amendment}/approve', [ServiceContractController::class, 'approveAmendment'])
+                ->whereNumber(['contract', 'amendment'])
+                ->middleware(['permission:contracts.approve', 'throttle:30,1']);
+            Route::post('/{contract}/amendments/{amendment}/reject', [ServiceContractController::class, 'rejectAmendment'])
+                ->whereNumber(['contract', 'amendment'])
+                ->middleware(['permission:contracts.approve', 'throttle:30,1']);
+            Route::get('/{contract}/plans', [RecurringPlanController::class, 'forContract'])
+                ->whereNumber('contract')
+                ->middleware('permission:recurring_meals.view');
+            Route::post('/{contract}/plans', [RecurringPlanController::class, 'store'])
+                ->whereNumber('contract')
+                ->middleware(['permission:recurring_meals.manage', 'throttle:30,1']);
+        });
+
+        Route::prefix('admin/recurring-plans')->group(function () {
+            Route::get('/', [RecurringPlanController::class, 'index'])
+                ->middleware('permission:recurring_meals.view');
+            Route::get('/{plan}', [RecurringPlanController::class, 'show'])
+                ->whereNumber('plan')
+                ->middleware('permission:recurring_meals.view');
+            Route::patch('/{plan}', [RecurringPlanController::class, 'update'])
+                ->whereNumber('plan')
+                ->middleware(['permission:recurring_meals.manage', 'throttle:30,1']);
+            Route::post('/{plan}/activate', [RecurringPlanController::class, 'activate'])
+                ->whereNumber('plan')
+                ->middleware(['permission:recurring_meals.manage', 'throttle:30,1']);
+            Route::post('/{plan}/pause', [RecurringPlanController::class, 'pause'])
+                ->whereNumber('plan')
+                ->middleware(['permission:recurring_meals.manage', 'throttle:30,1']);
+            Route::post('/{plan}/resume', [RecurringPlanController::class, 'resume'])
+                ->whereNumber('plan')
+                ->middleware(['permission:recurring_meals.manage', 'throttle:30,1']);
+            Route::post('/{plan}/complete', [RecurringPlanController::class, 'complete'])
+                ->whereNumber('plan')
+                ->middleware(['permission:recurring_meals.manage', 'throttle:30,1']);
+            Route::post('/{plan}/terminate', [RecurringPlanController::class, 'terminate'])
+                ->whereNumber('plan')
+                ->middleware(['permission:recurring_meals.manage', 'throttle:30,1']);
+            Route::post('/{plan}/generate', [RecurringPlanController::class, 'generate'])
+                ->whereNumber('plan')
+                ->middleware(['permission:recurring_meals.generate', 'throttle:20,1']);
+            Route::get('/{plan}/occurrences', [RecurringPlanController::class, 'occurrences'])
+                ->whereNumber('plan')
+                ->middleware('permission:recurring_meals.view');
+        });
+
+        Route::prefix('admin/recurring-occurrences')->group(function () {
+            Route::get('/', [RecurringOccurrenceController::class, 'index'])
+                ->middleware('permission:recurring_meals.view');
+            Route::post('/generate-orders', [RecurringOccurrenceController::class, 'generateForDate'])
+                ->middleware(['permission:recurring_meals.generate', 'throttle:20,1']);
+            Route::get('/{occurrence}', [RecurringOccurrenceController::class, 'show'])
+                ->whereNumber('occurrence')
+                ->middleware('permission:recurring_meals.view');
+            Route::post('/{occurrence}/confirm', [RecurringOccurrenceController::class, 'confirm'])
+                ->whereNumber('occurrence')
+                ->middleware(['permission:recurring_meals.confirm', 'throttle:30,1']);
+            Route::post('/{occurrence}/cancel', [RecurringOccurrenceController::class, 'cancel'])
+                ->whereNumber('occurrence')
+                ->middleware(['permission:recurring_meals.manage', 'throttle:30,1']);
+            Route::post('/{occurrence}/generate-order', [RecurringOccurrenceController::class, 'generateOrder'])
+                ->whereNumber('occurrence')
+                ->middleware(['permission:recurring_meals.generate', 'throttle:20,1']);
         });
 
         Route::prefix('admin/customer-credit')->group(function () {
