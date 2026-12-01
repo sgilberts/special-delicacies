@@ -406,6 +406,56 @@ Protected routes keep their guards: a signed-out browser requesting `/admin/cust
 3. **Fragments were not exercised in an automated check.** A fragment is never sent to the server, so the fallback cannot affect it.
 4. **The production-served build was verified at HTTP level.** The 85-route sweep ran against the Nginx-served build; the in-browser rendering checks ran against the development server, which serves the same source and the same router.
 
+### 29.10 Second verification pass — router-derived inventory and production-served browser checks (2026-12-01)
+
+This pass re-checked the §29 fix on the current branch (`fix-routing-404`, based on the Phase 16 merge `afe961c`) without changing routing behaviour, the fallback rules or any Phase 16 code. Nothing in §29.1–§29.9 was reverted: the MySQL isolation fix (§21) and the dark-theme receipt fix (§23) are untouched.
+
+**The inventory is now derived from the router.** §29.4 used a hand-written list of 85 paths. `frontend/scripts/verify-spa-routes.mjs` (new, `npm run verify:spa`) reads `frontend/src/App.tsx`, walks the nested `<Route>` tree, skips the `*` catch-all and substitutes a sample segment for every `:param`. The inventory can therefore never drift from the router the way the old `postbuild.js` route list did. It registers **84 concrete URLs**:
+
+`/`, `/about`, `/menu`, `/gallery`, `/contact`, `/catering`, `/catering/track`, `/reservations`, `/reservations/:reference`, `/delivery`, `/delivery/checkout`, `/delivery/confirmation/:orderNumber`, `/payment/result`, `/track-order`, `/table`, `/table/:token`, `/account/login`, `/account/register`, `/account`, `/account/password/forgot`, `/account/password/reset`, `/account/organisations`, `/account/organisations/:organisationId`, `/account/addresses`, `/account/deposits`, `/account/documents`, `/account/documents/:documentType/:documentId`, `/account/payments`, `/account/reservations`, `/account/reservations/:reference`, `/account/catering`, `/account/catering/:reference`, `/account/corporate`, `/account/corporate/:organisationId/menu`, `/account/corporate/:organisationId/orders`, `/account/corporate/:organisationId/orders/new`, `/account/corporate/:organisationId/orders/:reference`, `/account/schools`, `/account/schools/:organisationId`, `/account/schools/:organisationId/students`, `/account/schools/:organisationId/menus`, `/account/schools/:organisationId/orders`, `/account/schools/:organisationId/orders/new`, `/account/schools/:organisationId/orders/:reference`, `/admin`, `/admin/login`, `/admin/password/forgot`, `/admin/password/reset`, `/admin/menu-overview`, `/admin/categories`, `/admin/items`, `/admin/tables`, `/admin/seating-areas`, `/admin/reservations`, `/admin/qr-codes`, `/admin/waiter`, `/admin/kitchen`, `/admin/reverb`, `/admin/delivery`, `/admin/delivery-zones`, `/admin/staff`, `/admin/roles`, `/admin/orders`, `/admin/settings`, `/admin/content`, `/admin/audit-logs`, `/admin/profile`, `/admin/financials`, `/admin/payment-allocations`, `/admin/customer-credit`, `/admin/commercial-documents`, `/admin/catering`, `/admin/catering/production`, `/admin/weekly-menus`, `/admin/corporate-orders`, `/admin/schools`, `/admin/school-orders`, `/admin/school-orders/production`, `/admin/refunds`, `/admin/credit-notes`, `/admin/credit-reversals`, `/admin/customers`, `/admin/chat`, `/admin/chat/settings`.
+
+**Root cause reproduced again, on the unmodified build.** The same `dist/` served by a stock Nginx with no rewrite rule answered `/` → `200`, and `/admin/customers`, `/catering`, `/menu`, `/track-order` → **404 with Nginx's own 154-byte `text/html` error body** and no `<div id="root">`. The responsible layer is the web server, before React, Laravel or any guard runs.
+
+**Production build served by Nginx with the fallback.**
+
+| Check | Result |
+|---|---|
+| `npm run build` (`tsc -b` + Vite + postbuild) | pass |
+| `npm run verify:spa` against `dist/` served with `frontend/deploy/nginx/spa-fallback.conf` | **84 / 84 → `200`, `text/html`, body contains `<div id="root">`; 0 failures** |
+| Assets referenced by `dist/index.html` (`/assets/*.js`, `/assets/*.css`, `/favicon.svg`, `/icons.svg`) | `200` with the correct content type |
+| `/assets/missing-verify-404.js`, `/assets/missing-verify-404.css`, `/img/missing-verify-404.png` | **`404`, no SPA document in the body** |
+| `/api/v1/health` on the API host | `200 application/json` |
+| unknown API route with `Accept: application/json` | `404 application/json` (Laravel unchanged) |
+
+**Production build in the browser** (the built `dist/`, not the dev server):
+
+| Check | Result |
+|---|---|
+| Direct load of `/catering` | catering request page rendered at `/catering` |
+| Direct load of `/admin/customers` signed out | the app's own sign-in screen at `/admin/login` — a guard redirect, not an infrastructure 404 |
+| Sign in as the seeded super-admin, then `/admin/customers` | Customers page rendered (heading, toolbar, empty-state table) |
+| Nested admin routes: `/admin`, `/admin/financials`, `/admin/commercial-documents`, `/admin/catering`, `/admin/refunds`, `/admin/credit-notes`, `/admin/credit-reversals`, `/admin/weekly-menus`, `/admin/schools`, `/admin/school-orders`, `/admin/corporate-orders`, `/admin/payment-allocations`, `/admin/customer-credit`, `/admin/staff`, `/admin/roles`, `/admin/settings` | all rendered; none answered 404 and none was wrongly denied for a super-admin |
+| Parameterized `/reservations/SD-RES-000123` | reservation status page rendered at that URL |
+| Unknown `/definitely-not-a-page` | the application's not-found page, URL preserved, no redirect to `/` |
+| Themes on `/admin/customers` | System → Light → Dark; body background `rgb(250, 247, 242)` → `rgb(25, 21, 18)` |
+| Console | no errors |
+
+**Development server (Vite).** Direct access to `/catering`, `/menu`, `/admin/customers`, `/admin/commercial-documents`, `/admin/financials` and `/reservations/SD-RES-9` all rendered at their own URLs; `/admin/customers` signed out redirected to `/admin/login` through `ProtectedRoute`; `/definitely-not-a-page` rendered the not-found page; no console errors. Vite provides its own SPA fallback, so the dev server never reproduced the defect — the built output is what proves the fix.
+
+The staff session token lives in `sessionStorage` by design, so a **refresh** in the same tab keeps the session while a brand-new tab starts signed out. Refresh and direct-URL behaviour were therefore exercised in the same tab, and the signed-out state was exercised separately.
+
+**Files added in this pass**
+
+| File | Change |
+|---|---|
+| `frontend/scripts/verify-spa-routes.mjs` | **New.** Derives every registered route from `src/App.tsx` and asserts the SPA document, asset loading, genuine asset 404s and API separation against any running build. |
+| `frontend/package.json` | `verify:spa` script. No dependency added or changed. |
+| `docs/INSTALLATION-GUIDE.md` | §6.4 now includes the `npm run verify:spa` check against the ServBay site. |
+
+**Still not registered routes:** `/admin/organisations`, `/quotations` and `/invoices`. The router serves those screens at `/account/organisations`, `/admin/commercial-documents`, `/admin/financials`, `/account/documents` and `/account/payments`. Those three URLs render the application's not-found page instead of an infrastructure 404; adding aliases would be a new route decision, not a routing fix.
+
+**Remaining limitation (unchanged from §29.9):** the Nginx rule has to be applied once to the ServBay frontend site. The repository carries the rule and now also the command that proves it, but ServBay's virtual-host configuration lives outside the repository. `npm run verify:spa` with `SPA_BASE_URL=https://special-delicacies.local` reports the same 84-route result against the real site once the rule is in place.
+
 ---
 
 ## Final acceptance classification
@@ -414,7 +464,7 @@ Protected routes keep their guards: a signed-out browser requesting `/admin/cust
 
 The core Phase 16 workflows are implemented on the existing architecture and verified: staged payment milestones with server-side rounding, auditable schedule amendments, customer receipts and payment history with organisation permission scoping, issue notifications through the existing mail path, and a derived deposit/balance schedule for reservations that changes no policy value. The full backend suite passes in a single process on SQLite (749 tests) and on MySQL 8.4 (749 tests), the frontend builds and its tests pass, and both changed surfaces were checked in the running app in light and dark.
 
-The direct-URL routing defect reported after this phase is fixed and documented in §29: the cause was the frontend site's missing SPA fallback, not React Router. Every one of the 85 registered routes was requested directly against the production build served by Nginx and answered 200 with the SPA document, missing assets still return a genuine 404, the Laravel API is untouched, and unknown paths now render the application's own not-found page. Applying the Nginx rule from `frontend/deploy/nginx/spa-fallback.conf` to the ServBay site is the one remaining step, and it is a deployment action, not a code change.
+The direct-URL routing defect reported after this phase is fixed and documented in §29: the cause was the frontend site's missing SPA fallback, not React Router. Every one of the routes registered in the router — 84, re-derived from `App.tsx` rather than from a hand-written list (§29.10) — was requested directly against the production build served by Nginx and answered 200 with the SPA document, missing assets still return a genuine 404, the Laravel API is untouched, and unknown paths now render the application's own not-found page. Applying the Nginx rule from `frontend/deploy/nginx/spa-fallback.conf` to the ServBay site is the one remaining step, and it is a deployment action, not a code change.
 
 What still needs the owner is policy and production configuration, not implementation:
 - seven owner decisions remain open (§26), including every deposit, deadline, reminder and penalty policy;

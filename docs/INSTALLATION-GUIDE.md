@@ -151,6 +151,19 @@ The frontend is a single-page application: every route is resolved in the browse
 
 With the rule in place: real files (bundles, images, fonts) are served as they are, a missing asset stays a genuine 404, and every other path is answered with `index.html` while keeping the requested URL, query string and fragment. Paths that are not registered in `frontend/src/App.tsx` render the application's own not-found page. The authentication and permission guards still run in the app, so a protected route shows the sign-in screen (or a 403) instead of an infrastructure 404.
 
+**Verify it.** The route list is read from the router itself, so the check can never drift from `frontend/src/App.tsx`:
+
+```powershell
+# against the ServBay frontend site, once the rule above is applied
+$env:SPA_BASE_URL="https://special-delicacies.local"; $env:SPA_API_BASE_URL="https://api.special-delicacies.local"; npm run verify:spa
+
+# or against the build output served by Vite's preview server
+npm run preview -- --port 4173
+$env:SPA_BASE_URL="http://127.0.0.1:4173"; npm run verify:spa
+```
+
+It requests every registered route (parameterised routes with a sample segment) and expects `200` with the SPA document, checks that the document's own assets load, that a missing asset stays a genuine `404`, and — when `SPA_API_BASE_URL` is set — that the Laravel API still answers JSON. It exits non-zero and names the failing path otherwise.
+
 ---
 
 ## 7. Verification Steps
