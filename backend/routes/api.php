@@ -93,6 +93,11 @@ use App\Http\Controllers\Api\V1\Admin\Procurement\PurchaseOrderController;
 use App\Http\Controllers\Api\V1\Admin\Procurement\PurchaseRequisitionController;
 use App\Http\Controllers\Api\V1\Admin\Procurement\SupplierController;
 use App\Http\Controllers\Api\V1\Admin\Procurement\SupplierInvoiceController;
+use App\Http\Controllers\Api\V1\Admin\Recipes\IngredientRequirementController;
+use App\Http\Controllers\Api\V1\Admin\Recipes\ProductionIngredientIssueController;
+use App\Http\Controllers\Api\V1\Admin\Recipes\RecipeCategoryController;
+use App\Http\Controllers\Api\V1\Admin\Recipes\RecipeController;
+use App\Http\Controllers\Api\V1\Admin\Recipes\RecipeVersionController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -1209,6 +1214,68 @@ Route::prefix('v1')->group(function () {
                 ->middleware(['permission:procurement.view_reports', 'permission:suppliers.view_reports']);
             Route::get('/demand', [ProcurementReportController::class, 'demand'])
                 ->middleware('permission:procurement.view_reports');
+        });
+
+        // Phase 22: recipes, ingredient requirements and production issues.
+        // Cost visibility is its own permission, separate from reading a recipe.
+        Route::prefix('admin/recipes')->group(function () {
+            Route::get('/categories', [RecipeCategoryController::class, 'index'])->middleware('permission:recipes.view');
+            Route::post('/categories', [RecipeCategoryController::class, 'store'])
+                ->middleware(['permission:recipes.update', 'throttle:20,1']);
+            Route::put('/categories/{id}', [RecipeCategoryController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:recipes.update', 'throttle:20,1']);
+
+            Route::get('/catalogue', [RecipeController::class, 'catalogue'])->middleware('permission:recipes.view');
+            Route::get('/', [RecipeController::class, 'index'])->middleware('permission:recipes.view');
+            Route::post('/', [RecipeController::class, 'store'])
+                ->middleware(['permission:recipes.create', 'throttle:30,1']);
+            Route::get('/{id}', [RecipeController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:recipes.view');
+            Route::put('/{id}', [RecipeController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:recipes.update', 'throttle:30,1']);
+            Route::post('/{id}/archive', [RecipeController::class, 'archive'])
+                ->whereNumber('id')->middleware(['permission:recipes.archive', 'throttle:20,1']);
+            Route::post('/{id}/versions', [RecipeController::class, 'openVersion'])
+                ->whereNumber('id')->middleware(['permission:recipes.update', 'throttle:20,1']);
+            Route::get('/{id}/cost', [RecipeController::class, 'currentCost'])
+                ->whereNumber('id')->middleware('permission:recipes.view_costs');
+            Route::post('/{id}/cost/recalculate', [RecipeController::class, 'recalculateCost'])
+                ->whereNumber('id')->middleware(['permission:recipes.calculate_costs', 'throttle:20,1']);
+        });
+
+        Route::prefix('admin/recipe-versions')->group(function () {
+            Route::put('/{id}', [RecipeVersionController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:recipes.manage_ingredients', 'throttle:60,1']);
+            Route::post('/{id}/submit', [RecipeVersionController::class, 'submit'])
+                ->whereNumber('id')->middleware(['permission:recipes.submit', 'throttle:20,1']);
+            Route::post('/{id}/approve', [RecipeVersionController::class, 'approve'])
+                ->whereNumber('id')->middleware(['permission:recipes.approve', 'throttle:20,1']);
+            Route::post('/{id}/reject', [RecipeVersionController::class, 'reject'])
+                ->whereNumber('id')->middleware(['permission:recipes.approve', 'throttle:20,1']);
+            Route::get('/{id}/cost', [RecipeVersionController::class, 'cost'])
+                ->whereNumber('id')->middleware('permission:recipes.view_costs');
+        });
+
+        Route::prefix('admin/ingredient-requirements')->group(function () {
+            Route::get('/catalogue', [IngredientRequirementController::class, 'catalogue'])
+                ->middleware('permission:ingredient_requirements.view');
+            Route::get('/', [IngredientRequirementController::class, 'index'])
+                ->middleware('permission:ingredient_requirements.view');
+            Route::post('/calculate', [IngredientRequirementController::class, 'calculate'])
+                ->middleware(['permission:ingredient_requirements.calculate', 'throttle:20,1']);
+            Route::get('/{id}', [IngredientRequirementController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:ingredient_requirements.view');
+        });
+
+        Route::prefix('admin/production-ingredient-issues')->group(function () {
+            Route::get('/catalogue', [ProductionIngredientIssueController::class, 'catalogue'])
+                ->middleware('permission:production_ingredients.view');
+            Route::get('/batches', [ProductionIngredientIssueController::class, 'batches'])
+                ->middleware('permission:production_ingredients.view');
+            Route::get('/', [ProductionIngredientIssueController::class, 'index'])
+                ->middleware('permission:production_ingredients.view');
+            Route::post('/', [ProductionIngredientIssueController::class, 'store'])
+                ->middleware(['permission:production_ingredients.issue', 'throttle:60,1']);
         });
     });
 });

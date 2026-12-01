@@ -351,6 +351,21 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
     sections.push({ heading: "Inventory & Procurement", items: inventoryItems });
   }
 
+  // Phase 22: recipes, ingredient requirements and production ingredient issues.
+  const recipeItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["recipes.view"], user?.roles)) {
+    recipeItems.push({ label: "Recipes", to: "/admin/recipes", icon: ChefHat, end: true });
+  }
+  if (hasAnyPermission(userPermissions, ["ingredient_requirements.view"], user?.roles)) {
+    recipeItems.push({ label: "Ingredient Requirements", to: "/admin/ingredient-requirements", icon: ClipboardList });
+  }
+  if (hasAnyPermission(userPermissions, ["production_ingredients.view"], user?.roles)) {
+    recipeItems.push({ label: "Ingredient Issues", to: "/admin/production-ingredient-issues", icon: Package });
+  }
+  if (recipeItems.length > 0) {
+    sections.push({ heading: "Production Management", items: recipeItems });
+  }
+
   // Phase 9: System & Content
   if (
     isSuperAdmin ||
