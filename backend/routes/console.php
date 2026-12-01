@@ -68,3 +68,15 @@ Artisan::command('audit:users', function () {
         $this->line("ID: {$u->id} | Email: {$u->email} | Status: {$active} | Roles: [{$roles}]");
     }
 })->purpose('Audit registered user accounts without exposing credentials');
+
+/**
+ * Phase 23: raise or refresh delayed-preparation alerts. The scan is idempotent:
+ * an unchanged delay is never raised twice, and resolved alerts are closed when
+ * the work is no longer overdue. It never changes a schedule or delivery promise.
+ */
+Artisan::command('kitchen:scan-delays', function () {
+    $result = app(\App\Services\Kitchen\KitchenAlertService::class)->scan();
+    $this->info("Delay alerts: raised={$result['raised']} refreshed={$result['refreshed']} resolved={$result['resolved']}");
+})->purpose('Raise and resolve kitchen delay alerts');
+
+Schedule::command('kitchen:scan-delays')->everyFiveMinutes()->withoutOverlapping();

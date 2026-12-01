@@ -517,9 +517,16 @@ class ProductionWorkflowService
     // Fulfilment: collection handover and delivery dispatch
     // ---------------------------------------------------------------------
 
-    public function recordCollection(User $actor, ProductionJob $job, ?string $note = null): ProductionJob
+    /**
+     * Phase 23: the handover record may carry a receiving-person reference and
+     * the quantity handed over. Both are stored on the existing production event
+     * metadata; the production job remains the single fulfilment record.
+     *
+     * @param  array<string, mixed>  $handover
+     */
+    public function recordCollection(User $actor, ProductionJob $job, ?string $note = null, array $handover = []): ProductionJob
     {
-        $updated = DB::transaction(function () use ($actor, $job, $note): ProductionJob {
+        $updated = DB::transaction(function () use ($actor, $job, $note, $handover): ProductionJob {
             /** @var ProductionJob $locked */
             $locked = ProductionJob::query()->lockForUpdate()->findOrFail($job->id);
 
@@ -535,9 +542,10 @@ class ProductionWorkflowService
                 'completed_at' => now(),
             ])->save();
 
-            $this->jobs->recordEvent($locked, 'collected', $previous, ProductionJob::STATUS_COMPLETED, $actor, $note);
+            $this->jobs->recordEvent($locked, 'collected', $previous, ProductionJob::STATUS_COMPLETED, $actor, $note,
+                $handover === [] ? [] : ['handover' => $handover]);
             $this->audit->log($actor, 'production.collected', 'Handed over production job '.$locked->reference, $locked,
-                ['status' => $previous], ['status' => ProductionJob::STATUS_COMPLETED]);
+                ['status' => $previous], ['status' => ProductionJob::STATUS_COMPLETED, 'handover' => $handover]);
 
             return $locked->fresh(['items', 'warnings']);
         });

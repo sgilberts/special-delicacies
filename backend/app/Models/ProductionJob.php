@@ -23,7 +23,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'reference', 'source_type', 'source_id', 'source_order_id', 'source_reference', 'organisation_id',
     'occurrence_key', 'fulfilment_method', 'fulfilment_date', 'required_ready_at', 'service_time',
     'location_label', 'delivery_address', 'delivery_zone_id', 'delivery_instructions',
-    'customer_label', 'subject_label', 'preparation_notes', 'priority', 'status', 'kitchen_station',
+    'customer_label', 'subject_label', 'preparation_notes', 'priority', 'status', 'kitchen_station', 'kitchen_station_id',
     'assigned_staff_id', 'internal_notes', 'has_safety_warnings', 'safety_critical_count',
     'requires_review', 'review_reason', 'accepted_at', 'preparation_started_at',
     'preparation_completed_at', 'quality_checked_at', 'quality_checked_by', 'packaging_started_at',
@@ -203,6 +203,18 @@ class ProductionJob extends Model
     public function dispatchAssignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'dispatch_assigned_to');
+    }
+
+    /** Phase 23: the configured station this job is assigned to, when one exists. */
+    public function kitchenStation(): BelongsTo
+    {
+        return $this->belongsTo(KitchenStation::class, 'kitchen_station_id');
+    }
+
+    /** Phase 23: batch allocations that reference this job. */
+    public function batchAllocations(): HasMany
+    {
+        return $this->hasMany(ProductionBatchJob::class);
     }
 
     public function isDelivery(): bool

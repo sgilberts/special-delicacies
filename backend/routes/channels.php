@@ -160,6 +160,16 @@ Broadcast::channel('procurement.operations', function (User $user) {
     ]);
 });
 
+// Phase 23: kitchen display operational channel. Authorisation mirrors the KDS
+// API permissions and reuses the Phase 17 kitchen channel check.
+Broadcast::channel('kitchen.operations', fn (User $user) => app(\App\Services\ProductionChannelAccess::class)->kitchen($user));
+
+// Phase 23: a single station's private queue channel. Supervisors and the
+// station's own rostered staff only.
+Broadcast::channel('kitchen.station.{stationId}', function (User $user, int $stationId) {
+    return app(\App\Services\ProductionChannelAccess::class)->station($user, $stationId);
+});
+
 // Delivery operational channel: delivery staff and Super Admin only
 Broadcast::channel('orders.delivery', function (User $user) {
     if (! $user->is_active) {
