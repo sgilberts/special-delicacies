@@ -383,3 +383,21 @@ pm run lint):** 0 errors.
 - School-only isolation: a dedicated `EnsureSchoolOrganisation` middleware returns 404 for a corporate organisation before any permission check, and every endpoint still resolves `{organisation}` through `EnsureOrganisationPermission`.
 - Added the `Students & dietary` school portal page (meal groups, student records, school-wide and individual dietary records, allergy warnings and change history) linked from the school account page.
 - Verification: 9 new feature tests (75 assertions) cover creation, data minimisation, cross-school isolation, role enforcement, allergy/preference separation, the change log, deactivation and corporate rejection; `SchoolAccountTest` and `MigrationRollbackVerificationTest` still pass. `tsc -b` and `npm run lint` report 0 errors. The full student/dietary flow was driven in the running app: meal group, student, safety-critical allergy record, warning block and change history all rendered and persisted.
+
+---
+
+## Phase 16 — Quotations, Invoicing and Advanced Payments
+
+**Status:** implemented and verified; **not accepted** — owner decisions outstanding
+**Completion Date:** 2026-11-30
+
+- Discovery produced `docs/PHASE-16-QUOTATIONS-INVOICING-AND-ADVANCED-PAYMENTS-DESIGN.md`; the completion report is `docs/PHASE-16-QUOTATIONS-INVOICING-AND-ADVANCED-PAYMENTS-COMPLETION-REPORT.md`.
+- **No migration, table, column or permission was added.** Every gap was closed by extending the existing Stage 3/4A/4B/4C services over their existing tables.
+- Payment schedules now absorb the rounding remainder in the final percentage milestone (limited to one minor unit per percentage row, so percentages that overshoot are still rejected) and record a change to an already-scheduled document as `payment_schedule_amended` with the previous milestones and an optional reason. Paid amounts remain derived from real allocations.
+- Added a customer receipts surface: `GET /customer/payments` and `GET /customer/payments/{id}/receipt` over `CustomerPaymentHistoryService`, plus the `/account/payments` page. Only succeeded, verified and received invoice-purpose payments are visible; organisation receipts need the organisation `financials.view` permission; another payer's receipt answers 404.
+- Added `CommercialDocumentNotifier`: one plain-text notification through the existing mail configuration when a quotation or invoice is issued (never for a draft, never twice, never blocking the issue).
+- Reservations expose a derived deposit + balance `payment_schedule` inside the existing `financials` block. No deposit percentage, due date or deadline policy was changed or invented.
+- Fixed `CommercialDocument::promotedInvoice()` (missing `HasOne` import).
+- Verification: 9 new feature tests (63 assertions); full suite 749 tests / 4319 assertions on SQLite and 749 tests / 4331 assertions on MySQL 8.4 in a single process; `npm run build` passes, `npm run lint` reports 0 errors, RBAC and customer frontend suites pass. Both changed surfaces were driven in the running app at mobile and desktop widths, in light and dark themes.
+- Follow-up (2026-12-01): `ReservationConcurrencyTest` now rebuilds the disposable MySQL schema in `tearDown()` as well as `setUp()`, so the rows it commits for its forked workers can no longer leak into later test classes — the full MySQL suite passes in one process with no exclusions.
+- Follow-up (2026-12-01): dark-theme check of the receipts page found the selected row rendering as a light card (the global `button[style*="var(--color-accent)"]` rule caught its inline selected border, while its secondary text kept the dark-theme colour). The selected state is now a border class, verified in the running app with the row back on the dark surface.

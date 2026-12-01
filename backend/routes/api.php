@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\Admin\RestaurantTableController;
 use App\Http\Controllers\Api\V1\Admin\MenuItemController;
 use App\Http\Controllers\Api\V1\Admin\MenuOverviewController;
 use App\Http\Controllers\Api\V1\Admin\MenuPriceController;
+use App\Http\Controllers\Api\V1\Admin\ProductionController;
 use App\Http\Controllers\Api\V1\Admin\RestaurantSettingController;
 use App\Http\Controllers\Api\V1\Admin\ReverbController;
 use App\Http\Controllers\Api\V1\AuthController;
@@ -24,6 +25,7 @@ use App\Http\Controllers\Api\V1\CustomerAddressController;
 use App\Http\Controllers\Api\V1\CustomerController;
 use App\Http\Controllers\Api\V1\CustomerCreditController;
 use App\Http\Controllers\Api\V1\CustomerDepositController;
+use App\Http\Controllers\Api\V1\CustomerPaymentController;
 use App\Http\Controllers\Api\V1\CustomerCommercialDocumentController;
 use App\Http\Controllers\Api\V1\OrganisationController;
 use App\Http\Controllers\Api\V1\OrganisationInvitationController;
@@ -241,6 +243,10 @@ Route::prefix('v1')->group(function () {
             Route::get('/invoices/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'invoice');
             Route::get('/invoices/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'invoice');
             Route::get('/invoices/{commercialDocument}/payment-schedule', [CustomerCommercialDocumentController::class, 'schedule'])->defaults('type', 'invoice');
+            // Phase 16: verified payment history and receipts for the customer's
+            // own account and organisations where financial access is granted.
+            Route::get('/payments', [CustomerPaymentController::class, 'index']);
+            Route::get('/payments/{payment}/receipt', [CustomerPaymentController::class, 'receipt'])->whereNumber('payment');
             Route::get('/credit', [CustomerCreditController::class, 'index']);
             Route::get('/deposits', [CustomerDepositController::class, 'index']);
             Route::get('/deposits/options', [CustomerDepositController::class, 'options']);
@@ -739,6 +745,54 @@ Route::prefix('v1')->group(function () {
             Route::post('/{schoolOrder}/quotation', [AdminSchoolOrderController::class, 'prepareQuotation'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:30,1']);
             Route::post('/{schoolOrder}/quotation/issue', [AdminSchoolOrderController::class, 'issueQuotation'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:20,1']);
             Route::post('/{schoolOrder}/quotation/promote', [AdminSchoolOrderController::class, 'promoteQuotation'])->whereNumber('schoolOrder')->middleware(['permission:school_orders.manage', 'throttle:20,1']);
+        });
+
+        // Phase 17: unified production, packaging and dispatch operations.
+        Route::prefix('admin/production')->group(function () {
+            Route::get('/summary', [ProductionController::class, 'summary'])->middleware('permission:production.view');
+            Route::get('/staff', [ProductionController::class, 'staff'])
+                ->middleware('permission:production.manage,delivery.dispatch.assign');
+            Route::get('/packaging', [ProductionController::class, 'packaging'])
+                ->middleware('permission:production.packaging.view');
+            Route::get('/dispatch', [ProductionController::class, 'dispatch'])
+                ->middleware('permission:delivery.dispatch.view');
+            Route::post('/generate', [ProductionController::class, 'generate'])
+                ->middleware(['permission:production.manage', 'throttle:20,1']);
+            Route::get('/', [ProductionController::class, 'index'])->middleware('permission:production.view');
+
+            Route::get('/{job}/history', [ProductionController::class, 'history'])
+                ->whereNumber('job')->middleware('permission:production.view');
+            Route::get('/{job}/labels/{item}', [ProductionController::class, 'label'])
+                ->whereNumber(['job', 'item'])->middleware('permission:production.packaging.view');
+            Route::get('/{job}', [ProductionController::class, 'show'])
+                ->whereNumber('job')->middleware('permission:production.view');
+
+            Route::patch('/{job}/status', [ProductionController::class, 'updateStatus'])
+                ->whereNumber('job')->middleware(['permission:production.update_status', 'throttle:120,1']);
+            Route::post('/{job}/quality-check', [ProductionController::class, 'qualityCheck'])
+                ->whereNumber('job')->middleware(['permission:production.update_status', 'throttle:60,1']);
+            Route::patch('/{job}/assign', [ProductionController::class, 'assign'])
+                ->whereNumber('job')->middleware(['permission:production.manage,production.assign_station', 'throttle:60,1']);
+            Route::post('/{job}/acknowledge', [ProductionController::class, 'acknowledge'])
+                ->whereNumber('job')->middleware(['permission:production.acknowledge_safety_warnings', 'throttle:60,1']);
+            Route::post('/{job}/review', [ProductionController::class, 'review'])
+                ->whereNumber('job')->middleware(['permission:production.manage', 'throttle:60,1']);
+            Route::post('/{job}/dietary-change', [ProductionController::class, 'recordDietaryChange'])
+                ->whereNumber('job')->middleware(['permission:production.manage', 'throttle:30,1']);
+            Route::post('/{job}/packaging/start', [ProductionController::class, 'startPackaging'])
+                ->whereNumber('job')->middleware(['permission:production.packaging.manage', 'throttle:60,1']);
+            Route::post('/{job}/packaging/items/{item}/verify', [ProductionController::class, 'verifyItem'])
+                ->whereNumber(['job', 'item'])->middleware(['permission:production.packaging.verify', 'throttle:120,1']);
+            Route::post('/{job}/labels/reprint', [ProductionController::class, 'reprintLabels'])
+                ->whereNumber('job')->middleware(['permission:production.labels.reprint', 'throttle:60,1']);
+            Route::post('/{job}/labels', [ProductionController::class, 'generateLabels'])
+                ->whereNumber('job')->middleware(['permission:production.labels.generate', 'throttle:60,1']);
+            Route::post('/{job}/collect', [ProductionController::class, 'collect'])
+                ->whereNumber('job')->middleware(['permission:production.update_status,production.packaging.manage', 'throttle:60,1']);
+            Route::post('/{job}/dispatch/assign', [ProductionController::class, 'assignDispatch'])
+                ->whereNumber('job')->middleware(['permission:delivery.dispatch.assign', 'throttle:60,1']);
+            Route::patch('/{job}/dispatch/status', [ProductionController::class, 'updateDispatch'])
+                ->whereNumber('job')->middleware(['permission:delivery.dispatch.update_status,delivery.dispatch.complete', 'throttle:120,1']);
         });
 
         // Phase 15: reservation administration, resources and deposit policy.

@@ -378,7 +378,7 @@ class SchoolMealOrderService
             throw new DomainException('Unsupported delivery status.');
         }
 
-        return DB::transaction(function () use ($actor, $schoolOrder, $dayId, $status, $request): SchoolMealOrderDay {
+        $day = DB::transaction(function () use ($actor, $schoolOrder, $dayId, $status, $request): SchoolMealOrderDay {
             /** @var SchoolMealOrderDay $day */
             $day = SchoolMealOrderDay::query()
                 ->where('school_meal_order_id', $schoolOrder->id)
@@ -403,6 +403,11 @@ class SchoolMealOrderService
 
             return $day->fresh(['items.dietaryInstructions', 'deliveryLocation', 'deliveryZone']);
         });
+
+        // Phase 17: reconcile the unified production job with the occurrence status.
+        app(ProductionJobService::class)->attemptSyncFromSchoolDay($day, $actor);
+
+        return $day;
     }
 
 

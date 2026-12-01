@@ -85,6 +85,10 @@ class ReservationPresenter
                 'amount_paid' => PaymentAllocationService::formatMinorUnits($paidMinor),
                 'deposit_outstanding' => PaymentAllocationService::formatMinorUnits(max(0, $depositMinor - $paidMinor)),
                 'balance' => PaymentAllocationService::formatMinorUnits(max(0, $totalMinor - $paidMinor)),
+                // Phase 16: the shared deposit/balance milestone language, derived
+                // from the reservation's own snapshot. No schedule rows are
+                // written and no due date or deadline policy is invented.
+                'payment_schedule' => $this->paymentSchedule($totalMinor, $depositMinor, $paidMinor, (string) $reservation->deposit_percentage),
             ],
             'price_breakdown' => $reservation->price_breakdown,
             'hold_expires_at' => $reservation->hold_expires_at?->toIso8601String(),
@@ -156,5 +160,59 @@ class ReservationPresenter
         }
 
         return $payload;
+    }
+
+    /**
+     * Deposit + balance milestones derived from the reservation's own amounts.
+     *
+     * Paid amounts are applied in order against the deposit first, then the
+     * balance, so a milestone is never reported as settled before real verified
+     * money covers it. A reservation with a 0% deposit policy produces a single
+     * balance milestone — the configuration is reported as it stands and no
+     * replacement percentage is invented.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function paymentSchedule(int $totalMinor, int $depositMinor, int $paidMinor, string $depositPercentage): array
+    {
+        if ($totalMinor <= 0) {
+            return [];
+        }
+
+        $rows = [];
+        $remaining = $paidMinor;
+
+        if ($depositMinor > 0) {
+            $applied = min($depositMinor, $remaining);
+            $remaining -= $applied;
+            $rows[] = $this->scheduleRow('deposit', 'Confirmation deposit', $depositMinor, $applied, $depositPercentage);
+        }
+
+        $balanceMinor = $totalMinor - $depositMinor;
+        if ($balanceMinor > 0) {
+            $applied = min($balanceMinor, $remaining);
+            $rows[] = $this->scheduleRow('balance', 'Balance', $balanceMinor, $applied, null);
+        }
+
+        return $rows;
+    }
+
+    /** @return array<string, mixed> */
+    private function scheduleRow(string $kind, string $label, int $amountMinor, int $paidMinor, ?string $percentage): array
+    {
+        return [
+            'kind' => $kind,
+            'label' => $label,
+            'percentage' => $percentage,
+            'amount' => PaymentAllocationService::formatMinorUnits($amountMinor),
+            'paid_amount' => PaymentAllocationService::formatMinorUnits($paidMinor),
+            'outstanding_amount' => PaymentAllocationService::formatMinorUnits(max(0, $amountMinor - $paidMinor)),
+            'status' => match (true) {
+                $paidMinor >= $amountMinor => 'paid',
+                $paidMinor > 0 => 'partially_paid',
+                default => 'pending',
+            },
+            'due_date' => null,
+        ];
     }
 }

@@ -23,16 +23,26 @@ class CommercialDocumentScheduleService
     public function __construct(private readonly PaymentAllocationService $allocations) {}
 
     /**
-     * Replace the whole schedule for a document. The scheduled amounts must add
-     * up to the document total exactly; partial schedules are rejected so an
-     * invoice can never be under- or over-committed.
+     * Replace the whole schedule for a document.
+     *
+     * Percentage milestones are resolved on the server against the document
+     * total in minor units. Their rounded amounts can drift from the total by a
+     * minor unit or two, so the final percentage milestone absorbs that
+     * remainder instead of leaving an unexplained balance. A drift larger than
+     * pure rounding (for example percentages that add up to 110%) is still
+     * rejected, as is any fixed-amount schedule that does not add up exactly.
+     *
+     * A change to a document that already has a schedule is recorded as an
+     * explicit amendment: the previous rows and the optional reason are kept in
+     * the append-only history, and paid amounts are never rewritten because they
+     * are derived from real allocations.
      *
      * @param  array<int, array{kind?: string, due_date?: ?string, amount?: string|int|float|null, percentage?: string|int|float|null, notes?: ?string}>  $rows
      * @throws DomainException
      */
-    public function replace(User $actor, CommercialDocument $document, array $rows, Request $request): array
+    public function replace(User $actor, CommercialDocument $document, array $rows, Request $request, ?string $reason = null): array
     {
-        return DB::transaction(function () use ($actor, $document, $rows, $request): array {
+        return DB::transaction(function () use ($actor, $document, $rows, $request, $reason): array {
             /** @var CommercialDocument $locked */
             $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($document->id);
             $this->assertManageable($locked);
@@ -46,7 +56,7 @@ class CommercialDocumentScheduleService
             }
 
             $prepared = [];
-            $scheduledMinor = 0;
+            $percentages = 0;
 
             foreach (array_values($rows) as $index => $row) {
                 $kind = (string) ($row['kind'] ?? CommercialDocumentPaymentSchedule::KIND_INSTALMENT);
@@ -64,6 +74,7 @@ class CommercialDocumentScheduleService
                         throw new DomainException('Scheduled percentages must be greater than zero and at most 100.');
                     }
                     $amountMinor = $this->roundDivide($totalMinor * $percentage, 1_000_000);
+                    $percentages++;
                 } else {
                     $amountMinor = PaymentAllocationService::toMinorUnits((string) ($row['amount'] ?? '0'));
                 }
@@ -72,18 +83,41 @@ class CommercialDocumentScheduleService
                     throw new DomainException('Every scheduled amount must be greater than zero.');
                 }
 
-                $scheduledMinor += $amountMinor;
                 $prepared[] = [
                     'position' => $index,
                     'kind' => $kind,
                     'due_date' => $row['due_date'] ?? null,
                     'percentage' => $percentage === null ? null : number_format($percentage / 10000, 4, '.', ''),
-                    'amount' => PaymentAllocationService::formatMinorUnits($amountMinor),
+                    'amount_minor' => $amountMinor,
                     'notes' => $row['notes'] ?? null,
                     'created_by' => $actor->id,
                 ];
             }
 
+            // Absorb the rounding remainder in the final percentage milestone.
+            $lastIndex = array_key_last($prepared);
+            if ($percentages > 0 && $prepared[$lastIndex]['percentage'] !== null) {
+                $othersMinor = 0;
+                foreach ($prepared as $index => $row) {
+                    if ($index !== $lastIndex) {
+                        $othersMinor += $row['amount_minor'];
+                    }
+                }
+                $remainderMinor = $totalMinor - $othersMinor;
+                if ($remainderMinor <= 0 || abs($remainderMinor - $prepared[$lastIndex]['amount_minor']) > $percentages) {
+                    throw new DomainException(sprintf(
+                        'Scheduled amounts must add up to the document total of %s %s.',
+                        $locked->currency,
+                        PaymentAllocationService::formatMinorUnits($totalMinor)
+                    ));
+                }
+                $prepared[$lastIndex]['amount_minor'] = $remainderMinor;
+            }
+
+            $scheduledMinor = 0;
+            foreach ($prepared as $row) {
+                $scheduledMinor += $row['amount_minor'];
+            }
             if ($scheduledMinor !== $totalMinor) {
                 throw new DomainException(sprintf(
                     'Scheduled amounts must add up to the document total of %s %s.',
@@ -92,16 +126,44 @@ class CommercialDocumentScheduleService
                 ));
             }
 
-            $locked->paymentSchedules()->delete();
+            $previous = $locked->paymentSchedules()->orderBy('position')->get();
+            $isAmendment = $previous->isNotEmpty() && $locked->status !== CommercialDocument::STATUS_DRAFT;
+
+            $insertRows = [];
             foreach ($prepared as $row) {
+                $insertRows[] = [
+                    'position' => $row['position'],
+                    'kind' => $row['kind'],
+                    'due_date' => $row['due_date'],
+                    'percentage' => $row['percentage'],
+                    'amount' => PaymentAllocationService::formatMinorUnits($row['amount_minor']),
+                    'notes' => $row['notes'],
+                    'created_by' => $row['created_by'],
+                ];
+            }
+
+            $locked->paymentSchedules()->delete();
+            foreach ($insertRows as $row) {
                 $locked->paymentSchedules()->create($row);
+            }
+
+            $metadata = ['schedules' => $insertRows];
+            if ($isAmendment) {
+                $metadata['reason'] = $reason;
+                $metadata['previous'] = $previous->map(fn (CommercialDocumentPaymentSchedule $schedule) => [
+                    'position' => $schedule->position,
+                    'kind' => $schedule->kind,
+                    'due_date' => $schedule->due_date?->toDateString(),
+                    'percentage' => $schedule->percentage,
+                    'amount' => (string) $schedule->amount,
+                ])->values()->all();
             }
 
             CommercialDocumentHistory::create([
                 'commercial_document_id' => $locked->id,
                 'user_id' => $actor->id,
-                'action' => 'payment_schedule_updated',
-                'metadata' => ['schedules' => $prepared],
+                'action' => $isAmendment ? 'payment_schedule_amended' : 'payment_schedule_updated',
+                'metadata' => $metadata,
                 'ip_address' => $request->ip(),
                 'user_agent' => substr((string) $request->userAgent(), 0, 500),
             ]);

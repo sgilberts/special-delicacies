@@ -1,4 +1,4 @@
-﻿import { Routes, Route, Navigate } from "react-router-dom";
+﻿import { Routes, Route } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useLocation } from "react-router-dom";
 import ChatWidget from "@/components/public/ChatWidget";
@@ -63,6 +63,7 @@ const CustomerProtectedRoute = lazy(() => import("@/pages/customer/CustomerProte
 const OrganisationsPage = lazy(() => import("@/pages/customer/OrganisationsPage"));
 const OrganisationDetailPage = lazy(() => import("@/pages/customer/OrganisationDetailPage"));
 const CustomerDocumentsPage = lazy(() => import("@/pages/customer/CustomerDocumentsPage"));
+const CustomerPaymentsPage = lazy(() => import("@/pages/customer/CustomerPaymentsPage"));
 const CustomerDocumentDetailPage = lazy(() => import("@/pages/customer/CustomerDocumentDetailPage"));
 const CustomerCateringPage = lazy(() => import("@/pages/customer/CustomerCateringPage"));
 const CustomerCateringDetailPage = lazy(() => import("@/pages/customer/CustomerCateringDetailPage"));
@@ -91,6 +92,7 @@ const AdminRefundsPage = lazy(() => import("@/pages/admin/AdminRefundsPage"));
 const AdminCreditNotesPage = lazy(() => import("@/pages/admin/AdminCreditNotesPage"));
 const AdminCreditReversalsPage = lazy(() => import("@/pages/admin/AdminCreditReversalsPage"));
 const PasswordRecoveryPage = lazy(() => import("@/pages/account/PasswordRecoveryPage"));
+const NotFoundPage = lazy(() => import("@/pages/public/NotFoundPage"));
 
 function App() {
   const location = useLocation();
@@ -119,6 +121,7 @@ function App() {
         <Route path="account/addresses" element={<CustomerProtectedRoute><CustomerAddressesPage /></CustomerProtectedRoute>} />
         <Route path="account/deposits" element={<CustomerProtectedRoute><CustomerDepositsPage /></CustomerProtectedRoute>} />
         <Route path="account/documents" element={<CustomerProtectedRoute><CustomerDocumentsPage /></CustomerProtectedRoute>} />
+        <Route path="account/payments" element={<CustomerProtectedRoute><CustomerPaymentsPage /></CustomerProtectedRoute>} />
         <Route path="account/documents/:documentType/:documentId" element={<CustomerProtectedRoute><CustomerDocumentDetailPage /></CustomerProtectedRoute>} />
         <Route path="account/reservations" element={<CustomerProtectedRoute><CustomerReservationsPage /></CustomerProtectedRoute>} />
         <Route path="account/reservations/:reference" element={<CustomerProtectedRoute><CustomerReservationDetailPage /></CustomerProtectedRoute>} />
@@ -223,7 +226,9 @@ function App() {
       <Route path="/table/:token" element={<QrLandingPage />} />
       <Route path="/table" element={<QrLandingPage />} />
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      {/* Unknown paths render the application's own not-found state instead of
+          silently showing the homepage. */}
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
     </Suspense>
     {!location.pathname.startsWith("/admin") && <ChatWidget />}

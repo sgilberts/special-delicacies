@@ -124,6 +124,7 @@ class CommercialDocumentController extends Controller
             'schedules.*.amount' => ['nullable', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
             'schedules.*.percentage' => ['nullable', 'numeric', 'gt:0', 'max:100', 'decimal:0,4'],
             'schedules.*.notes' => ['nullable', 'string', 'max:255'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ]);
         if ($validator->fails()) return $this->invalid($validator->errors()->toArray());
 
@@ -134,7 +135,8 @@ class CommercialDocumentController extends Controller
                     $request->user(),
                     $commercialDocument,
                     $validator->validated()['schedules'],
-                    $request
+                    $request,
+                    $validator->validated()['reason'] ?? null
                 ),
             ]);
         } catch (DomainException $exception) {

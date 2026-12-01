@@ -147,7 +147,7 @@ class CustomerController extends Controller
     {
         /** @var Customer $customer */
         $customer = $request->user();
-        $query = Order::query()->with(['items', 'statusHistories', 'organisation:id,name,reference']);
+        $query = Order::query()->with(['items', 'statusHistories', 'organisation:id,name,reference', 'productionJobs']);
         app(OrganisationOrderService::class)->applyCustomerVisibility($query, $customer);
         $orders = $query->latest()->paginate(min(max($request->integer('per_page', 15), 1), 50));
 
@@ -166,7 +166,7 @@ class CustomerController extends Controller
     {
         $orders = Order::query()
             ->where('organisation_id', $organisation->id)
-            ->with(['items', 'statusHistories', 'organisation:id,name,reference'])
+            ->with(['items', 'statusHistories', 'organisation:id,name,reference', 'productionJobs'])
             ->latest()
             ->paginate(min(max($request->integer('per_page', 15), 1), 50));
 
@@ -208,6 +208,12 @@ class CustomerController extends Controller
                 'status' => $history->new_status,
                 'created_at' => $history->created_at,
             ]),
+            // Phase 17: coarse operational milestones only.
+            'production_progress' => $order->productionJobs->map(fn (\App\Models\ProductionJob $job) => [
+                'milestone' => \App\Events\ProductionProgressUpdated::milestone($job->status),
+                'fulfilment_method' => $job->fulfilment_method,
+                'fulfilment_date' => $job->fulfilment_date?->toDateString(),
+            ])->values(),
         ];
     }
 
