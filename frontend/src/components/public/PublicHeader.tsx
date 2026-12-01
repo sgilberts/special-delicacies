@@ -1,23 +1,17 @@
-import { useState } from "react";
 import { NavLink, Link } from "react-router-dom";
 import { Menu, UserRound } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import NotificationBell from "./NotificationBell";
+import { publicNavLinks } from "./publicNavLinks";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 
-const navLinks = [
-  { to: "/", label: "Home", end: true },
-  { to: "/menu", label: "Menu" },
-  { to: "/gallery", label: "Gallery" },
-  { to: "/catering", label: "Catering" },
-  { to: "/reservations", label: "Reservations" },
-  { to: "/about", label: "About" },
-  { to: "/contact", label: "Contact" },
-];
+interface PublicHeaderProps {
+  /** Opens the shared mobile navigation drawer (owned by PublicLayout). */
+  onOpenNav: () => void;
+}
 
-export default function PublicHeader() {
-  const [_mobileMenuOpen, setMobileMenuOpen] = useState(false);
+export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
   const { content } = useRestaurantContent();
   const logoUrl = assetUrl(content.restaurant_logo);
 
@@ -47,14 +41,17 @@ export default function PublicHeader() {
             <Link to="/account" aria-label="Customer account" className="grid h-10 w-10 place-items-center rounded-full" style={{ color: "var(--color-text-secondary)", background: "var(--color-surface-secondary)" }}><UserRound size={18} /></Link>
             <ThemeToggle />
             <button
-              onClick={() => setMobileMenuOpen(o => !o)}
-              className="flex items-center justify-center w-10 h-10 rounded-full transition-colors"
+              type="button"
+              onClick={onOpenNav}
+              className="flex items-center justify-center w-11 h-11 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
               style={{
                 color: "var(--color-text-secondary)",
                 background: "var(--color-surface-secondary)",
                 border: "1px solid var(--color-border)",
+                outlineColor: "var(--color-accent)",
               }}
-              aria-label="Toggle menu"
+              aria-label="Open navigation menu"
+              aria-haspopup="dialog"
             >
               <Menu size={18} />
             </button>
@@ -74,7 +71,7 @@ export default function PublicHeader() {
 
           {/* Desktop nav */}
           <nav className="flex items-center gap-1 lg:gap-2 flex-1 justify-center md:justify-end lg:justify-center">
-            {navLinks.map(({ to, label, end }) => (
+            {publicNavLinks.map(({ to, label, end }) => (
               <NavLink key={to} to={to} end={end} className={navLinkClass}>
                 {label}
               </NavLink>

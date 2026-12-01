@@ -177,8 +177,7 @@ export default function AdminRefundsPage() {
 
   return <div className="mx-auto max-w-7xl space-y-6">
     <header>
-      <p className="text-xs font-bold uppercase tracking-[.18em] text-[var(--color-accent)]">Stage 4C · Finance</p>
-      <h1 className="mt-1 text-2xl font-black">Refunds</h1>
+      <h1 className="text-2xl font-black">Refunds</h1>
       <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Requested → approved → submitted → confirmed. A browser return never confirms a refund; only provider verification or independent evidence does.</p>
     </header>
     {message && <p role="status" className="rounded-xl bg-[var(--color-success)]/10 p-3 text-sm">{message}</p>}

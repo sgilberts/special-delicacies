@@ -70,7 +70,8 @@ class ReservationSettings
 
     public function maxDurationMinutes(): int
     {
-        return max($this->minDurationMinutes(), $this->int(self::KEY_MAX_DURATION_MINUTES, 240));
+        // 24 hours (1440 minutes) is the approved maximum booking length.
+        return max($this->minDurationMinutes(), $this->int(self::KEY_MAX_DURATION_MINUTES, 1440));
     }
 
     public function maxVenueDays(): int

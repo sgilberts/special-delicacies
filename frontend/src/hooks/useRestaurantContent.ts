@@ -29,6 +29,40 @@ const DEFAULT_CONTENT: PublicContentResponse = {
 let cachedContent: PublicContentResponse | null = null;
 let cachedEtag: string | null = null;
 
+type ContentFetchResult = { content: PublicContentResponse } | null;
+
+/**
+ * Every mounted consumer asks for the same public content. The request is
+ * shared while it is in flight so a page that mounts several consumers issues
+ * one call instead of one per component; each consumer still applies the
+ * response, and the next mount or interval asks the server again.
+ */
+let inFlightContentRequest: Promise<ContentFetchResult> | null = null;
+
+function requestContent(): Promise<ContentFetchResult> {
+  if (inFlightContentRequest) return inFlightContentRequest;
+
+  inFlightContentRequest = api
+    .get<ApiResponse<PublicContentResponse>>("/content", {
+      headers: cachedEtag ? { "If-None-Match": cachedEtag } : undefined,
+      validateStatus: (status) => status === 200 || status === 304,
+    })
+    .then((res) => {
+      if (res.status === 304) return null;
+      if (res.data.success && res.data.data) {
+        cachedContent = res.data.data;
+        cachedEtag = res.headers.etag ?? cachedEtag;
+        return { content: res.data.data };
+      }
+      return null;
+    })
+    .finally(() => {
+      inFlightContentRequest = null;
+    });
+
+  return inFlightContentRequest;
+}
+
 export function useRestaurantContent() {
   const [content, setContent] = useState<PublicContentResponse>(cachedContent || DEFAULT_CONTENT);
   const [loading, setLoading] = useState<boolean>(!cachedContent);
@@ -36,16 +70,10 @@ export function useRestaurantContent() {
 
   const fetchContent = useCallback(async () => {
     try {
-      const res = await api.get<ApiResponse<PublicContentResponse>>("/content", {
-        headers: cachedEtag ? { "If-None-Match": cachedEtag } : undefined,
-        validateStatus: (status) => status === 200 || status === 304,
-      });
-      if (res.status === 304) return;
-      if (res.data.success && res.data.data) {
-        cachedContent = res.data.data;
-        cachedEtag = res.headers.etag ?? cachedEtag;
-        setContent(res.data.data);
-        applyFavicon(res.data.data.favicon_url);
+      const result = await requestContent();
+      if (result) {
+        setContent(result.content);
+        applyFavicon(result.content.favicon_url);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to load content";

@@ -117,8 +117,7 @@ export default function AdminCreditNotesPage() {
 
   return <div className="mx-auto max-w-7xl space-y-6">
     <header>
-      <p className="text-xs font-bold uppercase tracking-[.18em] text-[var(--color-accent)]">Stage 4C · Finance</p>
-      <h1 className="mt-1 text-2xl font-black">Credit notes</h1>
+      <h1 className="text-2xl font-black">Credit notes</h1>
       <p className="mt-1 text-sm text-[var(--color-text-secondary)]">A credit note is its own document linked to an issued invoice. Issuing creates customer credit; the applied portion reduces the invoice balance exactly once.</p>
     </header>
     {message && <p role="status" className="rounded-xl bg-[var(--color-success)]/10 p-3 text-sm">{message}</p>}
