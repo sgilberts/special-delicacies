@@ -18,16 +18,20 @@ class AdminUserSeeder extends Seeder
     {
         $adminRole = Role::where('slug', 'super-admin')->first();
 
-        $admin = User::firstOrCreate(
-            ['email' => 'super-admin@special-delicacies.local'],
-            [
+        $admin = User::where('phone', '+233200000001')
+            ->orWhere('email', 'super-admin@special-delicacies.local')
+            ->first();
+
+        if (! $admin) {
+            $admin = User::create([
                 'name' => 'Restaurant Super Admin',
+                'email' => 'super-admin@special-delicacies.local',
                 'phone' => '+233200000001',
                 'password' => Hash::make(env('SEED_ADMIN_PASSWORD', Str::random(32))),
                 'is_active' => true,
                 'email_verified_at' => now(),
-            ]
-        );
+            ]);
+        }
 
         if ($adminRole && ! $admin->hasRole('super-admin')) {
             $admin->roles()->syncWithoutDetaching([$adminRole->id]);
