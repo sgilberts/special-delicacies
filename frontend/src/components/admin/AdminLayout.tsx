@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { ChevronDown, Menu, User, Utensils, X } from "lucide-react";
+import { ChevronDown, Menu, Palette, User, Utensils, X } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
 import type { AuthUser } from "@/types/api";
@@ -9,6 +9,9 @@ import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 import { cachedGet } from "@/lib/api";
 import ProfileMenu from "./ProfileMenu";
+import AppearanceCustomizer from "./AppearanceCustomizer";
+import FullscreenToggle from "./FullscreenToggle";
+import { headerControlClass } from "./headerControlStyles";
 import { getNavSections } from "./adminNavigation";
 
 const COLLAPSE_KEY = "sd_admin_sidebar_collapsed";
@@ -26,6 +29,7 @@ export default function AdminLayout() {
     }
   });
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
 
   const toggleCollapse = useCallback(() => {
     setCollapsed((prev) => {
@@ -135,6 +139,24 @@ export default function AdminLayout() {
               Reverb Monitor and log out, so they are not duplicated in the sidebar. */}
           <div className="flex items-center gap-2">
             <ThemeToggle />
+            <button
+              type="button"
+              onClick={() => setCustomizeOpen(true)}
+              className={headerControlClass}
+              style={{
+                background: "var(--color-surface-secondary)",
+                borderColor: "var(--color-border)",
+                color: "var(--color-text-secondary)",
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={customizeOpen}
+              aria-label="Customize appearance"
+              title="Customize"
+              data-testid="appearance-trigger"
+            >
+              <Palette className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <FullscreenToggle />
             <ProfileMenu />
           </div>
         </header>
@@ -144,6 +166,8 @@ export default function AdminLayout() {
           <Outlet />
         </main>
       </div>
+
+      <AppearanceCustomizer open={customizeOpen} onClose={() => setCustomizeOpen(false)} />
     </div>
   );
 }
