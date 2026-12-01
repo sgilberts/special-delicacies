@@ -17,7 +17,10 @@ use App\Http\Controllers\Api\V1\Admin\AdminRolePermissionController;
 use App\Http\Controllers\Api\V1\Admin\AdminStaffController;
 use App\Http\Controllers\Api\V1\Admin\AdminTableQrController;
 use App\Http\Controllers\Api\V1\Admin\AdminWebsiteContentController;
+use App\Http\Controllers\Api\V1\Admin\DeliveryDispatchController;
+use App\Http\Controllers\Api\V1\Admin\DeliveryFleetController;
 use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController;
+use App\Http\Controllers\Api\V1\Driver\DriverWorkspaceController;
 use App\Http\Controllers\Api\V1\Admin\MenuCategoryController;
 use App\Http\Controllers\Api\V1\Admin\RestaurantTableController;
 use App\Http\Controllers\Api\V1\Admin\MenuItemController;
@@ -431,6 +434,76 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:delivery_zones.manage');
             Route::delete('/{id}', [DeliveryZoneController::class, 'destroy'])
                 ->middleware('permission:delivery_zones.manage');
+        });
+
+        // Phase 24: Delivery fleet administration. Driver profiles attach to
+        // existing staff accounts; no credential or role is created here.
+        Route::prefix('admin/fleet')->group(function () {
+            Route::get('/dashboard', [DeliveryFleetController::class, 'dashboard'])
+                ->middleware('permission:fleet.view');
+            Route::get('/drivers', [DeliveryFleetController::class, 'drivers'])
+                ->middleware('permission:fleet.view');
+            Route::get('/driver-candidates', [DeliveryFleetController::class, 'candidates'])
+                ->middleware('permission:fleet.manage_drivers');
+            Route::post('/drivers', [DeliveryFleetController::class, 'storeDriver'])
+                ->middleware('permission:fleet.manage_drivers');
+            Route::put('/drivers/{driver}', [DeliveryFleetController::class, 'updateDriver'])
+                ->whereNumber('driver')->middleware('permission:fleet.manage_drivers');
+            Route::patch('/drivers/{driver}/status', [DeliveryFleetController::class, 'driverStatus'])
+                ->whereNumber('driver')->middleware('permission:fleet.manage_drivers');
+            Route::patch('/drivers/{driver}/availability', [DeliveryFleetController::class, 'driverAvailability'])
+                ->whereNumber('driver')->middleware('permission:fleet.manage_availability');
+            Route::get('/vehicles', [DeliveryFleetController::class, 'vehicles'])
+                ->middleware('permission:fleet.view');
+            Route::post('/vehicles', [DeliveryFleetController::class, 'storeVehicle'])
+                ->middleware('permission:fleet.manage_vehicles');
+            Route::put('/vehicles/{vehicle}', [DeliveryFleetController::class, 'updateVehicle'])
+                ->whereNumber('vehicle')->middleware('permission:fleet.manage_vehicles');
+        });
+
+        // Phase 24: Dispatch command centre. Extends the Phase 17 dispatch lane.
+        Route::prefix('admin/delivery')->group(function () {
+            Route::get('/board', [DeliveryDispatchController::class, 'board'])
+                ->middleware('permission:delivery.dispatch.view,deliveries.view');
+            Route::post('/deliveries/{job}/assign', [DeliveryDispatchController::class, 'assign'])
+                ->whereNumber('job')->middleware(['permission:delivery.dispatch.assign,delivery.dispatch.reassign', 'throttle:60,1']);
+            Route::post('/deliveries/{job}/reassign', [DeliveryDispatchController::class, 'assign'])
+                ->whereNumber('job')->middleware(['permission:delivery.dispatch.reassign', 'throttle:60,1']);
+            Route::post('/deliveries/{job}/cancel-assignment', [DeliveryDispatchController::class, 'cancelAssignment'])
+                ->whereNumber('job')->middleware(['permission:delivery.dispatch.cancel_assignment', 'throttle:60,1']);
+            Route::get('/deliveries/{job}/cash', [DeliveryDispatchController::class, 'cashStatus'])
+                ->whereNumber('job')->middleware('permission:deliveries.confirm_cash_collection,deliveries.view');
+            Route::post('/deliveries/{job}/confirm-cash', [DeliveryDispatchController::class, 'confirmCash'])
+                ->whereNumber('job')->middleware(['permission:deliveries.confirm_cash_collection', 'throttle:30,1']);
+            Route::get('/exceptions', [DeliveryDispatchController::class, 'exceptions'])
+                ->middleware('permission:deliveries.view');
+            Route::patch('/exceptions/{exception}/resolve', [DeliveryDispatchController::class, 'resolveException'])
+                ->whereNumber('exception')->middleware('permission:delivery.dispatch.manage');
+            Route::get('/operations', [DeliveryDispatchController::class, 'operations'])
+                ->middleware('permission:reports.delivery.view,deliveries.view');
+        });
+
+        // Phase 24: Driver delivery workspace. Own deliveries only, enforced on
+        // every action as well as in the list query.
+        Route::prefix('driver/deliveries')->group(function () {
+            Route::get('/', [DriverWorkspaceController::class, 'board'])
+                ->middleware('permission:driver.deliveries.view_own');
+            Route::get('/{job}', [DriverWorkspaceController::class, 'show'])
+                ->whereNumber('job')->middleware('permission:driver.deliveries.view_own');
+            Route::post('/{job}/accept', [DriverWorkspaceController::class, 'accept'])
+                ->whereNumber('job')->middleware(['permission:driver.deliveries.accept', 'throttle:60,1']);
+            Route::post('/{job}/arrive', [DriverWorkspaceController::class, 'arrive'])
+                ->whereNumber('job')->middleware(['permission:driver.deliveries.update', 'throttle:60,1']);
+            Route::post('/{job}/collect', [DriverWorkspaceController::class, 'collect'])
+                ->whereNumber('job')->middleware(['permission:driver.deliveries.collect', 'throttle:60,1']);
+            Route::post('/{job}/start', [DriverWorkspaceController::class, 'start'])
+                ->whereNumber('job')->middleware(['permission:driver.deliveries.update', 'throttle:60,1']);
+            Route::post('/{job}/progress', [DriverWorkspaceController::class, 'progress'])
+                ->whereNumber('job')->middleware(['permission:driver.deliveries.update', 'throttle:120,1']);
+            Route::post('/{job}/complete', [DriverWorkspaceController::class, 'complete'])
+                ->whereNumber('job')->middleware(['permission:driver.deliveries.complete', 'throttle:60,1']);
+            Route::post('/{job}/exception', [DriverWorkspaceController::class, 'exception'])
+                ->whereNumber('job')->middleware(['permission:driver.deliveries.report_exception', 'throttle:60,1']);
         });
 
         // Phase 7: Real-Time Operational Broadcasting & Reverb Service Monitor

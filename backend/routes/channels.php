@@ -181,3 +181,15 @@ Broadcast::channel('orders.delivery', function (User $user) {
         || $user->hasPermission('delivery.orders.view')
         || $user->hasPermission('delivery.orders.dispatch');
 });
+
+// Phase 24: the dispatch board's private operational channel. Only staff who
+// already hold delivery dispatch, delivery operations or fleet visibility.
+Broadcast::channel('delivery.operations', function (User $user) {
+    return app(\App\Services\Delivery\DeliveryChannelAccess::class)->operations($user);
+});
+
+// Phase 24: a driver's own delivery channel. The signed-in driver only, plus
+// Super Admin. A driver can never subscribe to another driver's channel.
+Broadcast::channel('delivery.driver.{userId}', function (User $user, int $userId) {
+    return app(\App\Services\Delivery\DeliveryChannelAccess::class)->driver($user, $userId);
+});

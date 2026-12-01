@@ -321,6 +321,26 @@ class RoleAndPermissionSeeder extends Seeder
             ['name' => 'Update Dispatch Status', 'slug' => 'delivery.dispatch.update_status', 'description' => 'Move a dispatch through its operational statuses'],
             ['name' => 'Complete Dispatch', 'slug' => 'delivery.dispatch.complete', 'description' => 'Record delivery completion or a failed delivery'],
 
+            // Phase 24: delivery fleet, dispatch and driver operations. Listed
+            // here so a re-seed keeps the Phase 24 grant matrix instead of
+            // syncing these permissions away. None grants financial authority
+            // except the explicit cash delivery-fee confirmation.
+            ['name' => 'View Delivery Fleet', 'slug' => 'fleet.view', 'description' => 'Open the fleet dashboard, driver list and vehicle list'],
+            ['name' => 'Manage Drivers', 'slug' => 'fleet.manage_drivers', 'description' => 'Create and edit driver profiles and change driver status'],
+            ['name' => 'Manage Vehicles', 'slug' => 'fleet.manage_vehicles', 'description' => 'Create and edit delivery vehicles'],
+            ['name' => 'Manage Driver Availability', 'slug' => 'fleet.manage_availability', 'description' => 'Change a driver operational availability'],
+            ['name' => 'Reassign Delivery', 'slug' => 'delivery.dispatch.reassign', 'description' => 'Move an active delivery to another driver, recording the reason'],
+            ['name' => 'Cancel Delivery Assignment', 'slug' => 'delivery.dispatch.cancel_assignment', 'description' => 'Cancel an active delivery assignment'],
+            ['name' => 'View Delivery Operations', 'slug' => 'deliveries.view', 'description' => 'Open the delivery operations dashboard and delivery records'],
+            ['name' => 'View Own Deliveries', 'slug' => 'driver.deliveries.view_own', 'description' => 'See only the deliveries assigned to the signed-in driver'],
+            ['name' => 'Accept Delivery', 'slug' => 'driver.deliveries.accept', 'description' => 'Accept an assigned delivery'],
+            ['name' => 'Collect Delivery', 'slug' => 'driver.deliveries.collect', 'description' => 'Confirm collection of an order from the restaurant'],
+            ['name' => 'Update Delivery Progress', 'slug' => 'driver.deliveries.update', 'description' => 'Record arrival, start of delivery and progress updates'],
+            ['name' => 'Complete Delivery', 'slug' => 'driver.deliveries.complete', 'description' => 'Confirm successful delivery with the approved evidence'],
+            ['name' => 'Report Delivery Exception', 'slug' => 'driver.deliveries.report_exception', 'description' => 'Report a delivery problem or failed delivery'],
+            ['name' => 'Submit Proof of Delivery', 'slug' => 'driver.deliveries.submit_proof', 'description' => 'Record recipient confirmation for a completed delivery'],
+            ['name' => 'Confirm Cash Delivery Fee', 'slug' => 'deliveries.confirm_cash_collection', 'description' => 'Confirm that a cash delivery fee was received'],
+
             // Module views the kitchen role depends on. Registered here (idempotent)
             // so the role's grant list below survives a re-seed.
             ['name' => 'View Catering Production', 'slug' => 'catering.production.view', 'description' => 'View the catering production planning board'],
@@ -481,6 +501,39 @@ class RoleAndPermissionSeeder extends Seeder
                     'delivery.dispatch.assign',
                     'delivery.dispatch.update_status',
                     'delivery.dispatch.complete',
+                    // Phase 24 driver self-service: own deliveries only.
+                    'fleet.view',
+                    'driver.deliveries.view_own',
+                    'driver.deliveries.accept',
+                    'driver.deliveries.collect',
+                    'driver.deliveries.update',
+                    'driver.deliveries.complete',
+                    'driver.deliveries.report_exception',
+                    'driver.deliveries.submit_proof',
+                ],
+            ],
+            'dispatch-manager' => [
+                'name'        => 'Dispatch Manager',
+                'slug'        => 'dispatch-manager',
+                'description' => 'Runs the delivery dispatch board and the delivery fleet. No financial authority.',
+                'permissions' => [
+                    'menu.view',
+                    'orders.view',
+                    'production.view',
+                    'delivery_zones.view',
+                    'fleet.view',
+                    'fleet.manage_drivers',
+                    'fleet.manage_vehicles',
+                    'fleet.manage_availability',
+                    'delivery.dispatch.view',
+                    'delivery.dispatch.manage',
+                    'delivery.dispatch.assign',
+                    'delivery.dispatch.reassign',
+                    'delivery.dispatch.cancel_assignment',
+                    'delivery.dispatch.update_status',
+                    'delivery.dispatch.complete',
+                    'deliveries.view',
+                    'reports.delivery.view',
                 ],
             ],
         ];

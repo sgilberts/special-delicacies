@@ -91,6 +91,10 @@ const AdminCateringProductionPage = lazy(() => import("@/pages/admin/AdminCateri
 const AdminProductionPage = lazy(() => import("@/pages/admin/AdminProductionPage"));
 const AdminPackagingPage = lazy(() => import("@/pages/admin/AdminPackagingPage"));
 const AdminDispatchPage = lazy(() => import("@/pages/admin/AdminDispatchPage"));
+const AdminFleetPage = lazy(() => import("@/pages/admin/AdminFleetPage"));
+const AdminDispatchCentrePage = lazy(() => import("@/pages/admin/AdminDispatchCentrePage"));
+const AdminDeliveryOperationsPage = lazy(() => import("@/pages/admin/AdminDeliveryOperationsPage"));
+const DriverWorkspacePage = lazy(() => import("@/pages/admin/DriverWorkspacePage"));
 const AdminCommercialDocumentsPage = lazy(() => import("@/pages/admin/AdminCommercialDocumentsPage"));
 const AdminCustomerCreditPage = lazy(() => import("@/pages/admin/AdminCustomerCreditPage"));
 const AdminRefundsPage = lazy(() => import("@/pages/admin/AdminRefundsPage"));
@@ -280,6 +284,11 @@ function App() {
         <Route path="production" element={<ProtectedRoute requiredPermissions={["production.view"]}><AdminProductionPage /></ProtectedRoute>} />
         <Route path="production/packaging" element={<ProtectedRoute requiredPermissions={["production.packaging.view"]}><AdminPackagingPage /></ProtectedRoute>} />
         <Route path="production/dispatch" element={<ProtectedRoute requiredPermissions={["delivery.dispatch.view"]}><AdminDispatchPage /></ProtectedRoute>} />
+        {/* Phase 24: delivery fleet, dispatch command centre and driver workspace. */}
+        <Route path="delivery/fleet" element={<ProtectedRoute requiredPermissions={["fleet.view"]}><AdminFleetPage /></ProtectedRoute>} />
+        <Route path="delivery/dispatch" element={<ProtectedRoute requiredPermissions={["delivery.dispatch.view", "deliveries.view"]}><AdminDispatchCentrePage /></ProtectedRoute>} />
+        <Route path="delivery/operations" element={<ProtectedRoute requiredPermissions={["reports.delivery.view", "deliveries.view"]}><AdminDeliveryOperationsPage /></ProtectedRoute>} />
+        <Route path="my-deliveries" element={<ProtectedRoute requiredPermissions={["driver.deliveries.view_own"]}><DriverWorkspacePage /></ProtectedRoute>} />
         {/* Phase 21: inventory, procurement and suppliers. Each page gates its own actions. */}
         <Route path="inventory" element={<ProtectedRoute requiredPermissions={["inventory.view"]}><AdminInventoryPage /></ProtectedRoute>} />
         <Route path="inventory/items" element={<ProtectedRoute requiredPermissions={["inventory.view"]}><AdminStockItemsPage /></ProtectedRoute>} />

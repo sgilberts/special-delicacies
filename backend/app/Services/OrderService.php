@@ -475,11 +475,21 @@ class OrderService
         }
 
         if ($newStatus === Order::STATUS_DELIVERED) {
-            if (! $user->hasPermission('orders.deliver') && ! $user->hasPermission('delivery.orders.deliver')) {
+            // Phase 24: the granular driver grant covers the same act.
+            if (! $user->hasPermission('orders.deliver')
+                && ! $user->hasPermission('delivery.orders.deliver')
+                && ! $user->hasPermission('driver.deliveries.complete')) {
                 throw new \Illuminate\Auth\Access\AuthorizationException(
                     "You do not have permission to transition order to '{$newStatus}'."
                 );
             }
+            return;
+        }
+
+        // Phase 24: the driver grant for collecting a delivery covers the
+        // customer-visible "out for delivery" step.
+        if ($newStatus === Order::STATUS_OUT_FOR_DELIVERY
+            && ($user->hasPermission('delivery.orders.dispatch') || $user->hasPermission('driver.deliveries.collect'))) {
             return;
         }
 
@@ -602,11 +612,20 @@ class OrderService
         $canConfirm = $user->hasRole('super-admin')
             || $user->hasPermission('delivery.orders.deliver')
             || $user->hasPermission('orders.complete')
+            // Phase 24: the explicit cash delivery-fee confirmation grant.
+            || $user->hasPermission('deliveries.confirm_cash_collection')
             || $user->hasPermission('financials.payments.confirm_cash');
         if (! $canConfirm) {
             throw new \Illuminate\Auth\Access\AuthorizationException('You do not have permission to confirm cash payment collection.');
         }
-        if (! $user->hasRole('super-admin') && $order->delivery_staff_id && $order->delivery_staff_id !== $user->id) {
+        // Phase 24: an explicit cash-confirmation grant lets an authorised
+        // supervisor confirm on the delivery's behalf; a driver still may only
+        // confirm their own delivery.
+        $supervises = $user->hasRole('super-admin')
+            || $user->hasPermission('deliveries.confirm_cash_collection')
+            || $user->hasPermission('financials.payments.confirm_cash');
+
+        if (! $supervises && $order->delivery_staff_id && $order->delivery_staff_id !== $user->id) {
             throw new \Illuminate\Auth\Access\AuthorizationException('You can only confirm payment for orders assigned to you.');
         }
 

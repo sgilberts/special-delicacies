@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /**
  * Phase 17 (P17.2–P17.10) — the single operational production record.
@@ -30,7 +31,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'packaging_started_by', 'packaged_at', 'packaged_by', 'ready_at', 'collected_at', 'collected_by',
     'completed_at', 'cancelled_at', 'cancelled_reason', 'dispatch_status', 'dispatch_assigned_to',
     'dispatch_assigned_at', 'dispatched_at', 'delivery_completed_at', 'delivery_failed_at',
-    'delivery_failure_reason', 'snapshot', 'generated_by',
+    'delivery_failure_reason', 'driver_profile_id', 'delivery_vehicle_id',
+    'driver_accepted_at', 'driver_arrived_at', 'snapshot', 'generated_by',
 ])]
 class ProductionJob extends Model
 {
@@ -153,6 +155,8 @@ class ProductionJob extends Model
             'completed_at' => 'datetime',
             'cancelled_at' => 'datetime',
             'dispatch_assigned_at' => 'datetime',
+            'driver_accepted_at' => 'datetime',
+            'driver_arrived_at' => 'datetime',
             'dispatched_at' => 'datetime',
             'delivery_completed_at' => 'datetime',
             'delivery_failed_at' => 'datetime',
@@ -203,6 +207,44 @@ class ProductionJob extends Model
     public function dispatchAssignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'dispatch_assigned_to');
+    }
+
+    /** Phase 24: the operational driver record carrying this delivery. */
+    public function driverProfile(): BelongsTo
+    {
+        return $this->belongsTo(DriverProfile::class, 'driver_profile_id');
+    }
+
+    /** Phase 24: the vehicle recorded for this delivery, when one was chosen. */
+    public function deliveryVehicle(): BelongsTo
+    {
+        return $this->belongsTo(DeliveryVehicle::class, 'delivery_vehicle_id');
+    }
+
+    /** Phase 24: append-only assignment and driver-action history. */
+    public function assignmentEvents(): HasMany
+    {
+        return $this->hasMany(DeliveryAssignmentEvent::class)->orderBy('created_at')->orderBy('id');
+    }
+
+    /** Phase 24: the evidence recorded when the delivery was completed. */
+    public function deliveryProof(): HasOne
+    {
+        return $this->hasOne(DeliveryProof::class);
+    }
+
+    /** Phase 24: problems reported against this delivery. */
+    public function deliveryExceptions(): HasMany
+    {
+        return $this->hasMany(DeliveryException::class)->latest('reported_at');
+    }
+
+    /** An assignment is active until the delivery reaches a terminal state. */
+    public function hasActiveAssignment(): bool
+    {
+        return in_array($this->dispatch_status, [
+            self::DISPATCH_ASSIGNED, self::DISPATCH_COLLECTED, self::DISPATCH_IN_TRANSIT,
+        ], true);
     }
 
     /** Phase 23: the configured station this job is assigned to, when one exists. */
