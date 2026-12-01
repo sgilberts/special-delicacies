@@ -17,8 +17,10 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('orders', function (Blueprint $table) {
+            // MySQL cannot drop an index that a foreign key still depends on.
+            $table->dropForeign(['customer_id']);
             $table->dropIndex('orders_customer_created_index');
-            $table->dropConstrainedForeignId('customer_id');
+            $table->dropColumn('customer_id');
         });
     }
 };

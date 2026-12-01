@@ -383,6 +383,10 @@ class BusinessIntelligenceTest extends TestCase
             ->json('data');
 
         $updated = collect($after['anomalies'])->firstWhere('key', $anomaly['key']);
+        // Acknowledgement records a review; it does not resolve or remove the indicator.
+        $this->assertNotNull($updated);
+        $this->assertSame($anomaly['severity'], $updated['severity']);
+        $this->assertSame($anomaly['rule'], $updated['rule']);
         $this->assertNotNull($updated['acknowledgement']);
         $this->assertSame('Reviewed with the manager', $updated['acknowledgement']['note']);
     }
