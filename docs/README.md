@@ -55,3 +55,10 @@ Files named `PHASE-*.md` preserve decisions and implementation details from thei
 - [Phase 20 Loyalty Rules](PHASE-20-LOYALTY-RULES.md) — Approved earning basis and rate, reversal on confirmed refunds, expiry and adjustment state, the disabled reward catalogue, ledger model and tests.
 - [Phase 20 API](PHASE-20-API.md) — Every implemented customer and admin endpoint with its permission, parameters and enforced rule.
 - [Phase 20 Implementation Report](PHASE-20-IMPLEMENTATION-REPORT.md) — What shipped, migrations, services, permissions, frontend routes, SQLite/MySQL test results, browser evidence, limitations and cleanup.
+
+## Phase 21 — Inventory, procurement and supplier management (discovery)
+
+- [Phase 21 Discovery and Design](PHASE-21-DISCOVERY-AND-DESIGN.md) — Verified baseline, absence of any existing stock/supplier module, proposed inventory/procurement/supplier models, stock movement and procurement lifecycles, batch/expiry, stock-count concurrency, demand and financial integration, permission model, migration and test strategy, honest recovery status, risks.
+- [Phase 21 Owner Decision Register](PHASE-21-OWNER-DECISIONS.md) — S1–S14, P1–P9, R1, T1 (25 decisions): question, options, consequences, recommended default, blocked capability, independent-continuation status and approval record. All rows open.
+- [Phase 21 Implementation Plan](PHASE-21-IMPLEMENTATION-PLAN.md) — Gates before the first migration, work packages P21.1–P21.10 with migrations, permissions, APIs, frontend, tests and exit criteria, sequence, database strategy and definition of done.
+- [Phase 21 Dependency Register](PHASE-21-DEPENDENCY-REGISTER.md) — Verified internal dependencies, forward dependencies (Phase 22 recipes, Phase 25 payables), decision gates, operational/environment dependencies, integration contracts, blockers and work-package matrix.
