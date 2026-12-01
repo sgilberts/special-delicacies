@@ -40,6 +40,19 @@ class ReservationConcurrencyTest extends TestCase
         Artisan::call('migrate:fresh', ['--force' => true]);
     }
 
+    protected function tearDown(): void
+    {
+        // Nothing in these cases is rolled back: their fixtures are committed so
+        // forked workers can see them. Left in place, those rows leak into later
+        // test classes in the same process (duplicate keys and inflated record
+        // counts), so the disposable schema is rebuilt once more after the case.
+        if (DB::connection()->getDriverName() === 'mysql') {
+            Artisan::call('migrate:fresh', ['--force' => true]);
+        }
+
+        parent::tearDown();
+    }
+
     /**
      * Run every callable in its own process, released by a shared barrier.
      *

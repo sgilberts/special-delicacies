@@ -62,7 +62,7 @@ export default function CustomerPaymentsPage() {
     {payments.length === 0
       ? <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={{ borderColor: "var(--color-border)" }}>No verified payments are available yet.</p>
       : <ul className="space-y-3 print:hidden">{payments.map(payment => <li key={payment.id}>
-          <button disabled={busy} onClick={() => void openReceipt(payment)} className="grid w-full gap-2 rounded-xl border bg-[var(--color-surface)] p-4 text-left text-[var(--color-text)] hover:border-[var(--color-accent)] disabled:opacity-60" style={{ borderColor: receipt?.id === payment.id ? "var(--color-accent)" : "var(--color-border)" }}>
+          <button disabled={busy} onClick={() => void openReceipt(payment)} className={`grid w-full gap-2 rounded-xl border bg-[var(--color-surface)] p-4 text-left text-[var(--color-text)] disabled:opacity-60 ${receipt?.id === payment.id ? "border-[var(--color-accent)]" : "border-[var(--color-border)] hover:border-[var(--color-accent)]"}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div><p className="font-bold">{payment.receipt_reference}</p><p className="text-xs text-[var(--color-text-secondary)]">{payment.payment_date ? new Date(payment.payment_date).toLocaleString() : "—"} · {payment.provider ?? "payment"} {payment.payment_method ? `· ${payment.payment_method}` : ""}</p></div>
               <div className="text-right"><p className="font-bold">{payment.currency} {payment.amount}</p><p className="text-xs capitalize text-[var(--color-text-secondary)]">{payment.status} · {payment.documents.length} invoice{payment.documents.length === 1 ? "" : "s"}</p></div>

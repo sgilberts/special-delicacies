@@ -1,12 +1,14 @@
 # PHASE 16 — QUOTATIONS, INVOICING AND ADVANCED PAYMENTS
 ## COMPLETION REPORT (P16.1 – P16.9)
 
-**Date:** 2026-11-30
+**Date:** 2026-11-30 (follow-up verification 2026-12-01)
 **Branch:** `financial-workflow-integration`
 **Design:** `docs/PHASE-16-QUOTATIONS-INVOICING-AND-ADVANCED-PAYMENTS-DESIGN.md`
 **Phase 17:** not started.
 
 Every status below is one of: **implemented and verified**, **implemented but not tested**, **tested with provider fakes**, **tested against real sandbox services**, **not verified**, **blocked by owner decision**. Nothing is reported as verified unless a command or capture in this session showed it.
+
+**Follow-up, 2026-12-01.** The two technical items this report listed as open are closed. The MySQL 8.4 suite now runs in a single process with the Phase 15 concurrency test included (749 tests, 0 failures) after that test was changed to rebuild its disposable schema on teardown (§21). Dark-theme rendering of both new surfaces was captured in the running app, which exposed and fixed a contrast defect on the selected receipts row (§23). No commercial-document, payment or allocation behaviour changed.
 
 ---
 
@@ -80,6 +82,8 @@ Confirmed: `refund_requests`/`refund_events` lifecycle with provider idempotency
 | `backend/routes/api.php` | Two customer receipt routes |
 | `frontend/src/App.tsx` | `/account/payments` route |
 | `frontend/src/pages/customer/CustomerAccountPage.tsx` | "Payments & receipts" link |
+| `frontend/src/pages/customer/CustomerPaymentsPage.tsx` | Selected-payment highlight moved from an inline accent style to a border class (see §23) |
+| `backend/tests/Feature/ReservationConcurrencyTest.php` | Rebuilds the disposable schema after every case so committed fixtures cannot leak into later tests (see §21) |
 | `frontend/src/pages/admin/AdminCommercialDocumentsPage.tsx` | Amendment reason prompt, "Amend schedule" label, remainder help text |
 | `docs/IMPLEMENTATION-LOG.md` | Phase 16 entry |
 
@@ -230,11 +234,10 @@ Status: **implemented and verified** (backend enforcement; the frontend only hid
 
 Engine: **MySQL 8.4** (`mysql:8.4` service), disposable database `special_delicacies_mysql_test` (guarded as an approved `_test` database by `Tests\TestCase`).
 
-- Full suite on MySQL with the Phase 15 concurrency test included: 24 errors + 10 failures.
-- Full suite on MySQL **excluding** `ReservationConcurrencyTest`: **744 tests, 4319 assertions, all passing**.
+- Full suite on MySQL, single process, concurrency test included: **749 tests, 4331 assertions, 0 errors, 0 failures** (`vendor/bin/phpunit -c phpunit.mysql.xml`, 8m16s).
 - `ReservationConcurrencyTest` alone on MySQL: **5 tests, 12 assertions, passing**.
 
-Cause of the discrepancy (diagnosed, not guessed): `ReservationConcurrencyTest` must commit rows so its forked processes can see them, and those committed rows (e.g. `reservation_categories.code = 'table'`) leak into later tests in the same process, producing duplicate-key errors and inflated counts. This is a **pre-existing isolation characteristic of the opt-in MySQL run in a Phase 15 test**, not a Phase 16 regression — the failing set is exactly the tests that require a clean slate, and they pass in isolation. It was left unchanged because Phase 16 must not modify unrelated modules; it is listed as a known defect (§27).
+The first full MySQL run of this phase reproduced 24 errors + 10 failures. Cause (reproduced, not guessed): `ReservationConcurrencyTest` must commit rows so its forked processes can see them, and those committed rows leaked into later test classes in the same process, producing duplicate-key errors and inflated counts in the Stage 4B deposit suites. Fixed at the source in that test: it now rebuilds the disposable schema in `tearDown()` as well as in `setUp()`, so a committed fixture cannot outlive its own case. After the change the whole suite runs in one process with no exclusions and no failures.
 
 Phase 16 itself adds no locking path: schedule writes reuse the existing `lockForUpdate()` document lock, and receipts are read-only.
 
@@ -257,7 +260,9 @@ Tablet was not captured separately; the pages are fluid between the mobile and d
 ## 23. Light, Dark and System theme verification
 
 - **Light / System (resolved to light):** verified in the captures above; both new surfaces use only the shared `--color-*` tokens.
-- **Dark:** the header theme control was driven and the document root switched to `data-theme="dark"` (asserted), but the dark-mode capture of the receipt did not complete before the verification call timed out (a subsequent attempt hit the app's login throttle). **Dark-mode rendering of the new surfaces is therefore not visually verified.** No hard-coded colour was added outside the print stylesheet, which intentionally forces black-on-white for printing.
+- **Dark:** verified in the running app by driving the application's own theme control until `document.documentElement.dataset.theme === "dark"` (asserted) and capturing both new surfaces. The customer receipt panel renders on `--color-surface` `#29211c` with `--color-text` `#f5eee5` and an accent heading `#d58c63`; the staff payment-schedule panel renders the two milestones ("Deposit · 30% · Due 2026-12-07 — GHS 150.00 · Paid", "Balance · Due 2026-12-30 — GHS 350.00 · Partially Paid"), the settled/outstanding summary and the "Amend schedule" action with a readable heading colour `rgb(245, 238, 229)`. No hard-coded colour exists outside the print stylesheet, which intentionally forces black-on-white for printing.
+
+**Defect found and fixed during this check.** The selected payment row on the receipts page was rendering as a light card in dark mode. Cause: `index.css` raises any button whose inline `style` attribute mentions the accent token (`button[style*="var(--color-accent)"]`) to a filled accent surface with `!important`. The row used an inline `borderColor: var(--color-accent)` for its selected state, so it was caught by that rule, while its secondary text kept the dark-theme `--color-text-secondary` (`#c5b5a8`) — light grey on light peach. The selected state is now a border class (`border-[var(--color-accent)]`) instead of an inline style, which the rule no longer matches. Verified afterwards: the row keeps `background-color: rgb(41, 33, 28)` with `color: rgb(245, 238, 229)` and secondary text `rgb(197, 181, 168)`. `npm run build` still passes.
 
 ---
 
@@ -266,7 +271,7 @@ Tablet was not captured separately; the pages are fluid between the mobile and d
 All existing suites were run unchanged and none was weakened or removed:
 
 - SQLite: 749 tests / 4319 assertions, 0 failures.
-- MySQL 8.4: 744 tests / 4319 assertions, 0 failures (with the Phase 15 concurrency test run separately, see §21).
+- MySQL 8.4: 749 tests / 4331 assertions, 0 failures, single process, no exclusions (see §21).
 - Frontend unit suites and the production build pass.
 
 Covered areas include Stage 3 commercial documents, Stage 4A allocation, Stage 4B credit/deposits, Stage 4C refunds/credit notes/reversals, Phase 12 catering, Phase 13 corporate, Phase 14 school, Phase 15 reservations.
@@ -298,14 +303,15 @@ Covered areas include Stage 3 commercial documents, Stage 4A allocation, Stage 4
 
 ## 27. Known defects and limitations
 
-1. **MySQL full-suite isolation (pre-existing, Phase 15 test).** `ReservationConcurrencyTest` commits rows that leak into later tests, producing 24 errors + 10 failures in a single-process MySQL run. Excluding it, the suite is clean; the test itself passes in isolation. Not fixed, to avoid touching an unrelated module.
-2. **Dark theme rendering not visually verified** for the new surfaces (§23).
-3. **Schedule amendment gesture not automated** — the reason prompt is a native dialog (§17).
-4. **No real email delivery** — notifications reach the mail transport only; no real customer was emailed.
-5. **No SMS** — no approved provider is configured; nothing was faked.
-6. **No automatic reminders, penalty or forfeiture logic** — deliberately absent pending owner policy.
-7. **No multi-document automatic allocation** — the existing manual allocation across eligible documents is preserved; no automatic cross-document rule was added.
-8. Pre-existing, unrelated: the public `/content` polling loop still runs on pages that fetch site content.
+1. **Schedule amendment gesture not automated** — the reason prompt is a native dialog (§17); the amendment path itself is covered by the backend test.
+2. **No real email delivery** — notifications reach the mail transport only; no real customer was emailed.
+3. **No SMS** — no approved provider is configured; nothing was faked.
+4. **No automatic reminders, penalty or forfeiture logic** — deliberately absent pending owner policy.
+5. **No multi-document automatic allocation** — the existing manual allocation across eligible documents is preserved; no automatic cross-document rule was added.
+6. **Same inline-accent pattern in older admin surfaces.** The `index.css` rule described in §23 also catches pre-existing buttons that put `var(--color-accent)` in an inline style (for example the document register rows on the staff documents page). They are outside this phase's scope and were not changed; the Phase 16 receipts row was fixed because it is a new surface.
+7. Pre-existing, unrelated: the public `/content` polling loop still runs on pages that fetch site content.
+
+Two defects reported in the first version of this report are now closed: the MySQL full-suite isolation failure (§21) and the unverified dark-theme rendering, which also surfaced and fixed the receipts-row contrast defect (§23).
 
 ---
 
@@ -317,13 +323,13 @@ Phase 17 (Production Planning and Fulfilment) was **not started**. No production
 
 ## Final acceptance classification
 
-**CONDITIONALLY READY**
+**READY FOR OWNER ACCEPTANCE — no open technical defect in this phase**
 
-The core Phase 16 workflows are implemented on the existing architecture and verified: staged payment milestones with server-side rounding, auditable schedule amendments, customer receipts and payment history with organisation permission scoping, issue notifications through the existing mail path, and a derived deposit/balance schedule for reservations that changes no policy value. The full backend suite passes on SQLite (749 tests) and on MySQL 8.4 (744 tests, plus the concurrency suite separately), the frontend builds and its tests pass, and both changed surfaces were checked in the running app.
+The core Phase 16 workflows are implemented on the existing architecture and verified: staged payment milestones with server-side rounding, auditable schedule amendments, customer receipts and payment history with organisation permission scoping, issue notifications through the existing mail path, and a derived deposit/balance schedule for reservations that changes no policy value. The full backend suite passes in a single process on SQLite (749 tests) and on MySQL 8.4 (749 tests), the frontend builds and its tests pass, and both changed surfaces were checked in the running app in light and dark.
 
-The classification is not READY FOR OWNER ACCEPTANCE because:
+What still needs the owner is policy and production configuration, not implementation:
 - seven owner decisions remain open (§26), including every deposit, deadline, reminder and penalty policy;
-- dark-theme rendering of the new surfaces is not visually verified;
-- the MySQL full-suite run still carries a pre-existing isolation defect from a Phase 15 concurrency test.
+- real customer email and SMS delivery need the production mail configuration and an approved SMS provider (§15, P16-DEC-06);
+- payment-schedule reminders, late-payment handling and deposit forfeiture stay unimplemented until those decisions exist.
 
 **Phase 16 is not marked accepted.** The project owner decides.
