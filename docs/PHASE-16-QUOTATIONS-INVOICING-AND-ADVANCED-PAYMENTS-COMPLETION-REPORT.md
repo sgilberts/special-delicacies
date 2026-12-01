@@ -454,7 +454,26 @@ The staff session token lives in `sessionStorage` by design, so a **refresh** in
 
 **Still not registered routes:** `/admin/organisations`, `/quotations` and `/invoices`. The router serves those screens at `/account/organisations`, `/admin/commercial-documents`, `/admin/financials`, `/account/documents` and `/account/payments`. Those three URLs render the application's not-found page instead of an infrastructure 404; adding aliases would be a new route decision, not a routing fix.
 
-**Remaining limitation (unchanged from §29.9):** the Nginx rule has to be applied once to the ServBay frontend site. The repository carries the rule and now also the command that proves it, but ServBay's virtual-host configuration lives outside the repository. `npm run verify:spa` with `SPA_BASE_URL=https://special-delicacies.local` reports the same 84-route result against the real site once the rule is in place.
+**Remaining limitation (unchanged from §29.9):** the Nginx rule has to be applied once to the ServBay frontend site. The repository carries the rule and now also the command that proves it, but ServBay's virtual-host configuration lives outside the repository. `npm run verify:spa` with `SPA_BASE_URL=https://special-delicacies.local` reports the current 87-route result against the real site once the rule is in place (§29.11).
+
+### 29.11 Re-verification after the Phase 17 routes (2026-12-01)
+
+The router gained three staff workspaces after §29.4–§29.10 were written: `/admin/production`, `/admin/production/packaging` and `/admin/production/dispatch`. No routing configuration changed for them, and none was needed — the fallback rule answers every path the site holds no file for, and `verify:spa` derives its inventory from `src/App.tsx`, so the new routes were picked up automatically.
+
+Re-check performed against HEAD:
+
+| Step | Result |
+|---|---|
+| `npm run build` in `frontend/` (`tsc -b` + Vite + postbuild) | passed; `dist/.htaccess` rewritten |
+| `frontend/dist` served by a stock `nginx:alpine` with the two `location` blocks from `frontend/deploy/nginx/spa-fallback.conf` (only `listen` and `root` adjusted) | served |
+| `npm run verify:spa` (`SPA_BASE_URL` = the Nginx container, `SPA_API_BASE_URL` = the running Laravel API) | **87 / 87 registered routes → 200 `text/html` with the SPA document, 0 failures** |
+| Document assets (`/assets/index-*.js`, `/assets/index-*.css`, `/favicon.svg`, `/icons.svg`) | 200 with the correct content type |
+| Missing assets (`/assets/missing-verify-404.js`, `.css`, `/img/missing-verify-404.png`) | 404, and no SPA document in the body |
+| API separation (`/api/v1/health` 200 JSON, an unknown `/api/v1/*` path 404 JSON) | passed |
+
+The inventory grows with the router — 84 when the script was added, 85 in the hand-written sweep of §29.4, 87 now — so the forward-looking figures below use the current count.
+
+One correction to §29.10: `docs/INSTALLATION-GUIDE.md` §6.4 offered `npm run preview` (Vite's preview server) as an alternative target for `verify:spa`. It is not suitable — measured on this build, `vite preview` answered `/assets/missing-abc123.js` and `/img/missing.png` with `200 text/html` (the SPA document), so the script's missing-asset assertions fail against a correct build. The guide now points the check at a server that applies the Nginx rules, and says why the preview server cannot be used.
 
 ---
 
@@ -464,7 +483,7 @@ The staff session token lives in `sessionStorage` by design, so a **refresh** in
 
 The core Phase 16 workflows are implemented on the existing architecture and verified: staged payment milestones with server-side rounding, auditable schedule amendments, customer receipts and payment history with organisation permission scoping, issue notifications through the existing mail path, and a derived deposit/balance schedule for reservations that changes no policy value. The full backend suite passes in a single process on SQLite (749 tests) and on MySQL 8.4 (749 tests), the frontend builds and its tests pass, and both changed surfaces were checked in the running app in light and dark.
 
-The direct-URL routing defect reported after this phase is fixed and documented in §29: the cause was the frontend site's missing SPA fallback, not React Router. Every one of the routes registered in the router — 84, re-derived from `App.tsx` rather than from a hand-written list (§29.10) — was requested directly against the production build served by Nginx and answered 200 with the SPA document, missing assets still return a genuine 404, the Laravel API is untouched, and unknown paths now render the application's own not-found page. Applying the Nginx rule from `frontend/deploy/nginx/spa-fallback.conf` to the ServBay site is the one remaining step, and it is a deployment action, not a code change.
+The direct-URL routing defect reported after this phase is fixed and documented in §29: the cause was the frontend site's missing SPA fallback, not React Router. Every one of the routes registered in the router — 87 at the time of the re-verification in §29.11, re-derived from `App.tsx` rather than from a hand-written list (§29.10) — was requested directly against the production build served by Nginx and answered 200 with the SPA document, missing assets still return a genuine 404, the Laravel API is untouched, and unknown paths now render the application's own not-found page. Applying the Nginx rule from `frontend/deploy/nginx/spa-fallback.conf` to the ServBay site is the one remaining step, and it is a deployment action, not a code change.
 
 What still needs the owner is policy and production configuration, not implementation:
 - seven owner decisions remain open (§26), including every deposit, deadline, reminder and penalty policy;
