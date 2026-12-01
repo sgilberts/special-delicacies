@@ -90,6 +90,9 @@ export interface ReservationRecord {
   events?: ReservationEventRef[];
   deposit_changes?: ReservationDepositChangeRef[];
   payments?: ReservationPaymentRef[];
+  /** Phase 18: unified milestone timeline and the customer's next step. */
+  timeline?: import("./tracking").TrackingTimelineEvent[];
+  next_step?: string | null;
 }
 
 export interface ReservationPolicy {

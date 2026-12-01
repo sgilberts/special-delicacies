@@ -17,6 +17,7 @@ class CateringPresenter
         private readonly CommercialDocumentPresenter $documents,
         private readonly CommercialDocumentScheduleService $schedules,
         private readonly CateringOrderService $orders,
+        private readonly TrackingTimeline $timeline,
     ) {}
 
     public function present(CateringRequest $catering, string $audience = 'staff'): array
@@ -72,6 +73,11 @@ class CateringPresenter
             ] : null,
             'fulfilment' => $catering->detail ? $this->detail($catering->detail, $staff) : null,
         ];
+
+        // Phase 18: unified milestone timeline for public, customer and staff views.
+        $timeline = $this->timeline->catering($catering);
+        $data['timeline'] = $timeline['events'];
+        $data['next_step'] = $timeline['next_step'];
 
         if ($includeFinancials && $catering->invoice) {
             $data['payment_schedule'] = $this->schedules->summary($catering->invoice);

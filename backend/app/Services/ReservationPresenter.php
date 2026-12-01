@@ -108,6 +108,11 @@ class ReservationPresenter
             ], true),
         ];
 
+        // Phase 18: unified milestone timeline (public-safe: labels and times only).
+        $timeline = app(TrackingTimeline::class)->reservation($reservation);
+        $payload['timeline'] = $timeline['events'];
+        $payload['next_step'] = $timeline['next_step'];
+
         if ($isStaff) {
             $payload['internal_notes'] = $reservation->internal_notes;
             $payload['decision_reason'] = $reservation->decision_reason;

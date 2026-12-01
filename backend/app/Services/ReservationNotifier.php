@@ -32,6 +32,10 @@ class ReservationNotifier
 
     public function customer(Reservation $reservation, string $event, ?string $detail = null): void
     {
+        // Phase 18: every reservation milestone also lands in the customer's
+        // notification centre. The e-mail below is still the single e-mail.
+        app(LifecycleNotifier::class)->reservationEvent($reservation, $event, $detail);
+
         $email = $reservation->contact_email;
         if (! $email) {
             return;

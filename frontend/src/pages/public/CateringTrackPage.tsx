@@ -3,6 +3,8 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { CalendarDays, CheckCircle2, Clock3, MapPin, Users } from "lucide-react";
 import api from "@/lib/api";
 import customerApi from "@/lib/customerApi";
+import type { TrackingTimelineEvent } from "@/types/tracking";
+import TrackingTimeline from "@/components/customer/TrackingTimeline";
 
 type Line = { description: string; quantity: string; unit_price: string | null; line_total: string | null };
 type Document = { document_number: string; status: string; revision?: number; expiry_date: string | null; total: string | null; currency: string; terms: string | null; lines: Line[] };
@@ -28,6 +30,9 @@ type Request = {
   fulfilment: { stage: string; next_stages?: string[] } | null;
   payment_schedule?: { total: string; settled_amount: string; outstanding_balance: string; schedules: ScheduleRow[] };
   history: { action: string; created_at: string }[];
+  // Phase 18: authoritative milestone timeline and the customer's next step.
+  timeline?: TrackingTimelineEvent[];
+  next_step?: string | null;
 };
 
 const field = "min-h-11 w-full rounded-xl border bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]";
@@ -212,19 +217,15 @@ export default function CateringTrackPage() {
             </section>
           )}
 
-          {request.history.length > 0 && (
-            <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={border}>
-              <h3 className="text-lg font-bold text-[var(--color-text)]">Activity</h3>
-              <ul className="mt-3 space-y-2 text-sm">
-                {request.history.map((event, index) => (
-                  <li key={`${event.action}-${index}`} className="flex justify-between gap-3 text-[var(--color-text-secondary)]">
-                    <span className="capitalize">{event.action.replace(/_/g, " ")}</span>
-                    <span>{new Date(event.created_at).toLocaleString()}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={border}>
+            <h3 className="text-lg font-bold text-[var(--color-text)]">Activity</h3>
+            {request.next_step && <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{request.next_step}</p>}
+            <div className="mt-3">
+              <TrackingTimeline
+                events={request.timeline ?? request.history.map((event, index) => ({ key: `${event.action}-${index}`, at: event.created_at, label: event.action.replace(/_/g, " ") }))}
+              />
+            </div>
+          </section>
         </div>
       )}
     </main>

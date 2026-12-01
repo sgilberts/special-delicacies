@@ -364,7 +364,9 @@ class OrderService
         // 1. Authorize transition based on granular operational permissions
         $this->authorizeStatusTransition($newStatus, $user);
 
-        $updated = DB::transaction(function () use ($order, $newStatus, $user, $note) {
+        $previousStatus = $order->status;
+
+        $updated = DB::transaction(function () use ($order, $newStatus, $user, $note, &$previousStatus) {
             // Lock order row for update to prevent concurrent conflicting transitions
             /** @var Order $lockedOrder */
             $lockedOrder = Order::lockForUpdate()->with(['items', 'table'])->findOrFail($order->id);
@@ -434,6 +436,10 @@ class OrderService
             app(PaymentTransactionService::class)->cancelPending($updated);
         }
         event(new OrderTrackingUpdated($updated));
+
+        // Phase 18: describe the committed status change to the customer. A
+        // delivery problem never rolls back or blocks the operational change.
+        app(LifecycleNotifier::class)->orderStatusChanged($updated, $previousStatus);
 
         // Phase 17: production work follows the canonical order status. This is a
         // follow-on reconciliation only — it never changes a financial record and

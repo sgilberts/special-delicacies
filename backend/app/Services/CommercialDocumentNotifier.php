@@ -29,6 +29,10 @@ class CommercialDocumentNotifier
     /** Notify the customer that a document has been issued. Returns whether a message was handed to the mailer. */
     public function issued(CommercialDocument $document): bool
     {
+        // Phase 18: record the issue in the customer's notification centre and
+        // communication history before attempting the existing e-mail.
+        app(LifecycleNotifier::class)->documentIssued($document);
+
         $email = $document->customer?->email;
         if (! $email) {
             return false;

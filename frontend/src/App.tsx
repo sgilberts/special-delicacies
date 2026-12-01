@@ -63,6 +63,7 @@ const CustomerProtectedRoute = lazy(() => import("@/pages/customer/CustomerProte
 const OrganisationsPage = lazy(() => import("@/pages/customer/OrganisationsPage"));
 const OrganisationDetailPage = lazy(() => import("@/pages/customer/OrganisationDetailPage"));
 const CustomerDocumentsPage = lazy(() => import("@/pages/customer/CustomerDocumentsPage"));
+const NotificationCentrePage = lazy(() => import("@/pages/customer/NotificationCentrePage"));
 const CustomerPaymentsPage = lazy(() => import("@/pages/customer/CustomerPaymentsPage"));
 const CustomerDocumentDetailPage = lazy(() => import("@/pages/customer/CustomerDocumentDetailPage"));
 const CustomerCateringPage = lazy(() => import("@/pages/customer/CustomerCateringPage"));
@@ -123,6 +124,7 @@ function App() {
         <Route path="account/organisations/:organisationId" element={<CustomerProtectedRoute><OrganisationDetailPage /></CustomerProtectedRoute>} />
         <Route path="account/addresses" element={<CustomerProtectedRoute><CustomerAddressesPage /></CustomerProtectedRoute>} />
         <Route path="account/deposits" element={<CustomerProtectedRoute><CustomerDepositsPage /></CustomerProtectedRoute>} />
+        <Route path="account/notifications" element={<CustomerProtectedRoute><NotificationCentrePage /></CustomerProtectedRoute>} />
         <Route path="account/documents" element={<CustomerProtectedRoute><CustomerDocumentsPage /></CustomerProtectedRoute>} />
         <Route path="account/payments" element={<CustomerProtectedRoute><CustomerPaymentsPage /></CustomerProtectedRoute>} />
         <Route path="account/documents/:documentType/:documentId" element={<CustomerProtectedRoute><CustomerDocumentDetailPage /></CustomerProtectedRoute>} />
