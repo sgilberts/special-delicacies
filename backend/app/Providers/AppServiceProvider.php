@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Contracts\SmsOtpDelivery;
+use App\Services\Intelligence\Assistant\Contracts\AssistantNarrator;
+use App\Services\Intelligence\Assistant\DeterministicNarrator;
 use App\Services\Sms\ArkeselSmsOtpDelivery;
 use App\Services\UnavailableSmsOtpDelivery;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -38,6 +40,10 @@ class AppServiceProvider extends ServiceProvider
 
             return new UnavailableSmsOtpDelivery();
         });
+
+        // Phase 27: the default assistant narrator is deterministic and local.
+        // An approved external provider would bind its own implementation here.
+        $this->app->bind(AssistantNarrator::class, DeterministicNarrator::class);
     }
 
     /**

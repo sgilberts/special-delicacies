@@ -39,6 +39,13 @@ use App\Http\Controllers\Api\V1\Admin\MenuPriceController;
 use App\Http\Controllers\Api\V1\Admin\KitchenController;
 use App\Http\Controllers\Api\V1\Admin\ProductionController;
 use App\Http\Controllers\Api\V1\Admin\ReportingController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\AnomalyController as IntelligenceAnomalyController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\ForecastController as IntelligenceForecastController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\IntelligenceDashboardController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\ManagementAssistantController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\MenuPlanningController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\ReservationTrendController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\SalesInsightController;
 use App\Http\Controllers\Api\V1\Admin\RestaurantSettingController;
 use App\Http\Controllers\Api\V1\Admin\ReverbController;
 use App\Http\Controllers\Api\V1\AuthController;
@@ -1357,6 +1364,60 @@ Route::prefix('v1')->group(function () {
         // granular reporting permission. Exports require the report permission
         // AND reports.export (two middleware entries, so both must pass).
         // No role is granted these automatically except Super Admin.
+        // Phase 27: AI-assisted forecasting and business intelligence. Every
+        // endpoint is protected by its own intelligence permission; the
+        // assistant re-checks each reporting tool's permission before it runs.
+        Route::prefix('admin/intelligence')->group(function () {
+            Route::get('/dashboard', [IntelligenceDashboardController::class, 'show'])
+                ->middleware('permission:business_intelligence.dashboard.view');
+
+            Route::post('/ingredient-forecast', [IntelligenceForecastController::class, 'ingredient'])
+                ->middleware(['permission:forecasting.ingredients.view', 'throttle:20,1']);
+            Route::get('/ingredient-forecast/export', [IntelligenceForecastController::class, 'exportIngredient'])
+                ->middleware(['permission:forecasting.ingredients.view', 'permission:business_intelligence.forecasts.export']);
+
+            Route::post('/production-forecast', [IntelligenceForecastController::class, 'production'])
+                ->middleware(['permission:forecasting.production.view', 'throttle:20,1']);
+            Route::get('/production-forecast/export', [IntelligenceForecastController::class, 'exportProduction'])
+                ->middleware(['permission:forecasting.production.view', 'permission:business_intelligence.forecasts.export']);
+
+            Route::post('/purchasing-suggestions', [IntelligenceForecastController::class, 'purchasing'])
+                ->middleware(['permission:forecasting.purchasing.view', 'throttle:20,1']);
+            Route::get('/purchasing-suggestions/export', [IntelligenceForecastController::class, 'exportPurchasing'])
+                ->middleware(['permission:forecasting.purchasing.view', 'permission:business_intelligence.forecasts.export']);
+
+            Route::get('/menu-planning', [MenuPlanningController::class, 'show'])
+                ->middleware('permission:forecasting.menu.view');
+            Route::get('/sales', [SalesInsightController::class, 'sales'])
+                ->middleware('permission:business_intelligence.sales.view');
+            Route::get('/profitability', [SalesInsightController::class, 'profitability'])
+                ->middleware('permission:business_intelligence.profitability.view');
+            Route::get('/reservations', [ReservationTrendController::class, 'reservations'])
+                ->middleware('permission:business_intelligence.reservations.view');
+            Route::get('/events', [ReservationTrendController::class, 'events'])
+                ->middleware('permission:business_intelligence.events.view');
+
+            Route::get('/anomalies', [IntelligenceAnomalyController::class, 'index'])
+                ->middleware('permission:business_intelligence.anomalies.view');
+            Route::post('/anomalies/{key}/acknowledge', [IntelligenceAnomalyController::class, 'acknowledge'])
+                ->middleware(['permission:business_intelligence.anomalies.view', 'throttle:30,1']);
+
+            Route::post('/assistant/ask', [ManagementAssistantController::class, 'ask'])
+                ->middleware(['permission:business_intelligence.ai_assistant.use', 'throttle:20,1']);
+            Route::get('/assistant/history', [ManagementAssistantController::class, 'history'])
+                ->middleware('permission:business_intelligence.ai_assistant.use');
+            Route::get('/assistant/status', [ManagementAssistantController::class, 'status'])
+                ->middleware('permission:business_intelligence.ai_assistant.use');
+
+            Route::get('/forecast-history', [IntelligenceForecastController::class, 'history'])
+                ->middleware('permission:business_intelligence.view');
+            Route::get('/forecast-history/{run}', [IntelligenceForecastController::class, 'showRun'])
+                ->whereNumber('run')
+                ->middleware('permission:business_intelligence.view');
+            Route::get('/forecast-accuracy', [IntelligenceForecastController::class, 'accuracy'])
+                ->middleware('permission:business_intelligence.view');
+        });
+
         Route::prefix('admin/reports')->group(function () {
             Route::get('/overview', [ReportingController::class, 'overview'])
                 ->middleware('permission:reports.dashboard.view');

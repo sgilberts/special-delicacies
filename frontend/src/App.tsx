@@ -141,6 +141,17 @@ const AdminRecipeDetailPage = lazy(() => import("@/pages/admin/AdminRecipeDetail
 const AdminIngredientRequirementsPage = lazy(() => import("@/pages/admin/AdminIngredientRequirementsPage"));
 const AdminProductionIssuesPage = lazy(() => import("@/pages/admin/AdminProductionIssuesPage"));
 
+// Phase 27: AI-assisted forecasting and business intelligence.
+const AdminIntelligenceDashboardPage = lazy(() => import("@/pages/admin/AdminIntelligenceDashboardPage"));
+const AdminIngredientForecastPage = lazy(() => import("@/pages/admin/AdminIngredientForecastPage"));
+const AdminProductionForecastPage = lazy(() => import("@/pages/admin/AdminProductionForecastPage"));
+const AdminPurchasingSuggestionsPage = lazy(() => import("@/pages/admin/AdminPurchasingSuggestionsPage"));
+const AdminMenuPlanningPage = lazy(() => import("@/pages/admin/AdminMenuPlanningPage"));
+const AdminSalesInsightPage = lazy(() => import("@/pages/admin/AdminSalesInsightPage"));
+const AdminReservationTrendsPage = lazy(() => import("@/pages/admin/AdminReservationTrendsPage"));
+const AdminAnomaliesPage = lazy(() => import("@/pages/admin/AdminAnomaliesPage"));
+const AdminIntelligenceAssistantPage = lazy(() => import("@/pages/admin/AdminIntelligenceAssistantPage"));
+
 function App() {
   const location = useLocation();
   return (
@@ -293,6 +304,17 @@ function App() {
         <Route path="contracts" element={<ProtectedRoute requiredPermissions={["contracts.view"]}><AdminContractsPage /></ProtectedRoute>} />
         <Route path="recurring-meals" element={<ProtectedRoute requiredPermissions={["recurring_meals.view"]}><AdminRecurringMealsPage /></ProtectedRoute>} />
         <Route path="payment-allocations" element={<ProtectedRoute requiredPermissions={["financials.allocations.view", "financials.allocations.manage"]}><AdminPaymentAllocationsPage /></ProtectedRoute>} />
+        {/* Phase 27: forecasting and business intelligence. Each route carries
+            the same permission its API endpoint requires. */}
+        <Route path="intelligence" element={<ProtectedRoute requiredPermissions={["business_intelligence.dashboard.view"]}><AdminIntelligenceDashboardPage /></ProtectedRoute>} />
+        <Route path="intelligence/ingredient-forecast" element={<ProtectedRoute requiredPermissions={["forecasting.ingredients.view"]}><AdminIngredientForecastPage /></ProtectedRoute>} />
+        <Route path="intelligence/production-forecast" element={<ProtectedRoute requiredPermissions={["forecasting.production.view"]}><AdminProductionForecastPage /></ProtectedRoute>} />
+        <Route path="intelligence/purchasing-suggestions" element={<ProtectedRoute requiredPermissions={["forecasting.purchasing.view"]}><AdminPurchasingSuggestionsPage /></ProtectedRoute>} />
+        <Route path="intelligence/menu-planning" element={<ProtectedRoute requiredPermissions={["forecasting.menu.view"]}><AdminMenuPlanningPage /></ProtectedRoute>} />
+        <Route path="intelligence/sales" element={<ProtectedRoute requiredPermissions={["business_intelligence.sales.view"]}><AdminSalesInsightPage /></ProtectedRoute>} />
+        <Route path="intelligence/reservations" element={<ProtectedRoute requiredPermissions={["business_intelligence.reservations.view", "business_intelligence.events.view"]}><AdminReservationTrendsPage /></ProtectedRoute>} />
+        <Route path="intelligence/anomalies" element={<ProtectedRoute requiredPermissions={["business_intelligence.anomalies.view"]}><AdminAnomaliesPage /></ProtectedRoute>} />
+        <Route path="intelligence/assistant" element={<ProtectedRoute requiredPermissions={["business_intelligence.ai_assistant.use"]}><AdminIntelligenceAssistantPage /></ProtectedRoute>} />
         <Route path="customer-credit" element={<ProtectedRoute requiredPermissions={["financials.deposits.view", "financials.deposits.manage", "financials.customer_credit.view", "financials.customer_credit.manage"]}><AdminCustomerCreditPage /></ProtectedRoute>} />
         <Route path="commercial-documents" element={<ProtectedRoute requiredPermissions={["commercial_documents.view"]}><AdminCommercialDocumentsPage /></ProtectedRoute>} />
         <Route path="catering" element={<ProtectedRoute requiredPermissions={["catering.requests.view", "catering.orders.view", "catering.production.view", "catering.quotations.manage"]}><AdminCateringPage /></ProtectedRoute>} />
