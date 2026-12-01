@@ -376,6 +376,12 @@ class RoleAndPermissionSeeder extends Seeder
                         && ! str_starts_with($slug, 'chat.')
                         && ! str_starts_with($slug, 'customers.')
                         && ! str_starts_with($slug, 'reports.')
+                        // Phase 21: inventory, procurement and supplier authority is
+                        // granted deliberately, never to every administrator by
+                        // default (decision 22.1).
+                        && ! str_starts_with($slug, 'inventory.')
+                        && ! str_starts_with($slug, 'procurement.')
+                        && ! str_starts_with($slug, 'suppliers.')
                         && $slug !== 'reverb.monitor'
                 )),
             ],

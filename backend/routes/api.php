@@ -80,6 +80,19 @@ use App\Http\Middleware\EnsureCustomerAccount;
 use App\Http\Middleware\EnsureCustomerFullyVerified;
 use App\Http\Middleware\EnsureStaffAccount;
 use App\Http\Middleware\EnsureOrganisationPermission;
+use App\Http\Controllers\Api\V1\Admin\Inventory\InventoryReportController;
+use App\Http\Controllers\Api\V1\Admin\Inventory\StockBatchController;
+use App\Http\Controllers\Api\V1\Admin\Inventory\StockCatalogueController;
+use App\Http\Controllers\Api\V1\Admin\Inventory\StockCountController;
+use App\Http\Controllers\Api\V1\Admin\Inventory\StockItemController;
+use App\Http\Controllers\Api\V1\Admin\Inventory\StockMovementController;
+use App\Http\Controllers\Api\V1\Admin\Inventory\StockTransferController;
+use App\Http\Controllers\Api\V1\Admin\Procurement\GoodsReceiptController;
+use App\Http\Controllers\Api\V1\Admin\Procurement\ProcurementReportController;
+use App\Http\Controllers\Api\V1\Admin\Procurement\PurchaseOrderController;
+use App\Http\Controllers\Api\V1\Admin\Procurement\PurchaseRequisitionController;
+use App\Http\Controllers\Api\V1\Admin\Procurement\SupplierController;
+use App\Http\Controllers\Api\V1\Admin\Procurement\SupplierInvoiceController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -1033,6 +1046,169 @@ Route::prefix('v1')->group(function () {
                 Route::get('/'.$report.'/export.csv', [ReportingController::class, $method])
                     ->middleware(['permission:'.$permission, 'permission:reports.export']);
             }
+        });
+
+        // Phase 21: inventory, procurement and suppliers. Every endpoint carries
+        // its own permission; separation of duties is enforced in the services
+        // because the permission middleware is OR-based.
+        Route::prefix('admin/inventory')->group(function () {
+            Route::get('/catalogue/units', [StockCatalogueController::class, 'units'])
+                ->middleware('permission:inventory.view');
+            Route::get('/catalogue/items-for-selection', [StockCatalogueController::class, 'itemsForSelection'])
+                ->middleware('permission:inventory.view');
+            Route::get('/catalogue/categories', [StockCatalogueController::class, 'categories'])
+                ->middleware('permission:inventory.view');
+            Route::post('/catalogue/categories', [StockCatalogueController::class, 'storeCategory'])
+                ->middleware(['permission:inventory.manage_items', 'throttle:30,1']);
+            Route::put('/catalogue/categories/{id}', [StockCatalogueController::class, 'updateCategory'])
+                ->whereNumber('id')->middleware(['permission:inventory.manage_items', 'throttle:30,1']);
+            Route::get('/catalogue/locations', [StockCatalogueController::class, 'locations'])
+                ->middleware('permission:inventory.view');
+            Route::post('/catalogue/locations', [StockCatalogueController::class, 'storeLocation'])
+                ->middleware(['permission:inventory.manage_locations', 'throttle:20,1']);
+            Route::put('/catalogue/locations/{id}', [StockCatalogueController::class, 'updateLocation'])
+                ->whereNumber('id')->middleware(['permission:inventory.manage_locations', 'throttle:20,1']);
+            Route::post('/catalogue/locations/{id}/deactivate', [StockCatalogueController::class, 'deactivateLocation'])
+                ->whereNumber('id')->middleware(['permission:inventory.manage_locations', 'throttle:20,1']);
+
+            Route::get('/items', [StockItemController::class, 'index'])->middleware('permission:inventory.view');
+            Route::post('/items', [StockItemController::class, 'store'])
+                ->middleware(['permission:inventory.manage_items', 'throttle:30,1']);
+            Route::get('/items/{id}', [StockItemController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:inventory.view');
+            Route::put('/items/{id}', [StockItemController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:inventory.manage_items', 'throttle:30,1']);
+            Route::patch('/items/{id}/status', [StockItemController::class, 'toggleStatus'])
+                ->whereNumber('id')->middleware(['permission:inventory.manage_items', 'throttle:30,1']);
+
+            Route::get('/summary', [InventoryReportController::class, 'summary'])
+                ->middleware('permission:inventory.view');
+            Route::get('/movements', [StockMovementController::class, 'index'])
+                ->middleware('permission:inventory.view_movements');
+            Route::post('/movements/opening-balance', [StockMovementController::class, 'storeOpeningBalance'])
+                ->middleware(['permission:inventory.record_opening_balances', 'throttle:30,1']);
+            Route::post('/movements/issue', [StockMovementController::class, 'storeIssue'])
+                ->middleware(['permission:inventory.issue_stock', 'throttle:60,1']);
+            Route::post('/movements/adjustment', [StockMovementController::class, 'storeAdjustment'])
+                ->middleware(['permission:inventory.adjust_stock', 'throttle:60,1']);
+            Route::post('/movements/wastage', [StockMovementController::class, 'storeWastage'])
+                ->middleware(['permission:inventory.record_wastage', 'throttle:60,1']);
+
+            Route::get('/transfers', [StockTransferController::class, 'index'])
+                ->middleware('permission:inventory.view_movements');
+            Route::post('/transfers', [StockTransferController::class, 'store'])
+                ->middleware(['permission:inventory.transfer_stock', 'throttle:60,1']);
+
+            Route::get('/batches', [StockBatchController::class, 'index'])->middleware('permission:inventory.view');
+            Route::get('/batches/{id}', [StockBatchController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:inventory.view');
+
+            Route::get('/stock-counts', [StockCountController::class, 'index'])->middleware('permission:inventory.view');
+            Route::post('/stock-counts', [StockCountController::class, 'store'])
+                ->middleware(['permission:inventory.manage_stock_counts', 'throttle:20,1']);
+            Route::get('/stock-counts/{id}', [StockCountController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:inventory.view');
+            Route::post('/stock-counts/{id}/record', [StockCountController::class, 'record'])
+                ->whereNumber('id')->middleware(['permission:inventory.manage_stock_counts', 'throttle:60,1']);
+            Route::post('/stock-counts/{id}/submit', [StockCountController::class, 'submit'])
+                ->whereNumber('id')->middleware(['permission:inventory.manage_stock_counts', 'throttle:20,1']);
+            Route::post('/stock-counts/{id}/approve', [StockCountController::class, 'approve'])
+                ->whereNumber('id')->middleware(['permission:inventory.approve_stock_counts', 'throttle:20,1']);
+            Route::post('/stock-counts/{id}/reject', [StockCountController::class, 'reject'])
+                ->whereNumber('id')->middleware(['permission:inventory.approve_stock_counts', 'throttle:20,1']);
+
+            Route::get('/reports/stock-on-hand', [InventoryReportController::class, 'stockOnHand'])
+                ->middleware('permission:inventory.view_reports');
+            Route::get('/reports/low-stock', [InventoryReportController::class, 'lowStock'])
+                ->middleware('permission:inventory.view_reports');
+            Route::get('/reports/movements', [InventoryReportController::class, 'movements'])
+                ->middleware('permission:inventory.view_reports');
+            Route::get('/reports/batches', [InventoryReportController::class, 'batches'])
+                ->middleware('permission:inventory.view_reports');
+            Route::get('/reports/wastage', [InventoryReportController::class, 'wastage'])
+                ->middleware('permission:inventory.view_reports');
+            Route::get('/reports/stock-counts', [InventoryReportController::class, 'stockCounts'])
+                ->middleware('permission:inventory.view_reports');
+            Route::get('/reports/balance-check', [InventoryReportController::class, 'balanceCheck'])
+                ->middleware('permission:inventory.view_reports');
+            Route::post('/balances/{itemId}/{locationId}/rebuild', [InventoryReportController::class, 'rebuildBalance'])
+                ->whereNumber('itemId')->whereNumber('locationId')
+                ->middleware(['permission:inventory.manage_items', 'throttle:10,1']);
+        });
+
+        Route::prefix('admin/suppliers')->group(function () {
+            Route::get('/', [SupplierController::class, 'index'])->middleware('permission:suppliers.view');
+            Route::post('/', [SupplierController::class, 'store'])
+                ->middleware(['permission:suppliers.manage', 'throttle:20,1']);
+            Route::get('/{id}', [SupplierController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:suppliers.view');
+            Route::put('/{id}', [SupplierController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:suppliers.manage', 'throttle:20,1']);
+            Route::post('/{id}/deactivate', [SupplierController::class, 'deactivate'])
+                ->whereNumber('id')->middleware(['permission:suppliers.manage', 'throttle:20,1']);
+        });
+
+        Route::prefix('admin/purchase-requisitions')->group(function () {
+            Route::get('/', [PurchaseRequisitionController::class, 'index'])->middleware('permission:procurement.view');
+            Route::post('/', [PurchaseRequisitionController::class, 'store'])
+                ->middleware(['permission:procurement.create_requisitions', 'throttle:30,1']);
+            Route::get('/{id}', [PurchaseRequisitionController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:procurement.view');
+            Route::put('/{id}', [PurchaseRequisitionController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:procurement.create_requisitions', 'throttle:30,1']);
+            Route::post('/{id}/submit', [PurchaseRequisitionController::class, 'submit'])
+                ->whereNumber('id')->middleware(['permission:procurement.create_requisitions', 'throttle:20,1']);
+            Route::post('/{id}/approve', [PurchaseRequisitionController::class, 'approve'])
+                ->whereNumber('id')->middleware(['permission:procurement.approve_requisitions', 'throttle:20,1']);
+            Route::post('/{id}/reject', [PurchaseRequisitionController::class, 'reject'])
+                ->whereNumber('id')->middleware(['permission:procurement.approve_requisitions', 'throttle:20,1']);
+            Route::post('/{id}/cancel', [PurchaseRequisitionController::class, 'cancel'])
+                ->whereNumber('id')->middleware(['permission:procurement.create_requisitions', 'throttle:20,1']);
+        });
+
+        Route::prefix('admin/purchase-orders')->group(function () {
+            Route::get('/', [PurchaseOrderController::class, 'index'])->middleware('permission:procurement.view');
+            Route::post('/', [PurchaseOrderController::class, 'store'])
+                ->middleware(['permission:procurement.manage_purchase_orders', 'throttle:30,1']);
+            Route::get('/{id}', [PurchaseOrderController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:procurement.view');
+            Route::put('/{id}', [PurchaseOrderController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:procurement.manage_purchase_orders', 'throttle:30,1']);
+            Route::post('/{id}/submit', [PurchaseOrderController::class, 'submit'])
+                ->whereNumber('id')->middleware(['permission:procurement.manage_purchase_orders', 'throttle:20,1']);
+            Route::post('/{id}/approve', [PurchaseOrderController::class, 'approve'])
+                ->whereNumber('id')->middleware(['permission:procurement.approve_purchase_orders', 'throttle:20,1']);
+            Route::post('/{id}/cancel', [PurchaseOrderController::class, 'cancel'])
+                ->whereNumber('id')->middleware(['permission:procurement.manage_purchase_orders', 'throttle:20,1']);
+            Route::post('/{id}/replacement', [PurchaseOrderController::class, 'replacement'])
+                ->whereNumber('id')->middleware(['permission:procurement.manage_purchase_orders', 'throttle:20,1']);
+        });
+
+        Route::prefix('admin/goods-receipts')->group(function () {
+            Route::get('/', [GoodsReceiptController::class, 'index'])->middleware('permission:procurement.view');
+            Route::post('/', [GoodsReceiptController::class, 'store'])
+                ->middleware(['permission:procurement.receive_goods', 'throttle:30,1']);
+        });
+
+        Route::prefix('admin/supplier-invoices')->group(function () {
+            Route::get('/', [SupplierInvoiceController::class, 'index'])->middleware('permission:procurement.view');
+            Route::post('/', [SupplierInvoiceController::class, 'store'])
+                ->middleware(['permission:procurement.manage_supplier_invoices', 'throttle:20,1']);
+        });
+
+        Route::prefix('admin/procurement/reports')->group(function () {
+            Route::get('/requisitions', [ProcurementReportController::class, 'requisitions'])
+                ->middleware('permission:procurement.view_reports');
+            Route::get('/purchase-orders', [ProcurementReportController::class, 'purchaseOrders'])
+                ->middleware('permission:procurement.view_reports');
+            Route::get('/receipts', [ProcurementReportController::class, 'receipts'])
+                ->middleware('permission:procurement.view_reports');
+            Route::get('/invoices', [ProcurementReportController::class, 'invoices'])
+                ->middleware('permission:procurement.view_reports');
+            Route::get('/suppliers', [ProcurementReportController::class, 'suppliers'])
+                ->middleware(['permission:procurement.view_reports', 'permission:suppliers.view_reports']);
+            Route::get('/demand', [ProcurementReportController::class, 'demand'])
+                ->middleware('permission:procurement.view_reports');
         });
     });
 });

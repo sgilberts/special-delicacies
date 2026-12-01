@@ -35,7 +35,9 @@ return new class extends Migration
 
     public function down(): void
     {
-        $ids = Permission::query()->whereIn('slug', array_column(self::PERMISSIONS, 1))->pluck('id')->get();
+        // Rollback fix: pluck already returns a Collection; calling ->get() on it
+        // threw an ArgumentCountError and blocked `migrate:rollback`.
+        $ids = Permission::query()->whereIn('slug', array_column(self::PERMISSIONS, 1))->pluck('id');
         DB::table('permission_role')->whereIn('permission_id', $ids->pluck('id'))->delete();
         Permission::query()->whereIn('id', $ids->pluck('id'))->delete();
     }
