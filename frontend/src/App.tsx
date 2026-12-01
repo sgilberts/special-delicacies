@@ -86,6 +86,9 @@ const AdminSchoolOrdersPage = lazy(() => import("@/pages/admin/AdminSchoolOrders
 const AdminSchoolProductionPage = lazy(() => import("@/pages/admin/AdminSchoolProductionPage"));
 const AdminCateringPage = lazy(() => import("@/pages/admin/AdminCateringPage"));
 const AdminCateringProductionPage = lazy(() => import("@/pages/admin/AdminCateringProductionPage"));
+const AdminProductionPage = lazy(() => import("@/pages/admin/AdminProductionPage"));
+const AdminPackagingPage = lazy(() => import("@/pages/admin/AdminPackagingPage"));
+const AdminDispatchPage = lazy(() => import("@/pages/admin/AdminDispatchPage"));
 const AdminCommercialDocumentsPage = lazy(() => import("@/pages/admin/AdminCommercialDocumentsPage"));
 const AdminCustomerCreditPage = lazy(() => import("@/pages/admin/AdminCustomerCreditPage"));
 const AdminRefundsPage = lazy(() => import("@/pages/admin/AdminRefundsPage"));
@@ -214,6 +217,10 @@ function App() {
         <Route path="schools" element={<ProtectedRoute requiredPermissions={["school_accounts.view", "school_accounts.manage"]}><AdminSchoolsPage /></ProtectedRoute>} />
         <Route path="school-orders" element={<ProtectedRoute requiredPermissions={["school_orders.view", "school_orders.manage", "school_orders.approve"]}><AdminSchoolOrdersPage /></ProtectedRoute>} />
         <Route path="school-orders/production" element={<ProtectedRoute requiredPermissions={["school_orders.production.view"]}><AdminSchoolProductionPage /></ProtectedRoute>} />
+        {/* Phase 17: unified production, packaging and dispatch workspaces. */}
+        <Route path="production" element={<ProtectedRoute requiredPermissions={["production.view"]}><AdminProductionPage /></ProtectedRoute>} />
+        <Route path="production/packaging" element={<ProtectedRoute requiredPermissions={["production.packaging.view"]}><AdminPackagingPage /></ProtectedRoute>} />
+        <Route path="production/dispatch" element={<ProtectedRoute requiredPermissions={["delivery.dispatch.view"]}><AdminDispatchPage /></ProtectedRoute>} />
         <Route path="refunds" element={<ProtectedRoute requiredPermissions={["financials.refunds.view", "financials.refunds.initiate", "financials.refunds.approve"]}><AdminRefundsPage /></ProtectedRoute>} />
         <Route path="credit-notes" element={<ProtectedRoute requiredPermissions={["financials.credit_notes.view", "financials.credit_notes.create", "financials.credit_notes.approve"]}><AdminCreditNotesPage /></ProtectedRoute>} />
         <Route path="credit-reversals" element={<ProtectedRoute requiredPermissions={["financials.credit_reversals.view", "financials.credit_reversals.initiate", "financials.credit_reversals.approve"]}><AdminCreditReversalsPage /></ProtectedRoute>} />

@@ -122,7 +122,9 @@ class ProductionDietarySafetyTest extends TestCase
     {
         $job = app(ProductionJobService::class)->generateForSchool($this->productionSchoolOrder())[0];
 
-        $limited = $this->productionStaff(['production.view']);
+        // Read scope for the school source, but no dietary permission: the job
+        // opens and the dietary block stays withheld.
+        $limited = $this->productionStaff(['production.view', 'school_orders.production.view']);
         Sanctum::actingAs($limited);
         $payload = $this->getJson("/api/v1/admin/production/{$job->id}")->assertOk()->json('data');
         $this->assertNull($payload['dietary']);

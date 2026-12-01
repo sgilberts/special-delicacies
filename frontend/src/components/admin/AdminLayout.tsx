@@ -31,6 +31,8 @@ import {
   CalendarDays,
   Building2,
   School,
+  Package,
+  Factory,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -210,6 +212,22 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   }
   if (customerSupportItems.length > 0) {
     sections.push({ heading: "Customer Support", items: customerSupportItems });
+  }
+
+  // Phase 17: one production workspace across every order source, plus the
+  // packaging and dispatch lanes. Each item follows its own permission.
+  const productionItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["production.view"], user?.roles)) {
+    productionItems.push({ label: "Production Queue", to: "/admin/production", icon: Factory, end: true });
+  }
+  if (hasAnyPermission(userPermissions, ["production.packaging.view"], user?.roles)) {
+    productionItems.push({ label: "Packaging & Labels", to: "/admin/production/packaging", icon: Package });
+  }
+  if (hasAnyPermission(userPermissions, ["delivery.dispatch.view"], user?.roles)) {
+    productionItems.push({ label: "Dispatch", to: "/admin/production/dispatch", icon: Truck });
+  }
+  if (productionItems.length > 0) {
+    sections.push({ heading: "Production", items: productionItems });
   }
 
   if (operationsItems.length > 0) {
