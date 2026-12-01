@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { BellRing, CheckCheck } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import {
+  NOTIFICATION_CATEGORIES as categories,
+  notificationCategoryLabel,
+  notificationFilterParams,
+} from "@/lib/notificationFilters";
 
 type Notification = {
   id: number;
@@ -16,27 +21,6 @@ type Notification = {
 };
 
 type Preferences = { email_enabled: boolean; sms_enabled: boolean; in_app_enabled: boolean };
-
-const categories = [
-  { value: "", label: "All categories" },
-  { value: "order", label: "Orders" },
-  { value: "catering", label: "Catering" },
-  { value: "corporate", label: "Corporate meals" },
-  { value: "school", label: "School meals" },
-  { value: "reservation", label: "Reservations" },
-  { value: "document", label: "Documents & payments" },
-];
-
-const categoryLabels: Record<string, string> = {
-  order: "Order",
-  catering: "Catering",
-  corporate: "Corporate",
-  school: "School",
-  reservation: "Reservation",
-  document: "Document",
-  payment: "Payment",
-  production: "Production",
-};
 
 function moment(value: string | null): string {
   if (!value) return "";
@@ -67,8 +51,7 @@ export default function NotificationCentrePage() {
     setLoading(true);
     customerApi
       .get<{ data: { notifications: Notification[]; unread_count: number } }>("/customer/notifications", {
-        // The API validates `unread` as a boolean flag, so send 1 rather than "true".
-        params: { category: category || undefined, unread: onlyUnread ? 1 : undefined },
+        params: notificationFilterParams({ category, onlyUnread }),
       })
       .then((response) => {
         setItems(response.data.data.notifications);
@@ -233,7 +216,7 @@ export default function NotificationCentrePage() {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="min-w-0">
                       <span className="rounded-full bg-[var(--color-accent)]/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--color-accent)]">
-                        {categoryLabels[item.category] ?? item.category}
+                        {notificationCategoryLabel(item.category)}
                       </span>
                       <h2 className="mt-1.5 font-bold">{item.title}</h2>
                       {item.body && <p className="mt-1 text-sm" style={{ color: "var(--color-text-secondary)" }}>{item.body}</p>}
