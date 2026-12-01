@@ -2,6 +2,15 @@
 
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\V1\Admin\AdminCustomerController;
+use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyController;
+use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyRewardController;
+use App\Http\Controllers\Api\V1\Admin\CrmCustomerController;
+use App\Http\Controllers\Api\V1\Admin\CustomerFeedbackController as AdminCustomerFeedbackController;
+use App\Http\Controllers\Api\V1\Admin\MarketingController;
+use App\Http\Controllers\Api\V1\Admin\VoucherController;
+use App\Http\Controllers\Api\V1\CustomerFeedbackController;
+use App\Http\Controllers\Api\V1\CustomerLoyaltyController;
+use App\Http\Controllers\Api\V1\CustomerMarketingConsentController;
 use App\Http\Controllers\Api\V1\Admin\AdminDashboardController;
 use App\Http\Controllers\Api\V1\Admin\AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\AdminRolePermissionController;
@@ -145,6 +154,17 @@ Route::prefix('v1')->group(function () {
         Route::get('/notifications', [CustomerNotificationController::class, 'index']);
         Route::post('/notifications/read-all', [CustomerNotificationController::class, 'markAllRead'])->middleware('throttle:60,1');
         Route::post('/notifications/{notification}/read', [CustomerNotificationController::class, 'markRead'])->whereNumber('notification')->middleware('throttle:120,1');
+
+        // Phase 20: the customer's own loyalty balance and history, internal
+        // feedback (C2: signed-in customers only) and marketing consent, which is
+        // separate from the transactional notification preferences above.
+        Route::get('/loyalty', [CustomerLoyaltyController::class, 'summary']);
+        Route::get('/loyalty/history', [CustomerLoyaltyController::class, 'history']);
+        Route::get('/feedback', [CustomerFeedbackController::class, 'index']);
+        Route::post('/feedback', [CustomerFeedbackController::class, 'store'])->middleware('throttle:10,1');
+        Route::get('/marketing-consent', [CustomerMarketingConsentController::class, 'show']);
+        Route::patch('/marketing-consent', [CustomerMarketingConsentController::class, 'update'])->middleware('throttle:30,1');
+
         Route::post('/logout', [CustomerController::class, 'logout']);
         Route::post('/verification/{channel}/request', [AccountVerificationController::class, 'requestCustomer'])->middleware('throttle:5,1');
         Route::post('/verification/{channel}/verify', [AccountVerificationController::class, 'verifyCustomer'])->middleware('throttle:10,1');
@@ -637,6 +657,96 @@ Route::prefix('v1')->group(function () {
                 ->whereNumber('id')->middleware(['permission:customers.archive', 'throttle:20,1']);
             Route::post('/{id}/restore', [AdminCustomerController::class, 'restore'])
                 ->whereNumber('id')->middleware(['permission:customers.restore', 'throttle:20,1']);
+        });
+
+        // Phase 20: customer CRM. Every endpoint carries its own `crm.*`
+        // permission, and financial rows additionally require a financial grant.
+        Route::prefix('admin/crm')->group(function () {
+            Route::get('/segments', [CrmCustomerController::class, 'segments'])
+                ->middleware('permission:crm.manage_segments');
+            Route::get('/categories', [CrmCustomerController::class, 'categories'])
+                ->middleware('permission:crm.view');
+            Route::get('/customers', [CrmCustomerController::class, 'index'])
+                ->middleware('permission:crm.view');
+            Route::get('/customers/{id}', [CrmCustomerController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:crm.view');
+            Route::get('/customers/{id}/history', [CrmCustomerController::class, 'history'])
+                ->whereNumber('id')->middleware('permission:crm.view_customer_history');
+            Route::post('/customers/{id}/categories', [CrmCustomerController::class, 'assignCategory'])
+                ->whereNumber('id')->middleware(['permission:crm.manage_categories', 'throttle:30,1']);
+            Route::delete('/customers/{id}/categories/{category}', [CrmCustomerController::class, 'removeCategory'])
+                ->whereNumber('id')->middleware(['permission:crm.manage_categories', 'throttle:30,1']);
+            Route::get('/customers/{id}/notes', [CrmCustomerController::class, 'notes'])
+                ->whereNumber('id')->middleware('permission:crm.view');
+            Route::post('/customers/{id}/notes', [CrmCustomerController::class, 'storeNote'])
+                ->whereNumber('id')->middleware(['permission:crm.manage_notes', 'throttle:30,1']);
+        });
+
+        // Phase 20: internal customer feedback moderation (never published).
+        Route::prefix('admin/customer-feedback')->group(function () {
+            Route::get('/', [AdminCustomerFeedbackController::class, 'index'])
+                ->middleware('permission:crm.view_feedback');
+            Route::patch('/{id}', [AdminCustomerFeedbackController::class, 'moderate'])
+                ->whereNumber('id')->middleware(['permission:crm.moderate_feedback', 'throttle:30,1']);
+        });
+
+        // Phase 20: loyalty programme configuration and ledger. Changing the
+        // earning rate needs its own permission; reading the ledger needs another.
+        Route::prefix('admin/loyalty')->group(function () {
+            Route::get('/settings', [AdminLoyaltyController::class, 'settings'])
+                ->middleware('permission:loyalty.view');
+            Route::put('/settings', [AdminLoyaltyController::class, 'updateSettings'])
+                ->middleware(['permission:loyalty.manage_program', 'throttle:20,1']);
+            Route::get('/accounts', [AdminLoyaltyController::class, 'accounts'])
+                ->middleware('permission:loyalty.view');
+            Route::get('/accounts/{customer}', [AdminLoyaltyController::class, 'account'])
+                ->whereNumber('customer')->middleware('permission:loyalty.view_ledger');
+            Route::get('/rewards', [AdminLoyaltyRewardController::class, 'index'])
+                ->middleware('permission:loyalty.manage_rewards');
+            Route::post('/rewards', [AdminLoyaltyRewardController::class, 'store'])
+                ->middleware(['permission:loyalty.manage_rewards', 'throttle:20,1']);
+            Route::put('/rewards/{id}', [AdminLoyaltyRewardController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:loyalty.manage_rewards', 'throttle:20,1']);
+        });
+
+        // Phase 20: vouchers. V3 (owner approved) — a redemption is recorded and
+        // never changes an order total or a gateway amount.
+        Route::prefix('admin/vouchers')->group(function () {
+            Route::get('/', [VoucherController::class, 'index'])
+                ->middleware('permission:marketing.view,marketing.manage_vouchers');
+            Route::post('/', [VoucherController::class, 'store'])
+                ->middleware(['permission:marketing.manage_vouchers', 'throttle:20,1']);
+            Route::post('/redemptions/{id}/reverse', [VoucherController::class, 'reverseRedemption'])
+                ->whereNumber('id')->middleware(['permission:marketing.manage_vouchers', 'throttle:20,1']);
+            Route::get('/{id}/redemptions', [VoucherController::class, 'redemptions'])
+                ->whereNumber('id')->middleware('permission:marketing.view,marketing.manage_vouchers');
+            Route::put('/{id}', [VoucherController::class, 'update'])
+                ->whereNumber('id')->middleware(['permission:marketing.manage_vouchers', 'throttle:20,1']);
+            Route::post('/{id}/issue', [VoucherController::class, 'issue'])
+                ->whereNumber('id')->middleware(['permission:marketing.manage_vouchers', 'throttle:20,1']);
+        });
+
+        // Phase 20: marketing consent and campaigns. Consent is recorded here and
+        // is never read from the transactional notification preferences.
+        Route::prefix('admin/marketing')->group(function () {
+            Route::get('/consent', [MarketingController::class, 'consentIndex'])
+                ->middleware('permission:marketing.view');
+            Route::post('/consent/{customer}', [MarketingController::class, 'recordConsent'])
+                ->whereNumber('customer')->middleware(['permission:marketing.manage_consent', 'throttle:30,1']);
+            Route::get('/audience', [MarketingController::class, 'audience'])
+                ->middleware('permission:marketing.manage_campaigns');
+            Route::get('/campaigns', [MarketingController::class, 'campaigns'])
+                ->middleware('permission:marketing.view,marketing.manage_campaigns');
+            Route::post('/campaigns', [MarketingController::class, 'storeCampaign'])
+                ->middleware(['permission:marketing.manage_campaigns', 'throttle:20,1']);
+            Route::put('/campaigns/{id}', [MarketingController::class, 'updateCampaign'])
+                ->whereNumber('id')->middleware(['permission:marketing.manage_campaigns', 'throttle:20,1']);
+            Route::post('/campaigns/{id}/submit', [MarketingController::class, 'submitCampaign'])
+                ->whereNumber('id')->middleware(['permission:marketing.manage_campaigns', 'throttle:20,1']);
+            Route::post('/campaigns/{id}/approve', [MarketingController::class, 'approveCampaign'])
+                ->whereNumber('id')->middleware(['permission:marketing.send_campaigns', 'throttle:20,1']);
+            Route::post('/campaigns/{id}/send', [MarketingController::class, 'sendCampaign'])
+                ->whereNumber('id')->middleware(['permission:marketing.send_campaigns', 'throttle:20,1']);
         });
 
         // Phase 9: Administrative Order Oversight

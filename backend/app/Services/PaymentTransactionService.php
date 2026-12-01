@@ -90,6 +90,10 @@ class PaymentTransactionService
             // Phase 18: confirm the received payment to the customer. A delivery
             // problem never rolls back or blocks the recorded payment.
             app(LifecycleNotifier::class)->paymentReceived($transaction);
+
+            // Phase 20: award loyalty points for the verified receipt. Idempotent
+            // per receipt and never allowed to affect the recorded payment.
+            app(\App\Services\Loyalty\LoyaltyEarningService::class)->awardForReceiptSafely($transaction);
         }
         return $transaction;
     }
@@ -183,6 +187,10 @@ class PaymentTransactionService
         // Phase 18: a cash confirmation is a received payment too.
         app(LifecycleNotifier::class)->paymentReceived($transaction);
 
+        // Phase 20: a confirmed cash receipt earns points on the same terms as a
+        // gateway receipt.
+        app(\App\Services\Loyalty\LoyaltyEarningService::class)->awardForReceiptSafely($transaction);
+
         return $transaction;
     }
 
@@ -231,6 +239,11 @@ class PaymentTransactionService
 
         // Phase 18: a cash confirmation is a received payment too.
         app(LifecycleNotifier::class)->paymentReceived($transaction);
+
+        // Phase 20: the delivery fee itself is not eligible spend, so this
+        // receipt earns nothing (L1 default); the call is harmless and keeps the
+        // earning rule in one place.
+        app(\App\Services\Loyalty\LoyaltyEarningService::class)->awardForReceiptSafely($transaction);
 
         return $transaction;
     }

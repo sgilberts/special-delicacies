@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Laravel\Sanctum\HasApiTokens;
 
@@ -69,5 +70,42 @@ class Customer extends Authenticatable
     public function creditLedgerEntries(): HasMany
     {
         return $this->hasMany(CustomerCreditLedgerEntry::class);
+    }
+
+    // ---- Phase 20: CRM, loyalty and marketing ---------------------------
+
+    public function categoryAssignments(): HasMany
+    {
+        return $this->hasMany(CustomerCategoryAssignment::class);
+    }
+
+    public function feedback(): HasMany
+    {
+        return $this->hasMany(CustomerFeedback::class);
+    }
+
+    public function internalNotes(): HasMany
+    {
+        return $this->hasMany(CustomerNote::class);
+    }
+
+    public function loyaltyAccount(): HasOne
+    {
+        return $this->hasOne(LoyaltyAccount::class);
+    }
+
+    public function marketingConsentEvents(): HasMany
+    {
+        return $this->hasMany(MarketingConsentEvent::class);
+    }
+
+    public function cateringRequests(): HasMany
+    {
+        return $this->hasMany(CateringRequest::class);
+    }
+
+    public function reservations(): HasMany
+    {
+        return $this->hasMany(Reservation::class);
     }
 }
