@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\CateringRequest;
 use App\Models\CommercialDocument;
 use App\Models\CorporateMealOrder;
+use App\Models\DeliveryAssignmentEvent;
 use App\Models\Order;
+use App\Models\ProductionJob;
 use App\Models\Reservation;
 use App\Models\SchoolMealOrder;
 use Carbon\Carbon;
@@ -106,10 +108,19 @@ class TrackingTimeline
     {
         $order->loadMissing('statusHistories');
 
-        $events = [$this->event('order-placed', $order->created_at, 'Order received', Order::STATUS_PENDING)];
+        $events = [$this->event('order-placed', $order->created_at, 'Order received', Order::STATUS_PENDING, 10)];
+
+        // Phase 24: the delivery lane owns the dispatch milestones. Its own
+        // records decide which of them happened and when, so the order's
+        // mirrored status history never repeats a delivery milestone or runs
+        // ahead of the event it depends on.
+        $delivery = $this->deliveryLifecycle($order);
 
         foreach ($order->statusHistories as $history) {
             if ($history->new_status === Order::STATUS_PENDING) {
+                continue;
+            }
+            if (in_array($history->new_status, $delivery['supersedes'], true)) {
                 continue;
             }
             $events[] = $this->event(
@@ -117,12 +128,11 @@ class TrackingTimeline
                 $history->created_at,
                 $this->orderLabel($history->new_status, $order->order_type),
                 $history->new_status,
+                20,
             );
         }
 
-        // Phase 24: delivery milestones come from the delivery's own recorded
-        // assignment events. No driver identity, address or note is exposed.
-        foreach ($this->deliveryMilestones($order) as $milestone) {
+        foreach ($delivery['events'] as $milestone) {
             $events[] = $milestone;
         }
 
@@ -130,51 +140,108 @@ class TrackingTimeline
     }
 
     /**
-     * Customer-safe delivery milestones for an order, derived only from the
-     * committed delivery assignment history.
+     * Customer-safe delivery lifecycle for an order.
      *
-     * @return array<int, array<string, mixed>>
+     * `events` are the delivery milestones, each carrying the timestamp the
+     * owning service recorded and a sequence weight so milestones recorded in
+     * the same second still read in lifecycle order. `supersedes` names the
+     * order statuses the delivery lane already presents, so the mirrored order
+     * history does not repeat them or appear before them.
+     *
+     * @return array{events: array<int, array<string, mixed>>, supersedes: array<int, string>}
      */
-    private function deliveryMilestones(Order $order): array
+    private function deliveryLifecycle(Order $order): array
     {
-        $jobs = \App\Models\ProductionJob::query()
+        $jobs = ProductionJob::query()
             ->where('source_order_id', $order->id)
-            ->where('fulfilment_method', \App\Models\ProductionJob::FULFILMENT_DELIVERY)
+            ->where('fulfilment_method', ProductionJob::FULFILMENT_DELIVERY)
             ->with('assignmentEvents')
             ->get();
 
-        if ($jobs->isEmpty()) {
-            return [];
+        $events = [];
+        $supersedes = [];
+
+        foreach ($jobs as $job) {
+            $milestones = $this->deliveryMilestones($job);
+            $events = array_merge($events, $milestones['events']);
+
+            // The order mirrors "out for delivery" when the driver collects,
+            // and "delivered" when the delivery completes. Those two order
+            // statuses are only hidden when the delivery lane presents the
+            // same fact from its own record.
+            if (array_intersect($milestones['stages'], ['collected', 'started', 'delivered']) !== []) {
+                $supersedes[] = Order::STATUS_OUT_FOR_DELIVERY;
+            }
+            if (in_array('delivered', $milestones['stages'], true)) {
+                $supersedes[] = Order::STATUS_DELIVERED;
+            }
         }
 
-        $labels = [
-            'assigned' => 'Delivery assigned to a driver',
-            'reassigned' => 'Delivery assigned to a driver',
-            'accepted' => 'Driver accepted the delivery',
-            'arrived' => 'Driver arrived for collection',
-            'exception' => 'A delivery problem was reported',
-            'cancelled' => 'Delivery assignment updated',
+        return ['events' => $events, 'supersedes' => array_values(array_unique($supersedes))];
+    }
+
+    /**
+     * Customer-safe milestones for one delivery, derived only from the
+     * authoritative records the delivery services wrote.
+     *
+     * A milestone is returned only when its own event was recorded, and never
+     * before the event it depends on: a delivery cannot have started before it
+     * was collected, and cannot have completed before it started. No driver
+     * identity, contact number, address or note is exposed.
+     *
+     * @return array{events: array<int, array<string, mixed>>, stages: array<int, string>}
+     */
+    private function deliveryMilestones(ProductionJob $job): array
+    {
+        $events = [];
+        $stages = [];
+
+        // Assignment history is append-only: an acceptance or arrival survives
+        // a later reassignment even though the job columns are reset.
+        $assignmentMilestones = [
+            DeliveryAssignmentEvent::EVENT_ASSIGNED => ['Delivery assigned to a driver', 30, 'assigned'],
+            DeliveryAssignmentEvent::EVENT_REASSIGNED => ['Delivery assigned to a driver', 31, 'assigned'],
+            DeliveryAssignmentEvent::EVENT_CANCELLED => ['Delivery assignment updated', 32, 'cancelled'],
+            DeliveryAssignmentEvent::EVENT_ACCEPTED => ['Driver accepted the delivery', 40, 'accepted'],
+            DeliveryAssignmentEvent::EVENT_ARRIVED => ['Driver arrived for collection', 50, 'arrived'],
+            DeliveryAssignmentEvent::EVENT_EXCEPTION => ['A delivery problem was reported', 85, 'exception'],
         ];
 
-        $milestones = [];
-        foreach ($jobs as $job) {
-            foreach ($job->assignmentEvents as $event) {
-                $label = $labels[$event->event] ?? null;
-                if ($label === null) {
-                    continue;
-                }
-                $milestones[] = $this->event('delivery-'.$event->id, $event->created_at, $label, $job->dispatch_status);
+        foreach ($job->assignmentEvents as $event) {
+            if (! isset($assignmentMilestones[$event->event])) {
+                continue;
             }
+            [$label, $rank, $stage] = $assignmentMilestones[$event->event];
 
-            if ($job->collected_at) {
-                $milestones[] = $this->event('delivery-collected-'.$job->id, $job->collected_at, 'Collected from the restaurant', $job->dispatch_status);
-            }
-            if ($job->delivery_failed_at) {
-                $milestones[] = $this->event('delivery-failed-'.$job->id, $job->delivery_failed_at, 'The delivery could not be completed', $job->dispatch_status);
-            }
+            $events[] = $this->event('delivery-'.$event->id, $event->created_at, $label, $event->to_dispatch_status, $rank);
+            $stages[] = $stage;
         }
 
-        return $milestones;
+        if ($job->collected_at) {
+            $events[] = $this->event('delivery-collected-'.$job->id, $job->collected_at,
+                'Collected from the restaurant', ProductionJob::DISPATCH_COLLECTED, 60);
+            $stages[] = 'collected';
+        }
+
+        if ($job->dispatched_at && in_array('collected', $stages, true)) {
+            $events[] = $this->event('delivery-started-'.$job->id, $job->dispatched_at,
+                'On the way to you', ProductionJob::DISPATCH_IN_TRANSIT, 70);
+            $stages[] = 'started';
+        }
+
+        if ($job->delivery_completed_at && in_array('started', $stages, true)) {
+            $events[] = $this->event('delivery-completed-'.$job->id, $job->delivery_completed_at,
+                'Delivered', ProductionJob::DISPATCH_DELIVERED, 80);
+            $stages[] = 'delivered';
+        }
+
+        if ($job->delivery_failed_at) {
+            $events[] = $this->event('delivery-failed-'.$job->id, $job->delivery_failed_at,
+                'The delivery could not be completed', ProductionJob::DISPATCH_FAILED, 90);
+            $stages[] = 'failed';
+        }
+
+        return ['events' => $events, 'stages' => $stages];
     }
 
     /** @return array{current_status: string, next_step: ?string, events: array<int, array<string, mixed>>} */
@@ -324,10 +391,24 @@ class TrackingTimeline
      */
     private function result(array $events, string $currentStatus, ?string $nextStep): array
     {
+        // Chronological, with a lifecycle sequence as the tie-break: milestones
+        // recorded in the same second keep the order the business process
+        // requires instead of falling back to insertion order.
         $events = collect($events)
             ->filter(fn (array $event) => $event['at'] !== null)
-            ->sortBy(fn (array $event) => Carbon::parse($event['at'])->getTimestamp())
+            ->sort(fn (array $left, array $right) => [
+                Carbon::parse($left['at'])->getTimestamp(),
+                $left['_rank'] ?? 0,
+            ] <=> [
+                Carbon::parse($right['at'])->getTimestamp(),
+                $right['_rank'] ?? 0,
+            ])
             ->values()
+            ->map(function (array $event): array {
+                unset($event['_rank']);
+
+                return $event;
+            })
             ->all();
 
         return [
@@ -338,8 +419,13 @@ class TrackingTimeline
     }
 
     /** @return array<string, mixed> */
-    private function event(string $key, Carbon|DateTimeInterface|string|null $at, string $label, ?string $status = null): array
-    {
+    private function event(
+        string $key,
+        Carbon|DateTimeInterface|string|null $at,
+        string $label,
+        ?string $status = null,
+        int $rank = 0,
+    ): array {
         return [
             'key' => $key,
             'at' => $at instanceof DateTimeInterface
@@ -347,6 +433,8 @@ class TrackingTimeline
                 : ($at ? Carbon::parse($at)->toIso8601String() : null),
             'label' => $label,
             'status' => $status,
+            // Internal ordering weight, removed before the timeline is returned.
+            '_rank' => $rank,
         ];
     }
 
