@@ -821,6 +821,25 @@ class ProductionWorkflowService
     private function mirrorDispatchToSource(ProductionJob $job, User $actor): void
     {
         try {
+            // Phase 24: an ordinary delivery order follows the delivery itself.
+            // The order's own transition map and payment guards still apply, so
+            // a step the actor may not take (or an unpaid gateway order) is
+            // recorded and skipped rather than forced.
+            if ($job->source_type === ProductionJob::SOURCE_ORDER && $job->sourceOrder) {
+                $target = match ($job->dispatch_status) {
+                    ProductionJob::DISPATCH_COLLECTED, ProductionJob::DISPATCH_IN_TRANSIT => Order::STATUS_OUT_FOR_DELIVERY,
+                    ProductionJob::DISPATCH_DELIVERED => Order::STATUS_DELIVERED,
+                    default => null,
+                };
+
+                if ($target !== null) {
+                    foreach ($this->orderPath($job->sourceOrder, $target) as $step) {
+                        $this->orders->updateStatus($job->sourceOrder->fresh(), $step, $actor,
+                            'Delivery '.$job->reference.': '.$job->dispatch_status);
+                    }
+                }
+            }
+
             if ($job->source_type === ProductionJob::SOURCE_SCHOOL && str_starts_with($job->occurrence_key, 'day-')) {
                 $dayId = (int) substr($job->occurrence_key, 4);
                 /** @var SchoolMealOrderDay|null $day */

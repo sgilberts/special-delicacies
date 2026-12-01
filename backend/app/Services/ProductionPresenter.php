@@ -203,6 +203,13 @@ class ProductionPresenter
                 ], true),
                 'fulfilled' => $job->status === ProductionJob::STATUS_COMPLETED,
                 'out_for_delivery' => $job->dispatch_status === ProductionJob::DISPATCH_IN_TRANSIT,
+                // Phase 24: the delivery milestone the customer can see. No
+                // driver identity, contact number or address is included.
+                'delivery_status' => $job->isDelivery() ? $job->dispatch_status : null,
+                'delivery_milestone' => $job->isDelivery()
+                    ? (ProductionJob::DISPATCH_LABELS[$job->dispatch_status] ?? null)
+                    : null,
+                'delivered_at' => $job->delivery_completed_at?->toIso8601String(),
             ])->values()->all(),
         ];
     }

@@ -120,7 +120,61 @@ class TrackingTimeline
             );
         }
 
+        // Phase 24: delivery milestones come from the delivery's own recorded
+        // assignment events. No driver identity, address or note is exposed.
+        foreach ($this->deliveryMilestones($order) as $milestone) {
+            $events[] = $milestone;
+        }
+
         return $this->result($events, $order->status, self::ORDER_NEXT_STEPS[$order->status] ?? null);
+    }
+
+    /**
+     * Customer-safe delivery milestones for an order, derived only from the
+     * committed delivery assignment history.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function deliveryMilestones(Order $order): array
+    {
+        $jobs = \App\Models\ProductionJob::query()
+            ->where('source_order_id', $order->id)
+            ->where('fulfilment_method', \App\Models\ProductionJob::FULFILMENT_DELIVERY)
+            ->with('assignmentEvents')
+            ->get();
+
+        if ($jobs->isEmpty()) {
+            return [];
+        }
+
+        $labels = [
+            'assigned' => 'Delivery assigned to a driver',
+            'reassigned' => 'Delivery assigned to a driver',
+            'accepted' => 'Driver accepted the delivery',
+            'arrived' => 'Driver arrived for collection',
+            'exception' => 'A delivery problem was reported',
+            'cancelled' => 'Delivery assignment updated',
+        ];
+
+        $milestones = [];
+        foreach ($jobs as $job) {
+            foreach ($job->assignmentEvents as $event) {
+                $label = $labels[$event->event] ?? null;
+                if ($label === null) {
+                    continue;
+                }
+                $milestones[] = $this->event('delivery-'.$event->id, $event->created_at, $label, $job->dispatch_status);
+            }
+
+            if ($job->collected_at) {
+                $milestones[] = $this->event('delivery-collected-'.$job->id, $job->collected_at, 'Collected from the restaurant', $job->dispatch_status);
+            }
+            if ($job->delivery_failed_at) {
+                $milestones[] = $this->event('delivery-failed-'.$job->id, $job->delivery_failed_at, 'The delivery could not be completed', $job->dispatch_status);
+            }
+        }
+
+        return $milestones;
     }
 
     /** @return array{current_status: string, next_step: ?string, events: array<int, array<string, mixed>>} */

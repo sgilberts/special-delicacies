@@ -122,6 +122,15 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
     });
   }
 
+  // Phase 24: the driver's own mobile-first workspace.
+  if (isSuperAdmin || userPermissions.includes("driver.deliveries.view_own")) {
+    operationsItems.push({
+      label: "My Deliveries",
+      to: "/admin/my-deliveries",
+      icon: Truck,
+    });
+  }
+
   if (
     isSuperAdmin ||
     userPermissions.includes("orders.view")
@@ -271,6 +280,22 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   }
   if (productionItems.length > 0) {
     sections.push({ heading: "Production", items: productionItems });
+  }
+
+  // Phase 24: delivery fleet, the dispatch command centre and delivery
+  // operations reporting. Each entry follows its own permission.
+  const deliveryItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["fleet.view"], user?.roles)) {
+    deliveryItems.push({ label: "Delivery Fleet", to: "/admin/delivery/fleet", icon: Truck });
+  }
+  if (hasAnyPermission(userPermissions, ["delivery.dispatch.view", "deliveries.view"], user?.roles)) {
+    deliveryItems.push({ label: "Dispatch Centre", to: "/admin/delivery/dispatch", icon: Truck });
+  }
+  if (hasAnyPermission(userPermissions, ["reports.delivery.view", "deliveries.view"], user?.roles)) {
+    deliveryItems.push({ label: "Delivery Operations", to: "/admin/delivery/operations", icon: BarChart3 });
+  }
+  if (deliveryItems.length > 0) {
+    sections.push({ heading: "Delivery", items: deliveryItems });
   }
 
   // Phase 19: management reporting. A single entry; the page shows only the
