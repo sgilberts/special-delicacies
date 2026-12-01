@@ -66,6 +66,9 @@ class PaymentController extends Controller
                 'status' => $history->new_status,
                 'created_at' => $history->created_at,
             ])->values(),
+            // Phase 17: operational milestones only — no kitchen notes, staff
+            // identity, student data, address or financial detail.
+            'production_progress' => app(\App\Services\ProductionPresenter::class)->presentCustomerProgress($order),
         ]]);
     }
 

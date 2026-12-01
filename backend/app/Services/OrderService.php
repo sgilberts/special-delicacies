@@ -434,6 +434,12 @@ class OrderService
             app(PaymentTransactionService::class)->cancelPending($updated);
         }
         event(new OrderTrackingUpdated($updated));
+
+        // Phase 17: production work follows the canonical order status. This is a
+        // follow-on reconciliation only — it never changes a financial record and
+        // never rejects an otherwise valid order status change.
+        app(ProductionJobService::class)->attemptSyncFromOrder($updated, $user);
+
         return $updated;
     }
 

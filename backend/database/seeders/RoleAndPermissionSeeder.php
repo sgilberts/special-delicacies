@@ -298,6 +298,33 @@ class RoleAndPermissionSeeder extends Seeder
             ['name' => 'Manage Reservation Resources', 'slug' => 'reservations.resources.manage', 'description' => 'Manage tables, seating areas and booking eligibility'],
             ['name' => 'View Reservation Financials', 'slug' => 'reservations.financials.view', 'description' => 'View reservation prices, deposits, payments and balances'],
             ['name' => 'Manage Reservation Deposits', 'slug' => 'reservations.deposits.manage', 'description' => 'Set category deposit defaults, override a reservation deposit and set reservation prices'],
+
+            // Phase 17: unified production, packaging and dispatch. Listed here so
+            // a re-seed keeps the grant matrix defined by the Phase 17 migration
+            // instead of syncing these permissions away from the kitchen and
+            // delivery roles. None of them grants financial authority.
+            ['name' => 'View Production Queue', 'slug' => 'production.view', 'description' => 'Open the unified production queue'],
+            ['name' => 'View All Production', 'slug' => 'production.view_all', 'description' => 'See production work from every source type and organisation'],
+            ['name' => 'Manage Production', 'slug' => 'production.manage', 'description' => 'Generate production jobs, edit kitchen notes and assign work'],
+            ['name' => 'Update Production Status', 'slug' => 'production.update_status', 'description' => 'Move a production job through its lifecycle'],
+            ['name' => 'Assign Kitchen Station', 'slug' => 'production.assign_station', 'description' => 'Assign or change a production job kitchen station'],
+            ['name' => 'View Dietary Warnings', 'slug' => 'production.view_dietary_warnings', 'description' => 'View dietary, allergen and cross-contact instructions'],
+            ['name' => 'Acknowledge Safety Warnings', 'slug' => 'production.acknowledge_safety_warnings', 'description' => 'Record a staff acknowledgement of a critical dietary warning'],
+            ['name' => 'View Packaging Queue', 'slug' => 'production.packaging.view', 'description' => 'Open the packaging queue'],
+            ['name' => 'Manage Packaging', 'slug' => 'production.packaging.manage', 'description' => 'Start packaging and confirm packaging completion'],
+            ['name' => 'Generate Meal Labels', 'slug' => 'production.labels.generate', 'description' => 'Generate school and meal package labels'],
+            ['name' => 'Reprint Meal Labels', 'slug' => 'production.labels.reprint', 'description' => 'Reprint an already issued meal label'],
+            ['name' => 'Verify Packages', 'slug' => 'production.packaging.verify', 'description' => 'Record package verification checks'],
+            ['name' => 'View Dispatch Queue', 'slug' => 'delivery.dispatch.view', 'description' => 'Open the fulfilment dispatch queue'],
+            ['name' => 'Manage Dispatch', 'slug' => 'delivery.dispatch.manage', 'description' => 'Record dispatch operational changes and notes'],
+            ['name' => 'Assign Dispatch', 'slug' => 'delivery.dispatch.assign', 'description' => 'Assign or reassign a delivery to delivery staff'],
+            ['name' => 'Update Dispatch Status', 'slug' => 'delivery.dispatch.update_status', 'description' => 'Move a dispatch through its operational statuses'],
+            ['name' => 'Complete Dispatch', 'slug' => 'delivery.dispatch.complete', 'description' => 'Record delivery completion or a failed delivery'],
+
+            // Module views the kitchen role depends on. Registered here (idempotent)
+            // so the role's grant list below survives a re-seed.
+            ['name' => 'View Catering Production', 'slug' => 'catering.production.view', 'description' => 'View the catering production planning board'],
+            ['name' => 'View School Kitchen Production', 'slug' => 'school_orders.production.view', 'description' => 'View the school weekly meal kitchen production sheet'],
         ];
 
         $permissionModels = [];
@@ -360,6 +387,22 @@ class RoleAndPermissionSeeder extends Seeder
                     'orders.ready',
                     'weekly_menus.view',
                     'corporate_orders.view',
+                    // Module views the kitchen already relies on; kept here so a
+                    // re-seed never strips them.
+                    'catering.production.view',
+                    'school_orders.production.view',
+                    // Phase 17 production and packaging authority. No financial grant.
+                    'production.view',
+                    'production.manage',
+                    'production.update_status',
+                    'production.assign_station',
+                    'production.view_dietary_warnings',
+                    'production.acknowledge_safety_warnings',
+                    'production.packaging.view',
+                    'production.packaging.manage',
+                    'production.labels.generate',
+                    'production.labels.reprint',
+                    'production.packaging.verify',
                 ],
             ],
             'delivery-staff' => [
@@ -374,6 +417,14 @@ class RoleAndPermissionSeeder extends Seeder
                     'delivery.orders.assign',
                     'delivery.orders.dispatch',
                     'delivery.orders.deliver',
+                    // Phase 17 dispatch lane. The queue read is the production queue
+                    // filtered to dispatchable jobs; no financial or dietary access.
+                    'production.view',
+                    'delivery.dispatch.view',
+                    'delivery.dispatch.manage',
+                    'delivery.dispatch.assign',
+                    'delivery.dispatch.update_status',
+                    'delivery.dispatch.complete',
                 ],
             ],
         ];

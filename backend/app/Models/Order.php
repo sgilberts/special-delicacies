@@ -130,6 +130,15 @@ class Order extends Model
         return $this->hasMany(OrderItem::class, 'order_id');
     }
 
+    /**
+     * Phase 17: unified production jobs that fulfil this order. Operational
+     * records only — they never replace this order as the commercial record.
+     */
+    public function productionJobs(): HasMany
+    {
+        return $this->hasMany(ProductionJob::class, 'source_order_id');
+    }
+
     /** Customer account associated when an authenticated customer placed the order. */
     public function customer(): BelongsTo
     {

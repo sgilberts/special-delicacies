@@ -90,7 +90,7 @@ class CateringFulfilmentService
 
     public function advance(User $actor, CateringRequest $catering, string $stage, array $payload, Request $request): CateringOrderDetail
     {
-        return DB::transaction(function () use ($actor, $catering, $stage, $payload, $request): CateringOrderDetail {
+        $detail = DB::transaction(function () use ($actor, $catering, $stage, $payload, $request): CateringOrderDetail {
             /** @var CateringRequest $locked */
             $locked = CateringRequest::query()->lockForUpdate()->findOrFail($catering->id);
             $detail = $locked->detail;
@@ -153,6 +153,11 @@ class CateringFulfilmentService
 
             return $detail->fresh();
         });
+
+        // Phase 17: keep the unified production job in step with the catering stage.
+        app(ProductionJobService::class)->attemptSyncFromCatering($catering, $actor);
+
+        return $detail;
     }
 
     public function cancel(User $actor, CateringRequest $catering, string $reason, Request $request): CateringRequest
