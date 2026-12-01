@@ -244,6 +244,16 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   }
   if (corporateItems.length > 0) sections.push({ heading: "Corporate", items: corporateItems });
 
+  // Phase 26: formal service contracts and the recurring meal-service workspace.
+  const contractItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["contracts.view"], user?.roles)) {
+    contractItems.push({ label: "Service Contracts", to: "/admin/contracts", icon: FileText });
+  }
+  if (hasAnyPermission(userPermissions, ["recurring_meals.view"], user?.roles)) {
+    contractItems.push({ label: "Recurring Meals", to: "/admin/recurring-meals", icon: CalendarDays });
+  }
+  if (contractItems.length > 0) sections.push({ heading: "Contracts", items: contractItems });
+
   // Phase 14: school accounts have their own administration section, gated by
   // the school_accounts permissions so corporate staff do not see them.
   const schoolItems: NavItem[] = [];

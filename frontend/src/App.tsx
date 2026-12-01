@@ -58,6 +58,8 @@ const AdminPayablesPage = lazy(() => import("@/pages/admin/AdminPayablesPage"));
 const AdminCreditLimitsPage = lazy(() => import("@/pages/admin/AdminCreditLimitsPage"));
 const AdminCostCentresPage = lazy(() => import("@/pages/admin/AdminCostCentresPage"));
 const AdminOperationalSummaryPage = lazy(() => import("@/pages/admin/AdminOperationalSummaryPage"));
+const AdminContractsPage = lazy(() => import("@/pages/admin/AdminContractsPage"));
+const AdminRecurringMealsPage = lazy(() => import("@/pages/admin/AdminRecurringMealsPage"));
 const AdminPaymentAllocationsPage = lazy(() => import("@/pages/admin/AdminPaymentAllocationsPage"));
 const AdminCustomersPage = lazy(() => import("@/pages/admin/AdminCustomersPage"));
 const AdminChatPage = lazy(() => import("@/pages/admin/AdminChatPage"));
@@ -81,6 +83,7 @@ const CorporateWeeklyMenuPage = lazy(() => import("@/pages/customer/CorporateWee
 const CorporateOrdersPage = lazy(() => import("@/pages/customer/CorporateOrdersPage"));
 const CorporateNewOrderPage = lazy(() => import("@/pages/customer/CorporateNewOrderPage"));
 const CorporateOrderDetailPage = lazy(() => import("@/pages/customer/CorporateOrderDetailPage"));
+const OrganisationContractsPage = lazy(() => import("@/pages/customer/OrganisationContractsPage"));
 const SchoolDashboardPage = lazy(() => import("@/pages/customer/SchoolDashboardPage"));
 const SchoolAccountPage = lazy(() => import("@/pages/customer/SchoolAccountPage"));
 const SchoolStudentsPage = lazy(() => import("@/pages/customer/SchoolStudentsPage"));
@@ -181,6 +184,7 @@ function App() {
         <Route path="account/corporate/:organisationId/orders" element={<CustomerProtectedRoute><CorporateOrdersPage /></CustomerProtectedRoute>} />
         <Route path="account/corporate/:organisationId/orders/new" element={<CustomerProtectedRoute><CorporateNewOrderPage /></CustomerProtectedRoute>} />
         <Route path="account/corporate/:organisationId/orders/:reference" element={<CustomerProtectedRoute><CorporateOrderDetailPage /></CustomerProtectedRoute>} />
+        <Route path="account/organisations/:organisationId/contracts" element={<CustomerProtectedRoute><OrganisationContractsPage /></CustomerProtectedRoute>} />
         <Route path="account/schools" element={<CustomerProtectedRoute><SchoolDashboardPage /></CustomerProtectedRoute>} />
         <Route path="account/schools/:organisationId" element={<CustomerProtectedRoute><SchoolAccountPage /></CustomerProtectedRoute>} />
         <Route path="account/schools/:organisationId/students" element={<CustomerProtectedRoute><SchoolStudentsPage /></CustomerProtectedRoute>} />
@@ -285,6 +289,9 @@ function App() {
         <Route path="financials/credit-limits" element={<ProtectedRoute requiredPermissions={["financials.credit_limits.view", "financials.credit_limits.set"]}><AdminCreditLimitsPage /></ProtectedRoute>} />
         <Route path="financials/cost-centres" element={<ProtectedRoute requiredPermissions={["financials.cost_centres.view"]}><AdminCostCentresPage /></ProtectedRoute>} />
         <Route path="financials/operational-summary" element={<ProtectedRoute requiredPermissions={["financials.operational_summary.view"]}><AdminOperationalSummaryPage /></ProtectedRoute>} />
+        {/* Phase 26: service contracts and recurring meal services. */}
+        <Route path="contracts" element={<ProtectedRoute requiredPermissions={["contracts.view"]}><AdminContractsPage /></ProtectedRoute>} />
+        <Route path="recurring-meals" element={<ProtectedRoute requiredPermissions={["recurring_meals.view"]}><AdminRecurringMealsPage /></ProtectedRoute>} />
         <Route path="payment-allocations" element={<ProtectedRoute requiredPermissions={["financials.allocations.view", "financials.allocations.manage"]}><AdminPaymentAllocationsPage /></ProtectedRoute>} />
         <Route path="customer-credit" element={<ProtectedRoute requiredPermissions={["financials.deposits.view", "financials.deposits.manage", "financials.customer_credit.view", "financials.customer_credit.manage"]}><AdminCustomerCreditPage /></ProtectedRoute>} />
         <Route path="commercial-documents" element={<ProtectedRoute requiredPermissions={["commercial_documents.view"]}><AdminCommercialDocumentsPage /></ProtectedRoute>} />

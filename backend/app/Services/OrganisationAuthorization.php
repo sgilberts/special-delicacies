@@ -27,9 +27,9 @@ class OrganisationAuthorization
      * Ordinary members keep their existing permissions and place personal orders only.
      */
     private const PERMISSIONS = [
-        OrganisationMembership::ROLE_OWNER => ['view', 'profile.update', 'status.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view'],
-        OrganisationMembership::ROLE_ADMINISTRATOR => ['view', 'profile.update', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view'],
-        OrganisationMembership::ROLE_MANAGER => ['view', 'members.view', 'documents.view', 'orders.view', 'weekly_menus.view'],
+        OrganisationMembership::ROLE_OWNER => ['view', 'profile.update', 'status.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view', 'contracts.view', 'contracts.confirm'],
+        OrganisationMembership::ROLE_ADMINISTRATOR => ['view', 'profile.update', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view', 'contracts.view', 'contracts.confirm'],
+        OrganisationMembership::ROLE_MANAGER => ['view', 'members.view', 'documents.view', 'orders.view', 'weekly_menus.view', 'contracts.view'],
         OrganisationMembership::ROLE_MEMBER => ['view', 'members.view', 'documents.view'],
     ];
 
@@ -46,10 +46,10 @@ class OrganisationAuthorization
      * P14.3 and the endpoints never ship without them.
      */
     private const SCHOOL_PERMISSIONS = [
-        OrganisationMembership::ROLE_OWNER => ['view', 'profile.update', 'status.manage', 'locations.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view', 'students.view', 'students.manage', 'dietary.view', 'dietary.manage'],
-        OrganisationMembership::ROLE_SCHOOL_ADMINISTRATOR => ['view', 'profile.update', 'locations.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view', 'students.view', 'students.manage', 'dietary.view', 'dietary.manage'],
-        OrganisationMembership::ROLE_MEAL_COORDINATOR => ['view', 'profile.update', 'locations.manage', 'members.view', 'documents.view', 'orders.view', 'orders.place', 'weekly_menus.view', 'students.view', 'students.manage', 'dietary.view', 'dietary.manage'],
-        OrganisationMembership::ROLE_SCHOOL_REPRESENTATIVE => ['view', 'documents.view', 'orders.view', 'weekly_menus.view', 'students.view', 'dietary.view'],
+        OrganisationMembership::ROLE_OWNER => ['view', 'profile.update', 'status.manage', 'locations.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view', 'students.view', 'students.manage', 'dietary.view', 'dietary.manage', 'contracts.view', 'contracts.confirm'],
+        OrganisationMembership::ROLE_SCHOOL_ADMINISTRATOR => ['view', 'profile.update', 'locations.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view', 'students.view', 'students.manage', 'dietary.view', 'dietary.manage', 'contracts.view', 'contracts.confirm'],
+        OrganisationMembership::ROLE_MEAL_COORDINATOR => ['view', 'profile.update', 'locations.manage', 'members.view', 'documents.view', 'orders.view', 'orders.place', 'weekly_menus.view', 'students.view', 'students.manage', 'dietary.view', 'dietary.manage', 'contracts.view', 'contracts.confirm'],
+        OrganisationMembership::ROLE_SCHOOL_REPRESENTATIVE => ['view', 'documents.view', 'orders.view', 'weekly_menus.view', 'students.view', 'dietary.view', 'contracts.view'],
     ];
 
     /**

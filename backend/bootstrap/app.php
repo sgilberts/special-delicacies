@@ -59,4 +59,18 @@ return Application::configure(basePath: dirname(__DIR__))
                 ], 422);
             }
         });
+
+        // Phase 26: a violated contract or recurring-service rule (approval by
+        // the submitter, overlapping active contract, quantity outside the
+        // agreed range) is a validation failure answered with 422.
+        $exceptions->dontReport([\App\Exceptions\ContractRuleException::class]);
+        $exceptions->render(function (\App\Exceptions\ContractRuleException $exception, \Illuminate\Http\Request $request) {
+            if ($request->is('api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $exception->getMessage(),
+                    'context' => $exception->context,
+                ], 422);
+            }
+        });
     })->create();
