@@ -111,6 +111,7 @@ in the client — the API remains authoritative.
 | Check | Command / method | Result |
 |---|---|---|
 | Phase 21 test suite | `php artisan test tests/Feature/Inventory tests/Feature/Procurement` | 84 tests, **311 assertions, 0 failures**. PHPUnit labels each test a warning because the sandbox container has no `backend/.env`; the message is the suppressed Dotenv file read, not a failed assertion |
+| Full backend suite | `php artisan test` with a throwaway test `APP_KEY` and `memory_limit=1024M` | **995 passed, 7 skipped, 5661 assertions, 0 failures** (72 s). Without an `APP_KEY` in the container the 55 tests that touch cookies or encryption error on `MissingAppKeyException`; without the raised memory limit the run exhausts the 128 MB default. Both are sandbox settings, not code defects |
 | Migration rollback | temp SQLite database: `migrate` → `migrate:rollback --step=2` → `migrate` | both permission/catalogue migrations roll back and re-apply cleanly |
 | Frontend types | `npx tsc --noEmit -p tsconfig.app.json` | clean |
 | Frontend lint | `npx oxlint` on the eleven new/changed files | 0 errors (warnings are the same `set-state-in-effect` class the existing admin pages produce) |
@@ -120,6 +121,11 @@ in the client — the API remains authoritative.
 | List interaction | stock item search for a missing term | request carries `search=…`, list empties and shows its empty state |
 | Report tab | **Balance check** tab | reports “Every derived balance agrees with the ledger.” |
 | Mobile layout | 675 px viewport on the overview and ledger | no horizontal page overflow (tables scroll inside their own container) |
+| Mobile layout, all screens | 390 px viewport on the stock item list and the purchase order list | no horizontal page overflow (0 px on both) |
+| Purchase order write path | browser: **New order** → submit → **Approve order** → **Receive goods** (1,000 delivered, 600 accepted, 400 rejected) | `PO-20261201-V2ZZ3M` reached `partially_received`; receipt `GRN-20261201-USJ3QW` recorded; the ledger posted a `goods_receipt` movement of 600 g and the receiving batch balance became 600 g |
+| Supplier invoice | browser: **Record invoice** on the procurement reports screen | `SINV-20261201-JJ4PBM` stored as `P21-BROWSER-INV-001`, GHS 600.00, no paid status |
+| Independent count approval | browser: super-admin approved `CNT-20261201-SXQF6H`, which the Phase 21 clerk had submitted | approved; reconciliation posted `MOV-20261201-SFSTSN` (−50 g); a self-approval attempt is rejected by `StockCountService::approve` |
+| Expected rule violation | API issue of 99,999 g against a 1,650 g batch balance | `422` with `available`/`requested` context and, after the change in §8, no error-log entry |
 
 A temporary super-admin account was created for the signed-in walkthrough and deleted
 afterwards; no other record was created, changed or removed during verification.
@@ -129,11 +135,14 @@ negative amount because the interface compared the API's `direction` against
 `increase`/`decrease`, while the API uses `in`/`out`. `directionTone`/`directionSign` now
 use the API values, and the ledger was re-checked.
 
-**Not automatically verified:** the write paths behind the new screens (creating an item,
-posting a movement, creating and approving a count, raising a requisition or order,
-receiving goods, recording an invoice). They are covered by the feature suite at the API
-level, but the browser walkthrough deliberately did not create records so that no test
-data was left in the database.
+**Not automatically verified:** creating a stock count and typing its physical quantities
+in the browser — the count approved above was prepared in an earlier verification pass, so
+only its review step was driven through the UI. The requisition create/approve pair was
+verified through the API, not through the form.
+
+The purchase order, receipt and invoice created by the walkthrough above are ordinary
+operational records and remain in the development database: the ledger is append-only and
+the procurement documents are auditable, so there is no delete path for them.
 
 ---
 
@@ -143,7 +152,7 @@ data was left in the database.
 - [ ] Confirm the initial catalogue seeded by `000011` matches the intended units, categories and locations.
 - [ ] Assign the Phase 21 permissions to the roles that should hold them — no role other than `super-admin` received them.
 - [ ] Confirm the separation-of-duties pairs are granted to different people (requisition create/approve, purchase order manage/approve, count manage/approve).
-- [ ] Walk the write paths in §5 that were not exercised in the browser.
+- [ ] Walk the two paths still unverified in §5 (creating a count and entering its physical quantities; raising a requisition through the form).
 - [ ] Confirm the expiring-batch window (30 days by default) is acceptable as an operational filter.
 
 ---
@@ -157,3 +166,23 @@ data was left in the database.
 - The Phase 21 test suite warns instead of passing silently in the sandbox because the
   container has no `backend/.env`. It does not affect assertions; a local ServBay run with
   an `.env` file reports clean passes.
+
+---
+
+## 8. Error-log handling
+
+`InventoryRuleException` (and therefore `InsufficientStockException` and the other Phase 21
+rule violations) is a `422` validation failure, not a server error. It is now registered
+with `$exceptions->dontReport(...)` in `bootstrap/app.php`, so a rejected request is answered
+with the rule message and its `context` without writing a `local.ERROR` entry. Unexpected
+failures are still reported as before.
+
+**Pre-existing defect, not repaired in this phase:** a request to an authenticated API route
+that does not send `Accept: application/json` is answered with a `500`
+`Route [login] not defined.` instead of `401`, because the API has no route named `login`
+and Laravel's `Authenticate` middleware tries to redirect there. It reproduces on routes
+that predate Phase 21 (`/api/v1/admin/orders`), so it is outside this phase's scope; the
+same route with a JSON `Accept` header correctly returns `401`. The minimal fix is
+`$exceptions->shouldRenderJsonWhen(fn ($request) => $request->is('api/*') || $request->expectsJson())`
+in `bootstrap/app.php`, which needs owner authorisation because it changes API-wide
+error handling.
