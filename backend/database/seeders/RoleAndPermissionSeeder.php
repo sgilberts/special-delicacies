@@ -325,6 +325,25 @@ class RoleAndPermissionSeeder extends Seeder
             // so the role's grant list below survives a re-seed.
             ['name' => 'View Catering Production', 'slug' => 'catering.production.view', 'description' => 'View the catering production planning board'],
             ['name' => 'View School Kitchen Production', 'slug' => 'school_orders.production.view', 'description' => 'View the school weekly meal kitchen production sheet'],
+
+            // Phase 19: management reporting. Granular by report area so an
+            // operational reader never gains financial visibility by default.
+            // None of these is granted to a role automatically; assign them
+            // explicitly in Roles & Permissions.
+            ['name' => 'View Management Dashboard', 'slug' => 'reports.dashboard.view', 'description' => 'Open the management overview dashboard'],
+            ['name' => 'View Catering Reports', 'slug' => 'reports.catering.view', 'description' => 'View event catering reporting'],
+            ['name' => 'View Corporate Programme Reports', 'slug' => 'reports.corporate.view', 'description' => 'View corporate meal programme reporting'],
+            ['name' => 'View School Programme Reports', 'slug' => 'reports.school.view', 'description' => 'View school meal programme reporting'],
+            ['name' => 'View Production Reports', 'slug' => 'reports.production.view', 'description' => 'View production and fulfilment reporting'],
+            ['name' => 'View Reservation Reports', 'slug' => 'reports.reservations.view', 'description' => 'View reservation and venue reporting'],
+            ['name' => 'View Quotation Reports', 'slug' => 'reports.quotations.view', 'description' => 'View quotations awaiting a customer response'],
+            ['name' => 'View Receivable Reports', 'slug' => 'reports.receivables.view', 'description' => 'View invoices and outstanding balances'],
+            ['name' => 'View Payment Reports', 'slug' => 'reports.payments.view', 'description' => 'View verified receipts and payment allocations'],
+            ['name' => 'View Refund Reports', 'slug' => 'reports.refunds.view', 'description' => 'View refunds, credit notes and adjustments'],
+            ['name' => 'View Delivery Reports', 'slug' => 'reports.delivery.view', 'description' => 'View delivery performance reporting'],
+            ['name' => 'View Customer Activity Reports', 'slug' => 'reports.customers.view', 'description' => 'View customer activity reporting'],
+            ['name' => 'View Operational Exceptions', 'slug' => 'reports.exceptions.view', 'description' => 'View the operational exceptions report'],
+            ['name' => 'Export Reports', 'slug' => 'reports.export', 'description' => 'Download CSV exports of reports the user may already view'],
         ];
 
         $permissionModels = [];
@@ -356,6 +375,7 @@ class RoleAndPermissionSeeder extends Seeder
                     fn ($slug) => ! str_starts_with($slug, 'financials.')
                         && ! str_starts_with($slug, 'chat.')
                         && ! str_starts_with($slug, 'customers.')
+                        && ! str_starts_with($slug, 'reports.')
                         && $slug !== 'reverb.monitor'
                 )),
             ],

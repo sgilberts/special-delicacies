@@ -33,6 +33,7 @@ import {
   School,
   Package,
   Factory,
+  BarChart3,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -228,6 +229,15 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   }
   if (productionItems.length > 0) {
     sections.push({ heading: "Production", items: productionItems });
+  }
+
+  // Phase 19: management reporting. A single entry; the page shows only the
+  // report tabs the user's reporting permissions allow.
+  if (isSuperAdmin || userPermissions.some((permission) => permission.startsWith("reports."))) {
+    sections.push({
+      heading: "Reporting",
+      items: [{ label: "Management Reports", to: "/admin/reports", icon: BarChart3 }],
+    });
   }
 
   if (operationsItems.length > 0) {

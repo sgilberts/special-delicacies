@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\Admin\MenuItemController;
 use App\Http\Controllers\Api\V1\Admin\MenuOverviewController;
 use App\Http\Controllers\Api\V1\Admin\MenuPriceController;
 use App\Http\Controllers\Api\V1\Admin\ProductionController;
+use App\Http\Controllers\Api\V1\Admin\ReportingController;
 use App\Http\Controllers\Api\V1\Admin\RestaurantSettingController;
 use App\Http\Controllers\Api\V1\Admin\ReverbController;
 use App\Http\Controllers\Api\V1\AuthController;
@@ -873,5 +874,55 @@ Route::prefix('v1')->group(function () {
         // Phase 9: Administrative Audit Trail
         Route::get('/admin/audit-logs', [AdminAuditLogController::class, 'index'])
             ->middleware('permission:audit.view,staff.manage');
+
+        // Phase 19: management reporting. Every endpoint carries its own
+        // granular reporting permission. Exports require the report permission
+        // AND reports.export (two middleware entries, so both must pass).
+        // No role is granted these automatically except Super Admin.
+        Route::prefix('admin/reports')->group(function () {
+            Route::get('/overview', [ReportingController::class, 'overview'])
+                ->middleware('permission:reports.dashboard.view');
+            Route::get('/catering', [ReportingController::class, 'catering'])
+                ->middleware('permission:reports.catering.view');
+            Route::get('/corporate', [ReportingController::class, 'corporate'])
+                ->middleware('permission:reports.corporate.view');
+            Route::get('/school', [ReportingController::class, 'school'])
+                ->middleware('permission:reports.school.view');
+            Route::get('/production', [ReportingController::class, 'production'])
+                ->middleware('permission:reports.production.view');
+            Route::get('/delivery', [ReportingController::class, 'delivery'])
+                ->middleware('permission:reports.delivery.view');
+            Route::get('/reservations', [ReportingController::class, 'reservations'])
+                ->middleware('permission:reports.reservations.view');
+            Route::get('/quotations', [ReportingController::class, 'quotations'])
+                ->middleware('permission:reports.quotations.view');
+            Route::get('/receivables', [ReportingController::class, 'receivables'])
+                ->middleware('permission:reports.receivables.view');
+            Route::get('/payments', [ReportingController::class, 'payments'])
+                ->middleware('permission:reports.payments.view');
+            Route::get('/refunds', [ReportingController::class, 'refunds'])
+                ->middleware('permission:reports.refunds.view');
+            Route::get('/customers', [ReportingController::class, 'customers'])
+                ->middleware('permission:reports.customers.view');
+            Route::get('/exceptions', [ReportingController::class, 'exceptions'])
+                ->middleware('permission:reports.exceptions.view');
+
+            foreach ([
+                'catering' => ['exportCatering', 'reports.catering.view'],
+                'corporate' => ['exportCorporate', 'reports.corporate.view'],
+                'school' => ['exportSchool', 'reports.school.view'],
+                'production' => ['exportProduction', 'reports.production.view'],
+                'delivery' => ['exportDelivery', 'reports.delivery.view'],
+                'reservations' => ['exportReservations', 'reports.reservations.view'],
+                'quotations' => ['exportQuotations', 'reports.quotations.view'],
+                'receivables' => ['exportReceivables', 'reports.receivables.view'],
+                'payments' => ['exportPayments', 'reports.payments.view'],
+                'refunds' => ['exportRefunds', 'reports.refunds.view'],
+                'customers' => ['exportCustomers', 'reports.customers.view'],
+            ] as $report => [$method, $permission]) {
+                Route::get('/'.$report.'/export.csv', [ReportingController::class, $method])
+                    ->middleware(['permission:'.$permission, 'permission:reports.export']);
+            }
+        });
     });
 });
