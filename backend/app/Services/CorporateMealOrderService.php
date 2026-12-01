@@ -739,7 +739,7 @@ class CorporateMealOrderService
         ?string $to,
         array $metadata = [],
     ): CorporateMealOrderEvent {
-        return CorporateMealOrderEvent::create([
+        $event = CorporateMealOrderEvent::create([
             'corporate_meal_order_id' => $corporate->id,
             'actor_type' => $actorType,
             'customer_id' => $customer?->id,
@@ -750,6 +750,11 @@ class CorporateMealOrderService
             'metadata' => $metadata === [] ? null : $metadata,
             'created_at' => now(),
         ]);
+
+        // Phase 18: organisation representatives are notified of the milestone.
+        app(LifecycleNotifier::class)->corporateEvent($corporate, $action, $to, $event->id);
+
+        return $event;
     }
 
     private function uniqueReference(): string

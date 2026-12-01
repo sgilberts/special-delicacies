@@ -382,7 +382,7 @@ class CateringRequestService
 
     public function recordEvent(CateringRequest $catering, string $actorType, User|Customer|null $actor, string $action, ?string $from, ?string $to, ?Request $request, ?array $metadata = null): void
     {
-        CateringRequestEvent::create([
+        $event = CateringRequestEvent::create([
             'catering_request_id' => $catering->id,
             'actor_type' => $actorType,
             'user_id' => $actor instanceof User ? $actor->id : null,
@@ -394,5 +394,8 @@ class CateringRequestService
             'ip_address' => $request?->ip(),
             'user_agent' => $request ? substr((string) $request->userAgent(), 0, 500) : null,
         ]);
+
+        // Phase 18: the recorded event is also the customer-visible milestone.
+        app(LifecycleNotifier::class)->cateringEvent($catering, $action, $from, $to, $event->id);
     }
 }

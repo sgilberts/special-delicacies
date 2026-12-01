@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\V1\CustomerCreditController;
 use App\Http\Controllers\Api\V1\CustomerDepositController;
 use App\Http\Controllers\Api\V1\CustomerPaymentController;
 use App\Http\Controllers\Api\V1\CustomerCommercialDocumentController;
+use App\Http\Controllers\Api\V1\CustomerNotificationController;
 use App\Http\Controllers\Api\V1\OrganisationController;
 use App\Http\Controllers\Api\V1\OrganisationInvitationController;
 use App\Http\Controllers\Api\V1\CateringController;
@@ -137,6 +138,12 @@ Route::prefix('v1')->group(function () {
         Route::delete('/addresses/{address}', [CustomerAddressController::class, 'destroy']);
         Route::post('/addresses/{address}/default', [CustomerAddressController::class, 'setDefault']);
         Route::get('/orders', [CustomerController::class, 'orders']);
+        // Phase 18: notification centre, communication history and channel preferences.
+        Route::get('/notifications/preferences', [CustomerNotificationController::class, 'preferences']);
+        Route::patch('/notifications/preferences', [CustomerNotificationController::class, 'updatePreferences'])->middleware('throttle:30,1');
+        Route::get('/notifications', [CustomerNotificationController::class, 'index']);
+        Route::post('/notifications/read-all', [CustomerNotificationController::class, 'markAllRead'])->middleware('throttle:60,1');
+        Route::post('/notifications/{notification}/read', [CustomerNotificationController::class, 'markRead'])->whereNumber('notification')->middleware('throttle:120,1');
         Route::post('/logout', [CustomerController::class, 'logout']);
         Route::post('/verification/{channel}/request', [AccountVerificationController::class, 'requestCustomer'])->middleware('throttle:5,1');
         Route::post('/verification/{channel}/verify', [AccountVerificationController::class, 'verifyCustomer'])->middleware('throttle:10,1');
@@ -161,6 +168,9 @@ Route::prefix('v1')->group(function () {
             // Phase 13: corporate weekly menus, weekly meal orders and approvals.
             Route::get('/corporate', [CorporateMealController::class, 'dashboard']);
             Route::prefix('organisations/{organisation}')->group(function () {
+                // Phase 18: organisation-scoped notification history for its representatives.
+                Route::get('/notifications', [CustomerNotificationController::class, 'organisationIndex'])
+                    ->middleware(EnsureOrganisationPermission::class.':view');
                 Route::get('/weekly-menus', [CorporateMealController::class, 'weeklyMenus'])
                     ->middleware(EnsureOrganisationPermission::class.':weekly_menus.view');
                 Route::get('/weekly-menus/{weeklyMenu}', [CorporateMealController::class, 'weeklyMenu'])

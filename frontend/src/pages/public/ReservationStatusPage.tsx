@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, Clock, Loader2, MapPin, Receipt, Users } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import type { ReservationRecord } from "@/types/reservations";
+import TrackingTimeline from "@/components/customer/TrackingTimeline";
 
 function money(value: string | undefined, currency = "GHS"): string {
   if (value === undefined) return "—";
@@ -224,6 +225,14 @@ export default function ReservationStatusPage() {
               )}
             </section>
           )}
+
+          <section className="rounded-2xl border bg-[var(--color-surface)] p-6" style={{ borderColor: "var(--color-border)" }}>
+            <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Progress</h2>
+            {reservation.next_step && <p className="mt-2 text-sm text-[var(--color-text)]">{reservation.next_step}</p>}
+            <div className="mt-4">
+              <TrackingTimeline events={reservation.timeline ?? []} emptyLabel="No milestones have been recorded yet." />
+            </div>
+          </section>
 
           {reservation.can_cancel && (
             <section className="rounded-2xl border bg-[var(--color-surface)] p-6" style={{ borderColor: "var(--color-border)" }}>

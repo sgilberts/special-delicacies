@@ -108,7 +108,14 @@ class CustomerCommercialDocumentController extends Controller
 
     private function present(Customer $customer, CommercialDocument $document): array
     {
-        return $this->presenter->present($document, $this->canViewFinancials($customer, $document));
+        $payload = $this->presenter->present($document, $this->canViewFinancials($customer, $document));
+
+        // Phase 18: unified milestone timeline for the customer's document.
+        $timeline = app(\App\Services\TrackingTimeline::class)->document($document);
+        $payload['timeline'] = $timeline['events'];
+        $payload['next_step'] = $timeline['next_step'];
+
+        return $payload;
     }
 
     private function canViewFinancials(Customer $customer, CommercialDocument $document): bool

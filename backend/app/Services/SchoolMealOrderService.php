@@ -887,7 +887,7 @@ class SchoolMealOrderService
         ?string $to,
         array $metadata = [],
     ): SchoolMealOrderEvent {
-        return SchoolMealOrderEvent::create([
+        $event = SchoolMealOrderEvent::create([
             'school_meal_order_id' => $schoolOrder->id,
             'actor_type' => $actorType,
             'customer_id' => $customer?->id,
@@ -898,6 +898,11 @@ class SchoolMealOrderService
             'metadata' => $metadata === [] ? null : $metadata,
             'created_at' => now(),
         ]);
+
+        // Phase 18: school representatives are notified of the milestone.
+        app(LifecycleNotifier::class)->schoolEvent($schoolOrder, $action, $to, $event->id);
+
+        return $event;
     }
 
     private function uniqueReference(): string

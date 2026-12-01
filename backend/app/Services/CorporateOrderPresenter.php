@@ -123,6 +123,11 @@ class CorporateOrderPresenter
             'created_at' => $order->created_at?->toIso8601String(),
         ];
 
+        // Phase 18: unified milestone timeline for every audience.
+        $timeline = app(TrackingTimeline::class)->corporate($order);
+        $payload['timeline'] = $timeline['events'];
+        $payload['next_step'] = $timeline['next_step'];
+
         if ($audience === 'staff') {
             $payload['internal_notes'] = $order->internal_notes;
             $payload['assigned_staff'] = $order->assignedStaff ? ['id' => $order->assignedStaff->id, 'name' => $order->assignedStaff->name] : null;

@@ -44,8 +44,14 @@ class PaymentController extends Controller
             ->where('order_number', $orderNumber)->first();
         if (! $order) return response()->json(['success' => false, 'message' => 'Order number not found.'], 404);
 
+        // Phase 18: the same timeline the customer sees, built only from the
+        // order's own committed status history.
+        $timeline = app(\App\Services\TrackingTimeline::class)->order($order);
+
         return response()->json(['success' => true, 'data' => [
             'order_number' => $order->order_number,
+            'timeline' => $timeline['events'],
+            'next_step' => $timeline['next_step'],
             'tracking_channel' => OrderTrackingUpdated::channelName($order->order_number),
             'order_type' => $order->order_type,
             'status' => $order->status,

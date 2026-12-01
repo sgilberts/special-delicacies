@@ -5,6 +5,8 @@ import { LoaderCircle, MapPin, Search } from "lucide-react";
 import api from "@/lib/api";
 import echo from "@/lib/echo";
 import type { ApiResponse, PaymentDetails } from "@/types/api";
+import type { TrackingTimelineEvent } from "@/types/tracking";
+import TrackingTimeline from "@/components/customer/TrackingTimeline";
 
 interface TrackedOrder {
   order_number: string;
@@ -18,6 +20,9 @@ interface TrackedOrder {
   delivery_zone: { name: string } | null;
   created_at: string;
   status_history: Array<{ status: string; created_at: string }>;
+  // Phase 18: the authoritative milestone timeline and the next step.
+  timeline?: TrackingTimelineEvent[];
+  next_step?: string | null;
   // Phase 17: coarse operational milestones only.
   production_progress?: {
     order_number: string;
@@ -124,7 +129,7 @@ export default function OrderTrackingPage() {
         </div>
         <div className="border-t border-[var(--color-border)] pt-3"><h2 className="text-sm font-bold">Items</h2><ul className="mt-2 space-y-1">{order.items.map((item, i) => <li key={`${item.item_name}-${i}`} className="text-sm text-[var(--color-text-secondary)]">{item.quantity} × {item.item_name}</li>)}</ul></div>
         {order.production_progress && order.production_progress.milestones.length > 0 && <div className="border-t border-[var(--color-border)] pt-3"><h2 className="text-sm font-bold">Kitchen progress</h2><ul className="mt-2 space-y-1">{order.production_progress.milestones.map((milestone, i) => <li key={`${milestone.reference}-${i}`} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-semibold">{kitchenMilestones[milestone.milestone ?? "in_progress"] ?? "In progress"}</span><span className="text-xs text-[var(--color-text-secondary)]">{milestone.out_for_delivery ? "Out for delivery" : milestone.fulfilment_method === "delivery" ? "Delivery" : "Collection"}</span></li>)}</ul></div>}
-        <div className="border-t border-[var(--color-border)] pt-3"><h2 className="text-sm font-bold">Order progress</h2><ol className="mt-2 space-y-2">{order.status_history.map((entry, i) => <li key={`${entry.status}-${entry.created_at}-${i}`} className="flex items-center justify-between gap-3 text-sm"><span className="font-semibold capitalize">{entry.status.replaceAll("_", " ")}</span><time className="text-xs text-[var(--color-text-secondary)]">{new Date(entry.created_at).toLocaleString()}</time></li>)}{!order.status_history.length && <li className="text-sm capitalize text-[var(--color-text-secondary)]">{order.status.replaceAll("_", " ")}</li>}</ol></div>
+        <div className="border-t border-[var(--color-border)] pt-3"><h2 className="text-sm font-bold">Order progress</h2>{order.next_step && <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{order.next_step}</p>}<div className="mt-3"><TrackingTimeline events={order.timeline ?? order.status_history.map((entry, i) => ({ key: `${entry.status}-${i}`, at: entry.created_at, label: entry.status.replaceAll("_", " ") }))} /></div></div>
       </section>}
       <div className="text-center"><Link to="/" className="text-sm font-semibold text-[var(--color-accent)] hover:underline">Return to homepage</Link></div>
     </div>

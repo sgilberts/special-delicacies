@@ -163,6 +163,11 @@ class SchoolOrderPresenter
         $payload['submitted_by'] = $order->submitter?->name;
         $payload['approved_by'] = $order->approver?->name;
 
+        // Phase 18: unified milestone timeline for the school's representatives.
+        $timeline = app(TrackingTimeline::class)->school($order);
+        $payload['timeline'] = $timeline['events'];
+        $payload['next_step'] = $timeline['next_step'];
+
         if ($viewer) {
             $isSubmitter = (int) $order->submitted_by_customer_id === (int) $viewer->id;
             $canApprove = $order->organisation
