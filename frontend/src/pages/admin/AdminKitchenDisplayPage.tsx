@@ -421,44 +421,6 @@ export default function AdminKitchenDisplayPage() {
     }
   };
 
-  const saveAssignment = async () => {
-    if (!selected) return;
-    setBusyId(selected.id);
-    try {
-      await api.patch(`/admin/kitchen/jobs/${selected.id}/assign`, {
-        assigned_staff_id: staffDraft ? Number(staffDraft) : null,
-        kitchen_station_id: stationDraft ? Number(stationDraft) : null,
-      });
-      success("Assignment saved.");
-      await refreshAll();
-      await openDetail(selected.id);
-    } catch (requestError) {
-      toastError(apiMessage(requestError, "The assignment could not be saved."));
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const recordProgress = async () => {
-    if (!selected) return;
-    const note = await prompt({ title: "Preparation progress", message: "Record a short progress note for the kitchen.", label: "Note" });
-    if (!note) return;
-    await runAction(selected.id, "progress", { note }, "Progress recorded.");
-  };
-
-  const handOver = async () => {
-    if (!selected) return;
-    const recipient = await prompt({
-      title: "Record handover",
-      message: "Record the receiving person or collection reference. A and is optional.",
-      label: "Recipient reference",
-      placeholder: "Collector name or reference",
-      confirmLabel: "Record handover",
-    });
-    if (recipient === null) return;
-    await runAction(selected.id, "handover", { recipient_reference: recipient || undefined }, "Handover recorded.");
-  };
-
   const recordQuality = async (passed: boolean) => {
     if (!selected) return;
     const note = await prompt({
@@ -575,6 +537,13 @@ export default function AdminKitchenDisplayPage() {
   };
 
   const cancelBatch = async (batch: Batch) => {
+    const confirmed = await confirm({
+      title: `Cancel ${batch.reference}?`,
+      message: "The batch run stops. The source production jobs stay in the kitchen queue.",
+      confirmLabel: "Cancel batch",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     const reason = await prompt({
       title: `Cancel ${batch.reference}`,
       message: "Record why this batch is being cancelled. Source production jobs are unaffected.",
@@ -599,23 +568,6 @@ export default function AdminKitchenDisplayPage() {
       await refreshAll();
     } catch (requestError) {
       toastError(apiMessage(requestError, "The delay scan could not run."));
-    }
-  };
-
-  const acknowledgeAlert = async (alert: Alert) => {
-    const note = await prompt({
-      title: "Review delay",
-      message: `${alert.reference ?? "Work"} is ${alert.delay_minutes ?? 0} minutes past its expected completion.`,
-      label: "Review note",
-      confirmLabel: "Acknowledge",
-    });
-    if (note === null) return;
-    try {
-      await api.post(`/admin/kitchen/alerts/${alert.id}/acknowledge`, { note: note || null });
-      success("Delay reviewed.");
-      await loadAlerts();
-    } catch (requestError) {
-      toastError(apiMessage(requestError, "The alert could not be acknowledged."));
     }
   };
 
@@ -663,15 +615,7 @@ export default function AdminKitchenDisplayPage() {
           {canAlerts && (
             <button
               type="button"
-              onClick={async () => {
-                try {
-                  const response = await api.post<{ message?: string }>("/admin/kitchen/alerts/scan", {});
-                  success(response.data.message ?? "Delay scan complete.");
-                  await refreshAll();
-                } catch (requestError) {
-                  toastError(apiMessage(requestError, "The delay scan failed."));
-                }
-              }}
+              onClick={() => void scanDelays()}
               className="inline-flex min-h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-[var(--color-on-accent)]"
               style={{ background: "var(--color-accent)" }}
             >
@@ -1142,6 +1086,16 @@ export default function AdminKitchenDisplayPage() {
                     Complete batch
                   </button>
                 )}
+                {canBatch && (batch.status === "planned" || batch.status === "in_progress") && (
+                  <button
+                    type="button"
+                    onClick={() => void cancelBatch(batch)}
+                    className="mt-3 ml-2 min-h-10 rounded-xl border px-3 text-sm font-semibold"
+                    style={{ ...borderStyle, color: "var(--color-danger)", borderColor: "var(--color-danger)" }}
+                  >
+                    Cancel batch
+                  </button>
+                )}
               </article>
             ))}
           </div>
@@ -1328,7 +1282,7 @@ export default function AdminKitchenDisplayPage() {
                   {selected.dietary && selected.dietary.some((warning) => warning.severity === "safety_critical" && !warning.acknowledged_at) && canOperate && (
                     <button
                       type="button"
-                      onClick={() => void acknowledge(selected.id)}
+                      onClick={() => void acknowledgeWarnings()}
                       className="mt-2 min-h-10 rounded-xl px-3 text-xs font-semibold"
                       style={{ background: "var(--color-danger)", color: "#fff" }}
                     >

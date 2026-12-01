@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   ChefHat,
   ClipboardList,
+  MonitorPlay,
   Radio,
   Truck,
   MapPin,
@@ -98,6 +99,14 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
       label: "Kitchen Dashboard",
       to: "/admin/kitchen",
       icon: ChefHat,
+    });
+  }
+
+  if (isSuperAdmin || userPermissions.includes("kitchen.view")) {
+    operationsItems.push({
+      label: "Kitchen Display",
+      to: "/admin/kitchen-display",
+      icon: MonitorPlay,
     });
   }
 
