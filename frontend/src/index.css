@@ -621,6 +621,28 @@ button[class*="bg-amber-"], a[class*="bg-amber-"] {
 .safe-top { padding-top: env(safe-area-inset-top, 0px); }
 .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
 
+/* Appearance customiser (admin header) drawer motion */
+@keyframes sd-slide-in {
+  from { transform: translateX(16px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes sd-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.sd-slide-in {
+  animation: sd-slide-in 220ms ease-out;
+}
+.sd-fade-in {
+  animation: sd-fade-in 180ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sd-slide-in,
+  .sd-fade-in {
+    animation: none;
+  }
+}
+
 /* Form input styles */
 .pub-input {
   width: 100%;

@@ -68,12 +68,14 @@ return new class extends Migration
         Schema::dropIfExists('payment_allocations');
         Schema::dropIfExists('payment_allocation_operations');
         Schema::table('payment_transactions', function (Blueprint $table): void {
+            // MySQL refuses to drop an index that a foreign key still depends on,
+            // so the constraints are removed before their covering indexes.
+            $table->dropForeign(['customer_id']);
+            $table->dropForeign(['organisation_id']);
             $table->dropIndex('payment_transactions_purpose_eligibility');
             $table->dropIndex('payment_transactions_customer_purpose');
             $table->dropIndex('payment_transactions_org_purpose');
-            $table->dropConstrainedForeignId('customer_id');
-            $table->dropConstrainedForeignId('organisation_id');
-            $table->dropColumn('payment_purpose');
+            $table->dropColumn(['customer_id', 'organisation_id', 'payment_purpose']);
             $table->foreignId('order_id')->nullable(false)->change();
         });
     }

@@ -24,6 +24,14 @@ function addMinutes(time: string, minutes: number): string {
   return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
+/** Approved booking lengths: 1 hour up to the 24-hour ceiling. */
+const DURATION_OPTIONS = [60, 90, 120, 180, 240, 360, 480, 720, 1440];
+
+function durationLabel(minutes: number): string {
+  const hours = minutes / 60;
+  return `${hours} hour${hours === 1 ? "" : "s"}`;
+}
+
 export default function ReservationsPage() {
   const navigate = useNavigate();
   const idempotencyKey = useRef<string>(
@@ -75,7 +83,18 @@ export default function ReservationsPage() {
     setNotice("");
   };
 
+  // The duration ceiling is 24 hours, but a table or seating-area booking is a
+  // single service day: an end time that would fall on the next date is not a
+  // supported slot, so say so instead of sending a request that cannot succeed.
+  const endsBeforeMidnight = category === "whole_venue" || endTime > startTime;
+  const midnightMessage =
+    "A table or seating-area booking must end before midnight. Choose a shorter duration, or book the whole venue for longer events.";
+
   const checkAvailability = async () => {
+    if (!endsBeforeMidnight) {
+      setError(midnightMessage);
+      return;
+    }
     setChecking(true);
     setError("");
     setNotice("");
@@ -129,6 +148,10 @@ export default function ReservationsPage() {
     event.preventDefault();
     if (!selectionValid) {
       setError("Choose an available table, seating area or the venue before continuing.");
+      return;
+    }
+    if (!endsBeforeMidnight) {
+      setError(midnightMessage);
       return;
     }
     setSubmitting(true);
@@ -265,8 +288,8 @@ export default function ReservationsPage() {
                     onChange={(event) => { setDuration(Number(event.target.value)); resetSelection(); }}
                     className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm text-[var(--color-text)]"
                   >
-                    {[60, 90, 120, 150, 180, 240].map((minutes) => (
-                      <option key={minutes} value={minutes}>{minutes / 60} hour{minutes === 60 ? "" : "s"}</option>
+                    {DURATION_OPTIONS.map((minutes) => (
+                      <option key={minutes} value={minutes}>{durationLabel(minutes)}</option>
                     ))}
                   </select>
                 </label>

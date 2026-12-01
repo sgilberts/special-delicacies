@@ -26,7 +26,7 @@ class ReservationSeeder extends Seeder
             [ReservationSettings::KEY_MIN_ADVANCE_MINUTES, '0'],
             [ReservationSettings::KEY_MAX_DAYS_AHEAD, '365'],
             [ReservationSettings::KEY_MIN_DURATION_MINUTES, '60'],
-            [ReservationSettings::KEY_MAX_DURATION_MINUTES, '240'],
+            [ReservationSettings::KEY_MAX_DURATION_MINUTES, '1440'],
             [ReservationSettings::KEY_MAX_VENUE_DAYS, '30'],
             [ReservationSettings::KEY_CANCELLATION_DEADLINE_HOURS, '24'],
         ];
