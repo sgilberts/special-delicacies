@@ -1,4 +1,4 @@
-﻿import { Routes, Route, Navigate } from "react-router-dom";
+﻿import { Routes, Route } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useLocation } from "react-router-dom";
 import ChatWidget from "@/components/public/ChatWidget";
@@ -92,6 +92,7 @@ const AdminRefundsPage = lazy(() => import("@/pages/admin/AdminRefundsPage"));
 const AdminCreditNotesPage = lazy(() => import("@/pages/admin/AdminCreditNotesPage"));
 const AdminCreditReversalsPage = lazy(() => import("@/pages/admin/AdminCreditReversalsPage"));
 const PasswordRecoveryPage = lazy(() => import("@/pages/account/PasswordRecoveryPage"));
+const NotFoundPage = lazy(() => import("@/pages/public/NotFoundPage"));
 
 function App() {
   const location = useLocation();
@@ -225,7 +226,9 @@ function App() {
       <Route path="/table/:token" element={<QrLandingPage />} />
       <Route path="/table" element={<QrLandingPage />} />
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      {/* Unknown paths render the application's own not-found state instead of
+          silently showing the homepage. */}
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
     </Suspense>
     {!location.pathname.startsWith("/admin") && <ChatWidget />}

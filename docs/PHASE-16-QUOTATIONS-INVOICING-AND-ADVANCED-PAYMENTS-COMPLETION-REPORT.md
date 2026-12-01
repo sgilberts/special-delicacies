@@ -321,11 +321,100 @@ Phase 17 (Production Planning and Fulfilment) was **not started**. No production
 
 ---
 
+## 29. Routing fix — direct URL access, deep-linking and refresh (2026-12-01)
+
+### 29.1 Root cause
+
+The 404 was produced by the **web server**, not by Laravel, React Router, an authentication guard or a missing route definition.
+
+The frontend is served as a static site from `frontend/dist`. A static server resolves a request path to a file, so `/admin/customers` and `/catering` had no file to serve and the site answered **404 with the server's own error body** (`text/html`, 154 bytes, no `<div id="root">`) before React ever ran. The same routes rendered correctly when reached through an in-app link, which is why the defect only appeared on a direct visit, a bookmark, a new tab or a refresh.
+
+Two things combined to hide it:
+
+1. **No SPA fallback on the frontend site.** ServBay serves the frontend through Nginx, and the site had no `try_files … /index.html` rule.
+2. **`frontend/scripts/postbuild.js` compensated with a hardcoded route list.** It copied `index.html` into `dist/<route>/index.html` for 44 fixed paths and wrote an Apache-only `.htaccess` that Nginx ignores. Any route missing from that list — and every parameterized route — had no fallback at all. `/admin/customers`, `/catering`, `/account/payments`, `/account/documents`, `/account/reservations`, `/reservations`, `/admin/refunds`, `/admin/credit-notes`, `/admin/credit-reversals`, `/admin/weekly-menus`, `/admin/schools`, `/admin/school-orders`, `/admin/corporate-orders`, `/admin/catering`, `/admin/reservations` and roughly twenty-five others were never generated. The list had already needed patching twice for the same reason (Phase 5 → `admin/tables`, `admin/qr-codes`; Phase 6 → the same plus `table`), which is what a route list duplicated by hand always does.
+
+A third, independent defect: the router's catch-all was `<Route path="*" element={<Navigate to="/" replace />} />`, so an unknown URL silently rendered the homepage instead of a not-found state.
+
+Reproduced on the unmodified build, served by a stock Nginx with no rewrite rules:
+
+| Request | Response |
+|---|---|
+| `GET /` | 200, SPA document |
+| `GET /admin` | 301 → `/admin/` → 200 (the generated directory) |
+| `GET /admin/customers` | **404**, 154-byte Nginx error body |
+| `GET /catering` | **404** |
+| `GET /invoices`, `/quotations`, `/account/payments`, `/reservations` | **404** |
+
+### 29.2 Configuration and code changed
+
+| File | Change |
+|---|---|
+| `frontend/deploy/nginx/spa-fallback.conf` | **New.** The Nginx rules for the frontend site: static assets served from disk with a genuine 404 when missing, everything else served `index.html` in place via `try_files $uri $uri/ /index.html` — no redirect, so the URL, query string and fragment are preserved. |
+| `frontend/scripts/postbuild.js` | **Rewritten.** The hardcoded route-directory copy and the duplicate `404.html` are gone; the build now writes one correct Apache `.htaccess` (real files as-is, missing assets 404, every other path rewritten to `index.html`) and fails loudly if `dist/index.html` is absent. |
+| `frontend/src/pages/public/NotFoundPage.tsx` | **New.** The application's own not-found state: the requested path, a 404 heading, and links home and to the menu. |
+| `frontend/src/App.tsx` | The `*` catch-all renders `NotFoundPage` instead of redirecting to `/`; the now-unused `Navigate` import was dropped. No other route, guard or lazy import was touched. |
+| `docs/INSTALLATION-GUIDE.md` | New §6.4 documenting the required web-server rule for Nginx and Apache. |
+
+No dependency was added or changed, and no backend, migration, model, service or controller was touched.
+
+### 29.3 How the fallback separates the three kinds of request
+
+- **Frontend routes** — any path with no matching file is answered with `index.html` (200) and React Router resolves it. Nested and parameterized paths (`/reservations/:reference`, `/account/schools/:organisationId/orders/:reference`, `/table/:token`, `/delivery/confirmation/:orderNumber`) go through the same rule and the browser never sees a different URL.
+- **Static assets** — a path with a file extension is served from disk and answered with a real 404 when absent, so a missing bundle returns `404` instead of HTML the browser would try to execute as JavaScript.
+- **API requests** — untouched. The API keeps its own host (`api.special-delicacies.local` → `backend/public` with its own `.htaccess` and front controller). Nothing was added to the frontend site that could swallow `/api/*`, and no Laravel catch-all route was created.
+
+### 29.4 Route inventory tested
+
+The inventory was read from `frontend/src/App.tsx` and every registered path was requested directly: **85 paths** covering the public site (`/`, `/about`, `/menu`, `/gallery`, `/contact`, `/catering`, `/catering/track`, `/reservations`, `/reservations/:reference`), the delivery and payment flows (`/delivery`, `/delivery/checkout`, `/delivery/confirmation/:orderNumber`, `/payment/result`, `/track-order`), the customer portal (login, register, password recovery, account, organisations, addresses, deposits, documents, payments, document detail, reservations, catering, and the corporate and school portals with all their nested and parameterized children), the staff shell (`/admin` plus all its children, including `/admin/customers`, `/admin/commercial-documents`, `/admin/financials`, `/admin/payment-allocations`, `/admin/customer-credit`, `/admin/refunds`, `/admin/credit-notes`, `/admin/credit-reversals`, `/admin/reservations`, `/admin/catering`, `/admin/catering/production`, `/admin/schools`, `/admin/school-orders`, `/admin/school-orders/production`, `/admin/weekly-menus`, `/admin/corporate-orders`), the admin sign-in and password routes, and `/table` with a 64-character token.
+
+**Result: 85 / 85 returned `200` with `text/html` and the SPA document (`<div id="root">`), 0 failures**, against the production build served by Nginx with the new configuration.
+
+Also checked: `/admin/customers?page=2&q=ama` and `/account/schools/7/orders/SCO-1?tab=items` (query string preserved); real assets (`/assets/index-*.js`, `/assets/index-*.css`, `/favicon.svg`, `/icons.svg`) → 200 with the correct content type; missing assets (`/assets/missing-abc123.js`, `/assets/missing-abc123.css`, `/img/missing.png`) → **404 with no SPA document in the body**.
+
+### 29.5 Development verification
+
+Vite's dev server already answered every path with the SPA document, so the routing defect was never visible there; it was reproduced against the built output instead (§29.1). In the running development app:
+
+- `/catering` rendered the catering request page at its own URL.
+- `/definitely-not-a-route-xyz` rendered the new not-found page, kept the URL (no redirect to `/`), set the document title to `Page not found | Special Delicacies`, and displayed the requested path.
+- `/admin/customers` and `/admin/commercial-documents` redirected to `/admin/login` through the existing `ProtectedRoute` guard — an application-level sign-in screen, not an infrastructure 404.
+- `/account/documents` redirected to `/account/login` through the existing `CustomerProtectedRoute` guard.
+- Back and forward across `/menu` → `/catering` restored the correct route and page each time; `/track-order?order=SD-123&phone=0244000000` kept its query string and rendered the tracking page.
+- No console errors were logged in any of these navigations.
+
+### 29.6 Production-build verification
+
+`npm run build` (`tsc -b` + Vite + the rewritten postbuild) passed. The build output was served by Nginx using the `location` blocks from `frontend/deploy/nginx/spa-fallback.conf` (only `listen` and `root` adjusted for the test container), and the full 85-route sweep, the asset checks and the missing-asset checks above were run against it. The generated `dist/.htaccess` was reviewed and carries the same three rules for Apache.
+
+### 29.7 Authentication and permission behaviour
+
+Protected routes keep their guards: a signed-out browser requesting `/admin/customers`, `/admin/commercial-documents`, `/admin/financials` or `/account/payments` directly is sent to the matching sign-in screen by `ProtectedRoute` / `CustomerProtectedRoute`, and a staff account without the required permission still gets the existing `403 — Access denied` panel. The fallback changes only which document the server hands back; it does not bypass, weaken or reorder a guard. Signed-in and insufficient-permission checks were **not** re-driven in this pass (no test account was signed in); they remain covered by the RBAC suite (`test:rbac`, 12/12) and the existing route-protection tests.
+
+### 29.8 Regression checks
+
+- `npm run build` — pass (`tsc -b` + Vite + postbuild).
+- `npm run lint` (oxlint) — 0 errors, 90 pre-existing warnings.
+- `npm run test:rbac` — 12/12 pass; `npm run test:customers` — 19/19 pass.
+- Laravel API untouched: `/api/v1/health` → `200 application/json`; an unknown API route → `404 application/json` with `Accept: application/json` (unchanged Laravel behaviour).
+- Backend code, migrations, seeders, financial services and the Phase 16 document, payment and receipt flows were not modified; the MySQL isolation fix (§21) and the dark-theme receipt fix (§23) are intact.
+
+### 29.9 Remaining limitations
+
+1. **The Nginx rule has to be applied to the ServBay site once.** The file lives in the repository, but ServBay's virtual-host configuration lives outside it; until §6.4 of the installation guide is followed, the frontend site keeps answering 404 for deep links. The Apache `.htaccess` covers an Apache-served site only when overrides are allowed.
+2. **`/quotations` and `/invoices` are not registered routes.** They appeared among the reported examples, but the router serves those screens at `/admin/commercial-documents`, `/admin/financials`, `/account/documents` and `/account/payments`. Those two URLs now render the application's not-found page instead of an infrastructure 404; turning them into aliases would be a new route decision, not a routing fix, so it was not done.
+3. **Fragments were not exercised in an automated check.** A fragment is never sent to the server, so the fallback cannot affect it.
+4. **The production-served build was verified at HTTP level.** The 85-route sweep ran against the Nginx-served build; the in-browser rendering checks ran against the development server, which serves the same source and the same router.
+
+---
+
 ## Final acceptance classification
 
 **READY FOR OWNER ACCEPTANCE — no open technical defect in this phase**
 
 The core Phase 16 workflows are implemented on the existing architecture and verified: staged payment milestones with server-side rounding, auditable schedule amendments, customer receipts and payment history with organisation permission scoping, issue notifications through the existing mail path, and a derived deposit/balance schedule for reservations that changes no policy value. The full backend suite passes in a single process on SQLite (749 tests) and on MySQL 8.4 (749 tests), the frontend builds and its tests pass, and both changed surfaces were checked in the running app in light and dark.
+
+The direct-URL routing defect reported after this phase is fixed and documented in §29: the cause was the frontend site's missing SPA fallback, not React Router. Every one of the 85 registered routes was requested directly against the production build served by Nginx and answered 200 with the SPA document, missing assets still return a genuine 404, the Laravel API is untouched, and unknown paths now render the application's own not-found page. Applying the Nginx rule from `frontend/deploy/nginx/spa-fallback.conf` to the ServBay site is the one remaining step, and it is a deployment action, not a code change.
 
 What still needs the owner is policy and production configuration, not implementation:
 - seven owner decisions remain open (§26), including every deposit, deadline, reminder and penalty policy;

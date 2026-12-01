@@ -142,6 +142,15 @@ npm run build
 npm run lint
 ```
 
+### 6.4 Direct URL Access (SPA Routing)
+
+The frontend is a single-page application: every route is resolved in the browser by React Router, so the web server must serve the SPA document for any path it holds no file for. Without that rule, only `/` loads on a direct visit, bookmark or refresh — every other route (`/admin/customers`, `/catering`, `/account/payments`, …) answers with a web-server 404 even though in-app navigation works.
+
+- **Nginx (ServBay default):** add the two `location` blocks in `frontend/deploy/nginx/spa-fallback.conf` to the `server` block of the frontend site (`special-delicacies.local`) — ServBay → Sites → Edit configuration — then reload the site. The API site (`api.special-delicacies.local` → `backend/public`) needs no change.
+- **Apache:** `npm run build` writes `frontend/dist/.htaccess` with the same behaviour. It applies only when the virtual host allows overrides (`AllowOverride All`) for the document root.
+
+With the rule in place: real files (bundles, images, fonts) are served as they are, a missing asset stays a genuine 404, and every other path is answered with `index.html` while keeping the requested URL, query string and fragment. Paths that are not registered in `frontend/src/App.tsx` render the application's own not-found page. The authentication and permission guards still run in the app, so a protected route shows the sign-in screen (or a 403) instead of an infrastructure 404.
+
 ---
 
 ## 7. Verification Steps
