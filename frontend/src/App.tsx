@@ -30,6 +30,7 @@ const AdminTablesPage = lazy(() => import("@/pages/admin/AdminTablesPage"));
 const AdminQrCodesPage = lazy(() => import("@/pages/admin/AdminQrCodesPage"));
 const WaiterDashboard = lazy(() => import("@/pages/admin/WaiterDashboard"));
 const KitchenDashboard = lazy(() => import("@/pages/admin/KitchenDashboard"));
+const AdminKitchenDisplayPage = lazy(() => import("@/pages/admin/AdminKitchenDisplayPage"));
 const AdminReverbPage = lazy(() => import("@/pages/admin/AdminReverbPage"));
 const QrLandingPage = lazy(() => import("@/pages/public/QrLandingPage"));
 
@@ -214,6 +215,14 @@ function App() {
         {/* Phase 7 & 8 Operations */}
         <Route path="waiter" element={<WaiterDashboard />} />
         <Route path="kitchen" element={<KitchenDashboard />} />
+        <Route
+          path="kitchen-display"
+          element={
+            <ProtectedRoute requiredPermissions={["kitchen.view"]}>
+              <AdminKitchenDisplayPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="reverb" element={<AdminReverbPage />} />
         <Route path="delivery" element={<DeliveryDashboard />} />
         <Route path="delivery-zones" element={<AdminDeliveryZonesPage />} />

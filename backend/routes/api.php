@@ -23,6 +23,7 @@ use App\Http\Controllers\Api\V1\Admin\RestaurantTableController;
 use App\Http\Controllers\Api\V1\Admin\MenuItemController;
 use App\Http\Controllers\Api\V1\Admin\MenuOverviewController;
 use App\Http\Controllers\Api\V1\Admin\MenuPriceController;
+use App\Http\Controllers\Api\V1\Admin\KitchenController;
 use App\Http\Controllers\Api\V1\Admin\ProductionController;
 use App\Http\Controllers\Api\V1\Admin\ReportingController;
 use App\Http\Controllers\Api\V1\Admin\RestaurantSettingController;
@@ -932,6 +933,73 @@ Route::prefix('v1')->group(function () {
                 ->whereNumber('job')->middleware(['permission:delivery.dispatch.assign', 'throttle:60,1']);
             Route::patch('/{job}/dispatch/status', [ProductionController::class, 'updateDispatch'])
                 ->whereNumber('job')->middleware(['permission:delivery.dispatch.update_status,delivery.dispatch.complete', 'throttle:120,1']);
+        });
+
+        // Phase 23: kitchen display and advanced kitchen operations. Every route
+        // is permission-gated and every query is scoped to the viewer's existing
+        // source-module permissions.
+        Route::prefix('admin/kitchen')->group(function () {
+            Route::get('/dashboard', [KitchenController::class, 'dashboard'])->middleware('permission:kitchen.view');
+            Route::get('/queue', [KitchenController::class, 'queue'])->middleware('permission:kitchen.view');
+            Route::get('/queue/{job}', [KitchenController::class, 'show'])
+                ->whereNumber('job')->middleware('permission:kitchen.view');
+            Route::get('/assigned', [KitchenController::class, 'assigned'])->middleware('permission:kitchen.view');
+            Route::get('/staff', [KitchenController::class, 'staff'])->middleware('permission:kitchen.assign');
+
+            Route::get('/stations', [KitchenController::class, 'stations'])->middleware('permission:kitchen.view');
+            Route::post('/stations', [KitchenController::class, 'storeStation'])
+                ->middleware(['permission:kitchen.stations.manage', 'throttle:30,1']);
+            Route::patch('/stations/{station}', [KitchenController::class, 'updateStation'])
+                ->whereNumber('station')->middleware(['permission:kitchen.stations.manage', 'throttle:60,1']);
+            Route::put('/stations/{station}/categories', [KitchenController::class, 'stationCategories'])
+                ->whereNumber('station')->middleware(['permission:kitchen.stations.manage', 'throttle:60,1']);
+            Route::put('/stations/{station}/staff', [KitchenController::class, 'stationStaff'])
+                ->whereNumber('station')->middleware(['permission:kitchen.assign', 'throttle:60,1']);
+            Route::get('/stations/{station}/queue', [KitchenController::class, 'stationQueue'])
+                ->whereNumber('station')->middleware('permission:kitchen.view');
+
+            Route::post('/jobs/{job}/acknowledge', [KitchenController::class, 'acknowledge'])
+                ->whereNumber('job')->middleware(['permission:kitchen.operate', 'throttle:120,1']);
+            Route::post('/jobs/{job}/start', [KitchenController::class, 'start'])
+                ->whereNumber('job')->middleware(['permission:kitchen.operate', 'throttle:120,1']);
+            Route::post('/jobs/{job}/progress', [KitchenController::class, 'progress'])
+                ->whereNumber('job')->middleware(['permission:kitchen.operate', 'throttle:120,1']);
+            Route::post('/jobs/{job}/complete', [KitchenController::class, 'complete'])
+                ->whereNumber('job')->middleware(['permission:kitchen.operate', 'throttle:120,1']);
+            Route::post('/jobs/{job}/quality/submit', [KitchenController::class, 'submitQuality'])
+                ->whereNumber('job')->middleware(['permission:kitchen.operate', 'throttle:120,1']);
+            Route::post('/jobs/{job}/quality-check', [KitchenController::class, 'qualityCheck'])
+                ->whereNumber('job')->middleware(['permission:kitchen.quality_check', 'throttle:60,1']);
+            Route::post('/jobs/{job}/packaging/start', [KitchenController::class, 'startPackaging'])
+                ->whereNumber('job')->middleware(['permission:kitchen.packaging', 'throttle:60,1']);
+            Route::post('/jobs/{job}/packaging/complete', [KitchenController::class, 'completePackaging'])
+                ->whereNumber('job')->middleware(['permission:kitchen.packaging', 'throttle:60,1']);
+            Route::post('/jobs/{job}/ready', [KitchenController::class, 'markReady'])
+                ->whereNumber('job')->middleware(['permission:kitchen.handover', 'throttle:60,1']);
+            Route::post('/jobs/{job}/handover', [KitchenController::class, 'handover'])
+                ->whereNumber('job')->middleware(['permission:kitchen.handover', 'throttle:60,1']);
+            Route::patch('/jobs/{job}/assign', [KitchenController::class, 'assign'])
+                ->whereNumber('job')->middleware(['permission:kitchen.assign', 'throttle:60,1']);
+
+            Route::get('/batches', [KitchenController::class, 'batches'])->middleware('permission:kitchen.view');
+            Route::post('/batches', [KitchenController::class, 'storeBatch'])
+                ->middleware(['permission:kitchen.batches.manage', 'throttle:30,1']);
+            Route::get('/batches/{batch}', [KitchenController::class, 'showBatch'])
+                ->whereNumber('batch')->middleware('permission:kitchen.view');
+            Route::post('/batches/{batch}/start', [KitchenController::class, 'startBatch'])
+                ->whereNumber('batch')->middleware(['permission:kitchen.batches.manage', 'throttle:60,1']);
+            Route::post('/batches/{batch}/complete', [KitchenController::class, 'completeBatch'])
+                ->whereNumber('batch')->middleware(['permission:kitchen.batches.manage', 'throttle:60,1']);
+            Route::post('/batches/{batch}/cancel', [KitchenController::class, 'cancelBatch'])
+                ->whereNumber('batch')->middleware(['permission:kitchen.batches.manage', 'throttle:60,1']);
+
+            Route::get('/alerts', [KitchenController::class, 'alerts'])->middleware('permission:kitchen.view');
+            Route::post('/alerts/scan', [KitchenController::class, 'scanAlerts'])
+                ->middleware(['permission:kitchen.alerts.manage', 'throttle:20,1']);
+            Route::post('/alerts/{alert}/acknowledge', [KitchenController::class, 'acknowledgeAlert'])
+                ->whereNumber('alert')->middleware(['permission:kitchen.alerts.manage', 'throttle:60,1']);
+
+            Route::get('/history', [KitchenController::class, 'history'])->middleware('permission:kitchen.history.view');
         });
 
         // Phase 15: reservation administration, resources and deposit policy.

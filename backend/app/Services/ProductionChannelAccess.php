@@ -52,6 +52,28 @@ class ProductionChannelAccess
         );
     }
 
+    /**
+     * Phase 23: a station-scoped kitchen channel. The subscriber needs kitchen
+     * access and either supervisor scope or an explicit station membership.
+     */
+    public function station(User $user, int $stationId): bool
+    {
+        if (! $this->kitchen($user)) {
+            return false;
+        }
+
+        if ($user->hasRole('super-admin')
+            || $user->hasPermission('production.view_all')
+            || $user->hasPermission('kitchen.stations.manage')) {
+            return true;
+        }
+
+        return \App\Models\KitchenStation::query()
+            ->whereKey($stationId)
+            ->whereHas('staff', fn ($query) => $query->where('users.id', $user->id))
+            ->exists();
+    }
+
     public function job(User $user, ProductionJob $job): bool
     {
         if (! $user->is_active) {
