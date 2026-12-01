@@ -22,7 +22,7 @@ owner decision named in `docs/PHASE-25-OWNER-DECISIONS.md`.
 | 25.10 | Refund and cancellation integration | DONE (read-only integration into the summary) |
 | 25.11 | Financial approvals and period controls | PARTIAL (credit-limit independent approval; periods blocked) |
 | 25.12 | Frontend, real-time integration and exports | DONE (management pages; no new broadcast channel; CSV export where authorised) |
-| 25.13 | Integration, regression and acceptance | DONE (see test and acceptance report) |
+| 25.13 | Integration, regression and acceptance | DONE (`PHASE-25-TEST-AND-ACCEPTANCE-REPORT.md`) |
 
 ---
 
