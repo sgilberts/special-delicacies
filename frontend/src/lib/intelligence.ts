@@ -2,6 +2,7 @@
 // intelligence area. Figures arrive from the API as decimal strings and are
 // only formatted here; no calculation happens in the browser.
 
+import api from "./api";
 import type { Tone } from "./inventory";
 
 export type ReliabilityCategory = "high" | "moderate" | "low" | "insufficient";
@@ -422,13 +423,25 @@ export function formatDateTime(value: string | null | undefined): string {
 
 export const HORIZON_OPTIONS = [7, 14, 21, 28] as const;
 
-/** Build the API URL for an authorised intelligence CSV export. */
-export function intelligenceExportUrl(path: string, params: Record<string, unknown>): string {
-  const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+/**
+ * Download an authorised intelligence CSV. The request goes through the shared
+ * API client so the staff bearer token is sent; the backend still enforces the
+ * report permission and the export permission on every call.
+ */
+export async function downloadIntelligenceExport(path: string, params: Record<string, unknown>): Promise<void> {
   const query = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
   });
   const suffix = query.toString();
-  return `${base}${path}${suffix ? `?${suffix}` : ""}`;
+  const response = await api.get(`${path}${suffix ? `?${suffix}` : ""}`, { responseType: "blob" });
+
+  const disposition = String(response.headers["content-disposition"] ?? "");
+  const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? "intelligence-export.csv";
+  const url = URL.createObjectURL(response.data as Blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
 }

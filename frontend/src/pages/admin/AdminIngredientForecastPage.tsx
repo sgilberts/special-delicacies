@@ -26,7 +26,7 @@ import {
   Metric,
   WarningsPanel,
 } from "@/components/intelligence/IntelligenceUi";
-import { HORIZON_OPTIONS, intelligenceExportUrl, type IngredientForecast } from "@/lib/intelligence";
+import { HORIZON_OPTIONS, downloadIntelligenceExport, type IngredientForecast } from "@/lib/intelligence";
 
 // Phase 27 — ingredient demand forecast. Figures are produced by the backend;
 // this page only presents them with their assumptions and limitations.
@@ -37,12 +37,25 @@ export default function AdminIngredientForecastPage() {
   const [data, setData] = useState<IngredientForecast | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [exporting, setExporting] = useState(false);
 
   const canExport = hasAnyPermission(
     user?.permissions ?? [],
     ["business_intelligence.forecasts.export"],
     user?.roles,
   );
+
+  const exportCsv = async () => {
+    setExporting(true);
+    setError("");
+    try {
+      await downloadIntelligenceExport("/admin/intelligence/ingredient-forecast/export", { horizon_days: horizon });
+    } catch (cause) {
+      setError(apiMessage(cause, "The ingredient forecast export could not be downloaded."));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,9 +85,9 @@ export default function AdminIngredientForecastPage() {
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh
             </button>
             {canExport && (
-              <a className={buttonPrimary} href={intelligenceExportUrl("/admin/intelligence/ingredient-forecast/export", { horizon_days: horizon })}>
-                <Download className="h-4 w-4" /> Export CSV
-              </a>
+              <button type="button" className={buttonPrimary} onClick={() => void exportCsv()} disabled={exporting || loading}>
+                {exporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} Export CSV
+              </button>
             )}
           </>
         }
