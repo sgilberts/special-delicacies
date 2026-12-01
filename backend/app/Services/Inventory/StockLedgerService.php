@@ -58,7 +58,45 @@ class StockLedgerService
      */
     public function post(array $input, User $actor): StockMovement
     {
-        return DB::transaction(fn (): StockMovement => $this->postWithinTransaction($input, $actor));
+        try {
+            return DB::transaction(fn (): StockMovement => $this->postWithinTransaction($input, $actor));
+        } catch (QueryException $exception) {
+            $replayed = $this->replayedMovement($input, $exception);
+
+            if ($replayed) {
+                return $replayed;
+            }
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * A double submission sends the same idempotency key twice at once: one
+     * request wins the unique index, the other loses it and rolls back. The
+     * winner commits within milliseconds, so a bounded re-read returns the
+     * original movement instead of an error the operator would see as a failed
+     * action that actually succeeded.
+     */
+    private function replayedMovement(array $input, QueryException $exception): ?StockMovement
+    {
+        $key = $input['idempotency_key'] ?? null;
+
+        if (blank($key) || ! $this->isDuplicateKey($exception)) {
+            return null;
+        }
+
+        for ($attempt = 0; $attempt < 20; $attempt++) {
+            $existing = StockMovement::query()->where('idempotency_key', $key)->first();
+
+            if ($existing) {
+                return $existing;
+            }
+
+            usleep(50_000);
+        }
+
+        return null;
     }
 
     /**
@@ -222,16 +260,10 @@ class StockLedgerService
             'occurred_at' => $occurredAt ? \Illuminate\Support\Carbon::parse($occurredAt) : now(),
         ]);
 
-        try {
-            $movement->save();
-        } catch (QueryException $exception) {
-            // A concurrent replay of the same idempotency key won the race.
-            if (filled($input['idempotency_key'] ?? null) && $this->isDuplicateKey($exception)) {
-                return StockMovement::query()->where('idempotency_key', $input['idempotency_key'])->firstOrFail();
-            }
-
-            throw $exception;
-        }
+        // A duplicate idempotency key from a simultaneous submission throws here
+        // and rolls this transaction back; post() then returns the committed
+        // movement so the caller still receives the original result.
+        $movement->save();
 
         $balance->forceFill([
             'quantity' => $newQuantity,
