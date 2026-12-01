@@ -43,6 +43,9 @@ class CustomerController extends Controller
                     'is_active' => true,
                 ]);
 
+                // Phase 20 (C1): `individual` is recorded explicitly, never implied.
+                app(\App\Services\Crm\CustomerCategoryService::class)->assignIndividualOnCreation($customer);
+
                 $this->audit($request, $customer, 'registered', ['name', 'phone', 'email']);
                 return [$customer, app(ApiTokenSession::class)->issue($customer, 'customer-session', false)['token']];
             });

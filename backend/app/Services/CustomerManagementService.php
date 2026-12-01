@@ -165,6 +165,10 @@ class CustomerManagementService
                 $customer->archived_at = null;
                 $customer->save();
 
+                // Phase 20 (C1): every account starts with the explicit
+                // `individual` classification rather than an implied default.
+                app(Crm\CustomerCategoryService::class)->assignIndividualOnCreation($customer, $actor);
+
                 $this->record($customer, $actor, 'customer.created', 'Created customer record', $request, null, $values);
 
                 return $customer;
