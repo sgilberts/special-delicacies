@@ -7,6 +7,8 @@ use App\Models\CommercialDocument;
 use App\Models\CorporateMealOrder;
 use App\Models\CustomerNotification;
 use App\Models\Order;
+use App\Models\PaymentTransaction;
+use App\Models\ProductionJob;
 use App\Models\Reservation;
 use App\Models\SchoolMealOrder;
 
@@ -41,6 +43,29 @@ class LifecycleNotifier
     public const CORPORATE_NOTIFIABLE = [
         'submitted', 'auto_approved', 'approved', 'rejected', 'cancelled', 'quotation_issued', 'invoice_issued',
         'order_created',
+    ];
+
+    /**
+     * Kitchen stages the order status does not already express. The mirrored
+     * statuses (preparing, ready, completed) are notified through the order
+     * itself, so a customer never receives two messages for one milestone.
+     */
+    public const PRODUCTION_NOTIFIABLE = [
+        ProductionJob::STATUS_QUEUED,
+        ProductionJob::STATUS_ACCEPTED,
+        ProductionJob::STATUS_PREPARATION_COMPLETED,
+        ProductionJob::STATUS_QUALITY_CHECK,
+        ProductionJob::STATUS_READY_FOR_PACKAGING,
+        ProductionJob::STATUS_PACKAGED,
+    ];
+
+    public const PRODUCTION_LABELS = [
+        ProductionJob::STATUS_QUEUED => 'Your order has joined our kitchen queue',
+        ProductionJob::STATUS_ACCEPTED => 'Our kitchen has accepted your order',
+        ProductionJob::STATUS_PREPARATION_COMPLETED => 'Preparation is complete',
+        ProductionJob::STATUS_QUALITY_CHECK => 'Your order is going through our quality check',
+        ProductionJob::STATUS_READY_FOR_PACKAGING => 'Your order is ready for packaging',
+        ProductionJob::STATUS_PACKAGED => 'Your order is packed',
     ];
 
     public function __construct(private readonly NotificationService $notifications) {}
@@ -185,6 +210,80 @@ class LifecycleNotifier
             'organisation_id' => $order->organisation_id,
             'notify_organisation' => true,
             'dedupe_key' => 'school.'.$order->id.'.'.$action.'.'.($eventId ?? $to ?? 'none'),
+        ]);
+    }
+
+    /**
+     * A payment, reservation deposit or deposit top-up has been received.
+     * Called only for a transaction that has already been marked succeeded.
+     */
+    public function paymentReceived(PaymentTransaction $transaction): void
+    {
+        if ($transaction->status !== 'succeeded') {
+            return;
+        }
+
+        // Re-read the linked records: a broadcast event may already have loaded a
+        // partial relation (id, number, type, status) onto this instance.
+        $order = $transaction->order()->first();
+        $reservation = $transaction->reservation()->first();
+        $isDeposit = $order === null && $reservation === null;
+
+        $reference = $order?->order_number
+            ?? $reservation?->reference
+            ?? $transaction->transaction_reference;
+
+        $amount = $transaction->currency.' '.number_format((float) $transaction->amount, 2);
+
+        $this->notifications->dispatch([
+            'category' => CustomerNotification::CATEGORY_PAYMENT,
+            'event' => 'payment.received',
+            'title' => $isDeposit ? 'Deposit received' : 'Payment received — '.$reference,
+            'body' => $isDeposit
+                ? 'We have received '.$amount.' towards your deposit balance.'
+                : 'We have received '.$amount.' for '.$reference.'.',
+            'subject' => $order ?? $reservation ?? $transaction,
+            'reference' => $reference,
+            'action_path' => match (true) {
+                $isDeposit => '/account/deposits',
+                $reservation !== null => '/reservations/'.urlencode((string) $reference),
+                default => '/track-order?order_number='.urlencode((string) $reference),
+            },
+            'customer_id' => $transaction->customer_id ?? $order?->customer_id ?? $reservation?->customer_id,
+            'email' => $order?->customer_email ?? $reservation?->contact_email,
+            'phone' => $order?->customer_phone ?? $reservation?->contact_phone,
+            'dedupe_key' => 'payment.'.$transaction->id.'.received',
+        ]);
+    }
+
+    /**
+     * A kitchen stage the customer can see. Only the stages the order status
+     * does not mirror are described here (see PRODUCTION_NOTIFIABLE).
+     */
+    public function productionStageChanged(ProductionJob $job): void
+    {
+        if (! in_array($job->status, self::PRODUCTION_NOTIFIABLE, true)) {
+            return;
+        }
+
+        $order = $job->source_type === ProductionJob::SOURCE_ORDER ? $job->sourceOrder : null;
+
+        $this->notifications->dispatch([
+            'category' => CustomerNotification::CATEGORY_PRODUCTION,
+            'event' => 'production.'.$job->status,
+            'title' => self::PRODUCTION_LABELS[$job->status].' — '.$job->reference,
+            'body' => 'Reference: '.$job->reference.'.',
+            'subject' => $job,
+            'reference' => $job->reference,
+            'action_path' => $order?->order_number
+                ? '/track-order?order_number='.urlencode((string) $order->order_number)
+                : null,
+            'customer_id' => $order?->customer_id,
+            'email' => $order?->customer_email,
+            'phone' => $order?->customer_phone,
+            'organisation_id' => $job->organisation_id,
+            'notify_organisation' => $order === null && $job->organisation_id !== null,
+            'dedupe_key' => 'production.'.$job->id.'.'.$job->status,
         ]);
     }
 }

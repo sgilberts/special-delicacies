@@ -78,6 +78,9 @@ class ProductionWorkflowService
         $this->mirrorToSource($updated, $actor);
         ProductionJobUpdated::dispatch($updated);
 
+        // Phase 18: describe the committed kitchen stage to the customer.
+        app(LifecycleNotifier::class)->productionStageChanged($updated);
+
         return $updated;
     }
 

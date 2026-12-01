@@ -86,6 +86,10 @@ class PaymentTransactionService
             event(new FinancialPaymentUpdated($transaction));
             event(new OrderTrackingUpdated($freshOrder));
             event(new OrderPaymentStatusUpdated($freshOrder));
+
+            // Phase 18: confirm the received payment to the customer. A delivery
+            // problem never rolls back or blocks the recorded payment.
+            app(LifecycleNotifier::class)->paymentReceived($transaction);
         }
         return $transaction;
     }
@@ -175,6 +179,10 @@ class PaymentTransactionService
 
         event(new FinancialPaymentUpdated($transaction));
         event(new OrderTrackingUpdated($transaction->order()->firstOrFail()));
+
+        // Phase 18: a cash confirmation is a received payment too.
+        app(LifecycleNotifier::class)->paymentReceived($transaction);
+
         return $transaction;
     }
 
@@ -220,6 +228,10 @@ class PaymentTransactionService
 
         event(new FinancialPaymentUpdated($transaction));
         event(new OrderTrackingUpdated($transaction->order()->firstOrFail()));
+
+        // Phase 18: a cash confirmation is a received payment too.
+        app(LifecycleNotifier::class)->paymentReceived($transaction);
+
         return $transaction;
     }
 

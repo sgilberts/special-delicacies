@@ -9,11 +9,14 @@ use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\Organisation;
 use App\Models\OrganisationMembership;
+use App\Models\ProductionJob;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\LifecycleNotifier;
 use App\Services\NotificationService;
 use App\Services\OrderService;
+use App\Services\PaymentTransactionService;
+use App\Services\ProductionWorkflowService;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -181,6 +184,67 @@ class TrackingNotificationTest extends TestCase
 
         Sanctum::actingAs($stranger);
         $this->getJson('/api/v1/customer/organisations/'.$organisation->id.'/notifications')->assertNotFound();
+    }
+
+    public function test_a_received_payment_records_a_receipt_notification(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+        $admin = User::factory()->create();
+        $admin->roles()->attach(Role::where('slug', 'super-admin')->firstOrFail());
+
+        $customer = $this->customer('0244000907');
+        $order = $this->order(['status' => Order::STATUS_CONFIRMED, 'customer_id' => $customer->id]);
+
+        $transaction = app(PaymentTransactionService::class)->confirmCash($order, $admin);
+
+        $notification = CustomerNotification::query()
+            ->where('customer_id', $customer->id)
+            ->where('category', CustomerNotification::CATEGORY_PAYMENT)
+            ->firstOrFail();
+
+        $this->assertSame('payment.received', $notification->event);
+        $this->assertSame($order->order_number, $notification->subject_reference);
+        $this->assertStringContainsString('GHS 20.00', (string) $notification->body);
+
+        // A replay never records a second receipt message.
+        app(LifecycleNotifier::class)->paymentReceived($transaction);
+        $this->assertSame(1, CustomerNotification::query()
+            ->where('category', CustomerNotification::CATEGORY_PAYMENT)->count());
+    }
+
+    public function test_a_kitchen_stage_records_a_production_notification(): void
+    {
+        $this->seed(RoleAndPermissionSeeder::class);
+        $staff = User::factory()->create();
+        $staff->roles()->attach(Role::where('slug', 'super-admin')->firstOrFail());
+
+        $customer = $this->customer('0244000908');
+        $order = $this->order(['status' => Order::STATUS_CONFIRMED, 'customer_id' => $customer->id]);
+
+        $job = ProductionJob::create([
+            'reference' => 'PRD-TEST-0001',
+            'source_type' => ProductionJob::SOURCE_ORDER,
+            'source_id' => $order->id,
+            'source_order_id' => $order->id,
+            'source_reference' => $order->order_number,
+            'fulfilment_method' => ProductionJob::FULFILMENT_PICKUP,
+            'status' => ProductionJob::STATUS_QUEUED,
+            'customer_label' => $customer->name,
+        ]);
+
+        app(ProductionWorkflowService::class)->transition($staff, $job, ProductionJob::STATUS_ACCEPTED);
+
+        $notification = CustomerNotification::query()
+            ->where('category', CustomerNotification::CATEGORY_PRODUCTION)
+            ->firstOrFail();
+        $this->assertSame('production.accepted', $notification->event);
+        $this->assertSame($customer->id, $notification->customer_id);
+        $this->assertSame($job->reference, $notification->subject_reference);
+
+        // The same kitchen stage is never recorded twice.
+        app(LifecycleNotifier::class)->productionStageChanged($job->fresh());
+        $this->assertSame(1, CustomerNotification::query()
+            ->where('category', CustomerNotification::CATEGORY_PRODUCTION)->count());
     }
 
     private function notify(Customer $customer, string $event, string $title): CustomerNotification
