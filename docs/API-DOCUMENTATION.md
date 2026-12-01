@@ -339,12 +339,25 @@ The API below is mounted at `/api/v1`. Public frontend routes are described in [
 - **GET** `/content` — Saved public website and restaurant content, including branding URLs.
 - **GET** `/payment-options` — Current online gateway availability and display name.
 - **GET** `/payments/verify/{reference}` — Verify a provider payment and return the order number/payment status.
-- **GET** `/orders/track/{orderNumber}` — Public order progress, item snapshots, payment summary, fulfillment point, and status history. The order number is an unguessable tracking capability; the response excludes customer contact data and internal IDs.
+- **GET** `/orders/track/{orderNumber}` — Public order progress, item snapshots, payment summary, fulfillment point, and status history. The order number is an unguessable tracking capability; the response excludes customer contact data and internal IDs. The response also carries `timeline` (chronological milestones) and `next_step` (the customer-facing explanation of what happens next).
 - **POST** `/chat/conversations` — Start or restore a visitor chat. Requires visitor token, name, and email; the browser receives a random capability token.
 - **GET / POST** `/chat/conversations/{publicId}/messages` — Retrieve recent messages or send text/media. Send `X-Visitor-Token`; image/voice limit 5 MB, PDF limit 10 MB, video limit 20 MB.
 - **POST** `/chat/conversations/{publicId}/typing` — Publish a short-lived typing indicator for the authorized visitor session.
 - **GET** `/chat/conversations/{publicId}/messages/{messageId}/attachment` — Download an attachment after visitor-capability validation.
 - **POST** `/payments/paystack/webhook` — Paystack signed webhook receiver. Configure this complete URL in the merchant dashboard: `https://<api-host>/api/v1/payments/paystack/webhook`.
+
+### Authenticated customer routes (Phase 18)
+
+All of these require a Sanctum customer token. Every query is scoped to the signed-in customer.
+
+- **GET** `/customer/notifications` — The customer's notification centre and communication history. Query: `category` (one of `order`, `catering`, `corporate`, `school`, `reservation`, `document`, `payment`, `production`), `unread` (boolean), `per_page` (5–100, default 25). Returns `notifications`, `unread_count` and pagination `meta`. Each record carries `category`, `event`, `title`, `body`, `reference`, `action_path`, `channels` and `read_at`; guest-only records never appear here.
+- **POST** `/customer/notifications/{notification}/read` — Mark one of the customer's own notifications as read. Another customer's notification answers 404. Throttled to 120 requests per minute.
+- **POST** `/customer/notifications/read-all` — Mark every unread notification as read and return the number marked. Throttled to 60 requests per minute.
+- **GET** `/customer/notifications/preferences` — The customer's channel preferences. In-app notifications are always recorded and are reported as `in_app_enabled: true`.
+- **PATCH** `/customer/notifications/preferences` — Save `email_enabled` and `sms_enabled`. Both are required booleans; only external delivery is switched off, the in-app record is never suppressed. Throttled to 30 requests per minute.
+- **GET** `/customer/organisations/{organisation}/notifications` — The organisation's communication history for its representatives. Requires the representative's `view` permission on that organisation; one organisation can never read another's records.
+
+Tracking timelines are returned by the existing detail endpoints rather than by separate routes: `/orders/track/{orderNumber}`, the catering request presenters, reservation status, corporate weekly meal orders, school meal orders and customer commercial documents each include `timeline` and `next_step`.
 
 ### Authenticated administration routes
 

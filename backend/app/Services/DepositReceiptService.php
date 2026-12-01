@@ -27,7 +27,7 @@ class DepositReceiptService
             throw new DomainException('Choose deposit or advance payment intent.');
         }
 
-        return DB::transaction(function () use ($transaction, $intent, $actor, $actorSnapshot, $providerReference): PaymentTransaction {
+        $receipt = DB::transaction(function () use ($transaction, $intent, $actor, $actorSnapshot, $providerReference): PaymentTransaction {
             $locked = PaymentTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
             if ($locked->order_id !== null || $locked->payment_purpose !== 'invoice') {
                 throw new DomainException('Only standalone invoice-purpose receipts can be completed as deposits.');
@@ -53,6 +53,12 @@ class DepositReceiptService
             $this->ensureIntent($locked, $intent, $actor, $actorSnapshot);
             return $locked->fresh(['receiptIntent']);
         }, 3);
+
+        // Phase 18: the received deposit is communicated once; the dedupe key
+        // makes an idempotent replay record nothing new.
+        app(LifecycleNotifier::class)->paymentReceived($receipt);
+
+        return $receipt;
     }
 
     /** Close a pending receipt as failed or cancelled without ever crediting it. */

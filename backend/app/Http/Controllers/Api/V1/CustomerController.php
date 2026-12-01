@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerAuditLog;
+use App\Models\Order;
+use App\Models\Organisation;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,6 +16,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
 use App\Services\ApiTokenSession;
 use App\Services\GhanaPhoneNumber;
+use App\Services\OrganisationOrderService;
 use Symfony\Component\HttpFoundation\Response;
 
 class CustomerController extends Controller
@@ -40,6 +43,9 @@ class CustomerController extends Controller
                     'password' => $validator->validated()['password'],
                     'is_active' => true,
                 ]);
+
+                // Phase 20 (C1): `individual` is recorded explicitly, never implied.
+                app(\App\Services\Crm\CustomerCategoryService::class)->assignIndividualOnCreation($customer);
 
                 $this->audit($request, $customer, 'registered', ['name', 'phone', 'email']);
                 return [$customer, app(ApiTokenSession::class)->issue($customer, 'customer-session', false)['token']];
@@ -145,12 +151,49 @@ class CustomerController extends Controller
     {
         /** @var Customer $customer */
         $customer = $request->user();
-        $orders = $customer->orders()->with(['items', 'statusHistories'])->latest()->paginate(min(max($request->integer('per_page', 15), 1), 50));
+        $query = Order::query()->with(['items', 'statusHistories', 'organisation:id,name,reference', 'productionJobs']);
+        app(OrganisationOrderService::class)->applyCustomerVisibility($query, $customer);
+        $orders = $query->latest()->paginate(min(max($request->integer('per_page', 15), 1), 50));
 
-        return response()->json(['success' => true, 'data' => $orders->getCollection()->map(fn ($order) => [
+        return response()->json([
+            'success' => true,
+            'data' => $orders->getCollection()->map(fn (Order $order) => $this->orderRow($order)),
+            'meta' => $this->orderMeta($orders),
+        ]);
+    }
+
+    /**
+     * Organisation order history. The route middleware enforces an active
+     * membership plus the orders.view organisation permission.
+     */
+    public function organisationOrders(Request $request, Organisation $organisation): JsonResponse
+    {
+        $orders = Order::query()
+            ->where('organisation_id', $organisation->id)
+            ->with(['items', 'statusHistories', 'organisation:id,name,reference', 'productionJobs'])
+            ->latest()
+            ->paginate(min(max($request->integer('per_page', 15), 1), 50));
+
+        return response()->json([
+            'success' => true,
+            'data' => $orders->getCollection()->map(fn (Order $order) => $this->orderRow($order)),
+            'meta' => $this->orderMeta($orders),
+        ]);
+    }
+
+    private function orderRow(Order $order): array
+    {
+        return [
             'id' => $order->id,
             'order_number' => $order->order_number,
             'order_type' => $order->order_type,
+            'ownership' => $order->organisation_id ? 'organisation' : 'personal',
+            'organisation' => $order->organisation ? [
+                'id' => $order->organisation->id,
+                'name' => $order->organisation->name,
+                'reference' => $order->organisation->reference,
+            ] : null,
+            'commercial_document_id' => $order->commercial_document_id,
             'status' => $order->status,
             'payment_status' => $order->payment_status,
             'subtotal' => $order->subtotal,
@@ -169,12 +212,23 @@ class CustomerController extends Controller
                 'status' => $history->new_status,
                 'created_at' => $history->created_at,
             ]),
-        ]), 'meta' => [
+            // Phase 17: coarse operational milestones only.
+            'production_progress' => $order->productionJobs->map(fn (\App\Models\ProductionJob $job) => [
+                'milestone' => \App\Events\ProductionProgressUpdated::milestone($job->status),
+                'fulfilment_method' => $job->fulfilment_method,
+                'fulfilment_date' => $job->fulfilment_date?->toDateString(),
+            ])->values(),
+        ];
+    }
+
+    private function orderMeta($orders): array
+    {
+        return [
             'current_page' => $orders->currentPage(),
             'last_page' => $orders->lastPage(),
             'per_page' => $orders->perPage(),
             'total' => $orders->total(),
-        ]]);
+        ];
     }
 
     public function logout(Request $request): JsonResponse

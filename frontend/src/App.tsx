@@ -1,4 +1,4 @@
-﻿import { Routes, Route, Navigate } from "react-router-dom";
+﻿import { Routes, Route } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useLocation } from "react-router-dom";
 import ChatWidget from "@/components/public/ChatWidget";
@@ -10,6 +10,14 @@ const GalleryPage = lazy(() => import("@/pages/public/GalleryPage"));
 const ContactPage = lazy(() => import("@/pages/public/ContactPage"));
 const PaymentResultPage = lazy(() => import("@/pages/public/PaymentResultPage"));
 const OrderTrackingPage = lazy(() => import("@/pages/public/OrderTrackingPage"));
+const CateringRequestPage = lazy(() => import("@/pages/public/CateringRequestPage"));
+const CateringTrackPage = lazy(() => import("@/pages/public/CateringTrackPage"));
+const ReservationsPage = lazy(() => import("@/pages/public/ReservationsPage"));
+const ReservationStatusPage = lazy(() => import("@/pages/public/ReservationStatusPage"));
+const CustomerReservationsPage = lazy(() => import("@/pages/customer/CustomerReservationsPage"));
+const CustomerReservationDetailPage = lazy(() => import("@/pages/customer/CustomerReservationDetailPage"));
+const AdminReservationsPage = lazy(() => import("@/pages/admin/AdminReservationsPage"));
+const AdminSeatingAreasPage = lazy(() => import("@/pages/admin/AdminSeatingAreasPage"));
 
 // Admin Imports (Phase 4 Menu Management & Phase 5 Tables/QR)
 import AdminLayout from "@/components/admin/AdminLayout";
@@ -55,13 +63,51 @@ const CustomerProtectedRoute = lazy(() => import("@/pages/customer/CustomerProte
 const OrganisationsPage = lazy(() => import("@/pages/customer/OrganisationsPage"));
 const OrganisationDetailPage = lazy(() => import("@/pages/customer/OrganisationDetailPage"));
 const CustomerDocumentsPage = lazy(() => import("@/pages/customer/CustomerDocumentsPage"));
+const NotificationCentrePage = lazy(() => import("@/pages/customer/NotificationCentrePage"));
+const CustomerPaymentsPage = lazy(() => import("@/pages/customer/CustomerPaymentsPage"));
 const CustomerDocumentDetailPage = lazy(() => import("@/pages/customer/CustomerDocumentDetailPage"));
+const CustomerCateringPage = lazy(() => import("@/pages/customer/CustomerCateringPage"));
+const CustomerCateringDetailPage = lazy(() => import("@/pages/customer/CustomerCateringDetailPage"));
+const CorporateDashboardPage = lazy(() => import("@/pages/customer/CorporateDashboardPage"));
+const CorporateWeeklyMenuPage = lazy(() => import("@/pages/customer/CorporateWeeklyMenuPage"));
+const CorporateOrdersPage = lazy(() => import("@/pages/customer/CorporateOrdersPage"));
+const CorporateNewOrderPage = lazy(() => import("@/pages/customer/CorporateNewOrderPage"));
+const CorporateOrderDetailPage = lazy(() => import("@/pages/customer/CorporateOrderDetailPage"));
+const SchoolDashboardPage = lazy(() => import("@/pages/customer/SchoolDashboardPage"));
+const SchoolAccountPage = lazy(() => import("@/pages/customer/SchoolAccountPage"));
+const SchoolStudentsPage = lazy(() => import("@/pages/customer/SchoolStudentsPage"));
+const SchoolWeeklyMenuPage = lazy(() => import("@/pages/customer/SchoolWeeklyMenuPage"));
+const SchoolNewOrderPage = lazy(() => import("@/pages/customer/SchoolNewOrderPage"));
+const SchoolOrdersPage = lazy(() => import("@/pages/customer/SchoolOrdersPage"));
+const SchoolOrderDetailPage = lazy(() => import("@/pages/customer/SchoolOrderDetailPage"));
+const AdminWeeklyMenusPage = lazy(() => import("@/pages/admin/AdminWeeklyMenusPage"));
+const AdminCorporateOrdersPage = lazy(() => import("@/pages/admin/AdminCorporateOrdersPage"));
+const AdminSchoolsPage = lazy(() => import("@/pages/admin/AdminSchoolsPage"));
+const AdminSchoolOrdersPage = lazy(() => import("@/pages/admin/AdminSchoolOrdersPage"));
+const AdminSchoolProductionPage = lazy(() => import("@/pages/admin/AdminSchoolProductionPage"));
+const AdminCateringPage = lazy(() => import("@/pages/admin/AdminCateringPage"));
+const AdminCateringProductionPage = lazy(() => import("@/pages/admin/AdminCateringProductionPage"));
+const AdminProductionPage = lazy(() => import("@/pages/admin/AdminProductionPage"));
+const AdminPackagingPage = lazy(() => import("@/pages/admin/AdminPackagingPage"));
+const AdminDispatchPage = lazy(() => import("@/pages/admin/AdminDispatchPage"));
 const AdminCommercialDocumentsPage = lazy(() => import("@/pages/admin/AdminCommercialDocumentsPage"));
 const AdminCustomerCreditPage = lazy(() => import("@/pages/admin/AdminCustomerCreditPage"));
 const AdminRefundsPage = lazy(() => import("@/pages/admin/AdminRefundsPage"));
 const AdminCreditNotesPage = lazy(() => import("@/pages/admin/AdminCreditNotesPage"));
 const AdminCreditReversalsPage = lazy(() => import("@/pages/admin/AdminCreditReversalsPage"));
+const AdminReportsPage = lazy(() => import("@/pages/admin/AdminReportsPage"));
+
+// Phase 20: CRM, internal feedback, loyalty, vouchers and marketing.
+const AdminCrmPage = lazy(() => import("@/pages/admin/AdminCrmPage"));
+const AdminFeedbackPage = lazy(() => import("@/pages/admin/AdminFeedbackPage"));
+const AdminLoyaltyPage = lazy(() => import("@/pages/admin/AdminLoyaltyPage"));
+const AdminVouchersPage = lazy(() => import("@/pages/admin/AdminVouchersPage"));
+const AdminMarketingPage = lazy(() => import("@/pages/admin/AdminMarketingPage"));
+const CustomerLoyaltyPage = lazy(() => import("@/pages/customer/CustomerLoyaltyPage"));
+const CustomerFeedbackPage = lazy(() => import("@/pages/customer/CustomerFeedbackPage"));
+const CustomerMarketingPage = lazy(() => import("@/pages/customer/CustomerMarketingPage"));
 const PasswordRecoveryPage = lazy(() => import("@/pages/account/PasswordRecoveryPage"));
+const NotFoundPage = lazy(() => import("@/pages/public/NotFoundPage"));
 
 function App() {
   const location = useLocation();
@@ -76,6 +122,10 @@ function App() {
         <Route path="menu" element={<MenuPage />} />
         <Route path="gallery" element={<GalleryPage />} />
         <Route path="contact" element={<ContactPage />} />
+        <Route path="catering" element={<CateringRequestPage />} />
+        <Route path="catering/track" element={<CateringTrackPage />} />
+        <Route path="reservations" element={<ReservationsPage />} />
+        <Route path="reservations/:reference" element={<ReservationStatusPage />} />
         <Route path="account/login" element={<CustomerLoginPage />} />
         <Route path="account/register" element={<CustomerRegisterPage />} />
         <Route path="account/password/forgot" element={<PasswordRecoveryPage accountType="customer" />} />
@@ -85,8 +135,30 @@ function App() {
         <Route path="account/organisations/:organisationId" element={<CustomerProtectedRoute><OrganisationDetailPage /></CustomerProtectedRoute>} />
         <Route path="account/addresses" element={<CustomerProtectedRoute><CustomerAddressesPage /></CustomerProtectedRoute>} />
         <Route path="account/deposits" element={<CustomerProtectedRoute><CustomerDepositsPage /></CustomerProtectedRoute>} />
+        <Route path="account/notifications" element={<CustomerProtectedRoute><NotificationCentrePage /></CustomerProtectedRoute>} />
+        {/* Phase 20: the customer's own loyalty, internal feedback and marketing consent. */}
+        <Route path="account/loyalty" element={<CustomerProtectedRoute><CustomerLoyaltyPage /></CustomerProtectedRoute>} />
+        <Route path="account/feedback" element={<CustomerProtectedRoute><CustomerFeedbackPage /></CustomerProtectedRoute>} />
+        <Route path="account/marketing" element={<CustomerProtectedRoute><CustomerMarketingPage /></CustomerProtectedRoute>} />
         <Route path="account/documents" element={<CustomerProtectedRoute><CustomerDocumentsPage /></CustomerProtectedRoute>} />
+        <Route path="account/payments" element={<CustomerProtectedRoute><CustomerPaymentsPage /></CustomerProtectedRoute>} />
         <Route path="account/documents/:documentType/:documentId" element={<CustomerProtectedRoute><CustomerDocumentDetailPage /></CustomerProtectedRoute>} />
+        <Route path="account/reservations" element={<CustomerProtectedRoute><CustomerReservationsPage /></CustomerProtectedRoute>} />
+        <Route path="account/reservations/:reference" element={<CustomerProtectedRoute><CustomerReservationDetailPage /></CustomerProtectedRoute>} />
+        <Route path="account/catering" element={<CustomerProtectedRoute><CustomerCateringPage /></CustomerProtectedRoute>} />
+        <Route path="account/catering/:reference" element={<CustomerProtectedRoute><CustomerCateringDetailPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate" element={<CustomerProtectedRoute><CorporateDashboardPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate/:organisationId/menu" element={<CustomerProtectedRoute><CorporateWeeklyMenuPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate/:organisationId/orders" element={<CustomerProtectedRoute><CorporateOrdersPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate/:organisationId/orders/new" element={<CustomerProtectedRoute><CorporateNewOrderPage /></CustomerProtectedRoute>} />
+        <Route path="account/corporate/:organisationId/orders/:reference" element={<CustomerProtectedRoute><CorporateOrderDetailPage /></CustomerProtectedRoute>} />
+        <Route path="account/schools" element={<CustomerProtectedRoute><SchoolDashboardPage /></CustomerProtectedRoute>} />
+        <Route path="account/schools/:organisationId" element={<CustomerProtectedRoute><SchoolAccountPage /></CustomerProtectedRoute>} />
+        <Route path="account/schools/:organisationId/students" element={<CustomerProtectedRoute><SchoolStudentsPage /></CustomerProtectedRoute>} />
+        <Route path="account/schools/:organisationId/menus" element={<CustomerProtectedRoute><SchoolWeeklyMenuPage /></CustomerProtectedRoute>} />
+        <Route path="account/schools/:organisationId/orders" element={<CustomerProtectedRoute><SchoolOrdersPage /></CustomerProtectedRoute>} />
+        <Route path="account/schools/:organisationId/orders/new" element={<CustomerProtectedRoute><SchoolNewOrderPage /></CustomerProtectedRoute>} />
+        <Route path="account/schools/:organisationId/orders/:reference" element={<CustomerProtectedRoute><SchoolOrderDetailPage /></CustomerProtectedRoute>} />
       </Route>
 
       {/* Phase 8: Public Delivery Ordering (outside PublicLayout for full-screen UX) */}
@@ -118,6 +190,8 @@ function App() {
         <Route path="categories" element={<AdminCategoriesPage />} />
         <Route path="items" element={<AdminMenuItemsPage />} />
         <Route path="tables" element={<AdminTablesPage />} />
+        <Route path="seating-areas" element={<ProtectedRoute requiredPermissions={["reservations.view", "reservations.manage", "reservations.resources.manage"]}><AdminSeatingAreasPage /></ProtectedRoute>} />
+        <Route path="reservations" element={<ProtectedRoute requiredPermissions={["reservations.view", "reservations.manage", "reservations.approve"]}><AdminReservationsPage /></ProtectedRoute>} />
         <Route path="qr-codes" element={<AdminQrCodesPage />} />
 
         {/* Phase 7 & 8 Operations */}
@@ -148,15 +222,49 @@ function App() {
         <Route path="settings" element={<AdminSettingsPage />} />
         <Route path="content" element={<AdminContentPage />} />
         <Route path="audit-logs" element={<AdminAuditLogsPage />} />
+        {/* Phase 19: management reporting. The page itself shows only the report tabs the user may open. */}
+        <Route
+          path="reports"
+          element={
+            <ProtectedRoute
+              requiredPermissions={[
+                "reports.dashboard.view", "reports.catering.view", "reports.corporate.view", "reports.school.view",
+                "reports.production.view", "reports.delivery.view", "reports.reservations.view", "reports.quotations.view",
+                "reports.receivables.view", "reports.payments.view", "reports.refunds.view", "reports.customers.view",
+                "reports.exceptions.view",
+              ]}
+            >
+              <AdminReportsPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="profile" element={<AdminProfilePage />} />
         <Route path="financials" element={<AdminFinancialsPage />} />
         <Route path="payment-allocations" element={<ProtectedRoute requiredPermissions={["financials.allocations.view", "financials.allocations.manage"]}><AdminPaymentAllocationsPage /></ProtectedRoute>} />
         <Route path="customer-credit" element={<ProtectedRoute requiredPermissions={["financials.deposits.view", "financials.deposits.manage", "financials.customer_credit.view", "financials.customer_credit.manage"]}><AdminCustomerCreditPage /></ProtectedRoute>} />
         <Route path="commercial-documents" element={<ProtectedRoute requiredPermissions={["commercial_documents.view"]}><AdminCommercialDocumentsPage /></ProtectedRoute>} />
+        <Route path="catering" element={<ProtectedRoute requiredPermissions={["catering.requests.view", "catering.orders.view", "catering.production.view", "catering.quotations.manage"]}><AdminCateringPage /></ProtectedRoute>} />
+        <Route path="catering/production" element={<ProtectedRoute requiredPermissions={["catering.production.view", "catering.fulfilment.manage", "catering.orders.view"]}><AdminCateringProductionPage /></ProtectedRoute>} />
+        <Route path="weekly-menus" element={<ProtectedRoute requiredPermissions={["weekly_menus.view", "weekly_menus.manage"]}><AdminWeeklyMenusPage /></ProtectedRoute>} />
+        <Route path="corporate-orders" element={<ProtectedRoute requiredPermissions={["corporate_orders.view", "corporate_orders.manage", "corporate_orders.approve"]}><AdminCorporateOrdersPage /></ProtectedRoute>} />
+        <Route path="schools" element={<ProtectedRoute requiredPermissions={["school_accounts.view", "school_accounts.manage"]}><AdminSchoolsPage /></ProtectedRoute>} />
+        <Route path="school-orders" element={<ProtectedRoute requiredPermissions={["school_orders.view", "school_orders.manage", "school_orders.approve"]}><AdminSchoolOrdersPage /></ProtectedRoute>} />
+        <Route path="school-orders/production" element={<ProtectedRoute requiredPermissions={["school_orders.production.view"]}><AdminSchoolProductionPage /></ProtectedRoute>} />
+        {/* Phase 17: unified production, packaging and dispatch workspaces. */}
+        <Route path="production" element={<ProtectedRoute requiredPermissions={["production.view"]}><AdminProductionPage /></ProtectedRoute>} />
+        <Route path="production/packaging" element={<ProtectedRoute requiredPermissions={["production.packaging.view"]}><AdminPackagingPage /></ProtectedRoute>} />
+        <Route path="production/dispatch" element={<ProtectedRoute requiredPermissions={["delivery.dispatch.view"]}><AdminDispatchPage /></ProtectedRoute>} />
         <Route path="refunds" element={<ProtectedRoute requiredPermissions={["financials.refunds.view", "financials.refunds.initiate", "financials.refunds.approve"]}><AdminRefundsPage /></ProtectedRoute>} />
         <Route path="credit-notes" element={<ProtectedRoute requiredPermissions={["financials.credit_notes.view", "financials.credit_notes.create", "financials.credit_notes.approve"]}><AdminCreditNotesPage /></ProtectedRoute>} />
         <Route path="credit-reversals" element={<ProtectedRoute requiredPermissions={["financials.credit_reversals.view", "financials.credit_reversals.initiate", "financials.credit_reversals.approve"]}><AdminCreditReversalsPage /></ProtectedRoute>} />
         <Route path="customers" element={<ProtectedRoute requiredPermissions={["customers.view"]}><AdminCustomersPage /></ProtectedRoute>} />
+        {/* Phase 20: CRM, internal feedback, loyalty, vouchers and marketing.
+            Each route carries the same permission its navigation entry uses. */}
+        <Route path="crm" element={<ProtectedRoute requiredPermissions={["crm.view"]}><AdminCrmPage /></ProtectedRoute>} />
+        <Route path="customer-feedback" element={<ProtectedRoute requiredPermissions={["crm.view_feedback"]}><AdminFeedbackPage /></ProtectedRoute>} />
+        <Route path="loyalty" element={<ProtectedRoute requiredPermissions={["loyalty.view"]}><AdminLoyaltyPage /></ProtectedRoute>} />
+        <Route path="vouchers" element={<ProtectedRoute requiredPermissions={["marketing.view", "marketing.manage_vouchers"]}><AdminVouchersPage /></ProtectedRoute>} />
+        <Route path="marketing" element={<ProtectedRoute requiredPermissions={["marketing.view"]}><AdminMarketingPage /></ProtectedRoute>} />
         <Route path="chat" element={<AdminChatPage />} />
         <Route path="chat/settings" element={<AdminChatSettingsPage />} />
       </Route>
@@ -165,7 +273,9 @@ function App() {
       <Route path="/table/:token" element={<QrLandingPage />} />
       <Route path="/table" element={<QrLandingPage />} />
 
-      <Route path="*" element={<Navigate to="/" replace />} />
+      {/* Unknown paths render the application's own not-found state instead of
+          silently showing the homepage. */}
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
     </Suspense>
     {!location.pathname.startsWith("/admin") && <ChatWidget />}

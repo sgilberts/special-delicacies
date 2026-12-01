@@ -6,12 +6,14 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'document_number', 'document_type', 'related_document_id', 'status', 'customer_id', 'organisation_id', 'issue_date', 'expiry_date',
     'currency', 'subtotal', 'discount_amount', 'discount_description', 'tax_amount', 'total', 'notes', 'terms',
     'created_by', 'updated_by', 'issued_by', 'issued_at', 'accepted_at', 'declined_at', 'cancelled_at',
-    'voided_at', 'void_reason',
+    'voided_at', 'void_reason', 'corporate_meal_order_id', 'corporate_revision',
+    'school_meal_order_id', 'school_revision',
 ])]
 class CommercialDocument extends Model
 {
@@ -53,4 +55,12 @@ class CommercialDocument extends Model
     public function creditNotes(): HasMany { return $this->hasMany(self::class, 'related_document_id'); }
     public function lines(): HasMany { return $this->hasMany(CommercialDocumentLine::class)->orderBy('position'); }
     public function histories(): HasMany { return $this->hasMany(CommercialDocumentHistory::class)->orderBy('created_at')->orderBy('id'); }
+    public function paymentSchedules(): HasMany { return $this->hasMany(CommercialDocumentPaymentSchedule::class)->orderBy('position')->orderBy('id'); }
+    public function orders(): HasMany { return $this->hasMany(Order::class); }
+
+    /** Invoice promoted from this quotation, if one was created. */
+    public function promotedInvoice(): HasOne
+    {
+        return $this->hasOne(self::class, 'related_document_id')->where('document_type', self::TYPE_INVOICE);
+    }
 }

@@ -331,7 +331,7 @@ class RefundService
 
     public function confirm(int $id, User $actor, ?string $providerReference, ?string $evidence): RefundRequest
     {
-        return DB::transaction(function () use ($id, $actor, $providerReference, $evidence): RefundRequest {
+        $refund = DB::transaction(function () use ($id, $actor, $providerReference, $evidence): RefundRequest {
             $refund = RefundRequest::query()->lockForUpdate()->with('payment')->findOrFail($id);
             if ($refund->status === RefundRequest::STATUS_CONFIRMED) return $refund;
             if ($refund->status !== RefundRequest::STATUS_SUBMITTED) throw new DomainException('Only submitted refunds can be confirmed.');
@@ -377,6 +377,12 @@ class RefundService
             ]);
             return $refund->fresh(['payment']);
         }, 3);
+
+        // Phase 20: reverse the loyalty points this receipt earned, as a new
+        // ledger entry. A loyalty failure never affects the confirmed refund.
+        app(\App\Services\Loyalty\LoyaltyReversalService::class)->reverseForRefundSafely($refund);
+
+        return $refund;
     }
 
     public function fail(int $id, User $actor, string $reason): RefundRequest

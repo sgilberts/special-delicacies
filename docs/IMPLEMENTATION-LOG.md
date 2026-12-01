@@ -367,3 +367,109 @@ pm run lint):** 0 errors.
 - Fixed restaurant-settings loading isolation, uploaded logo/favicon URL handling and live refresh, and admin/staff branding surfaces.
 - Updated the current feature, setup, architecture, database, and overview documents for gateway and role behavior.
 - Verification: `php artisan test --compact` passed 275 tests (1,060 assertions); `npm run build` passed. The build reports the existing large JavaScript chunk advisory.
+
+---
+
+## Phase 14.3 — School Meal Groups, Students and Dietary Records
+
+**Status:** Completed  
+**Completion Date:** 2026-11-30
+
+- Added the additive `create_school_student_and_dietary_tables` migration: `school_meal_groups`, `school_students`, `school_dietary_requirements`, `school_student_dietary_requirements` and `school_dietary_change_log`. No existing table or column is altered.
+- Student records are deliberately minimal: a display label, the school's own reference, grade level and meal group. A student is never a customer and holds no contact detail, credential, date of birth or guardian data (design §4).
+- Allergy is structurally distinct from preference: a dedicated `restriction_type` plus `severity` (`safety_critical` | `advisory`), with a controlled allergen vocabulary. The safety-critical block in the UI never merges into the advisory list.
+- School-wide requirements need no student record. Records are deactivated, never deleted (D13); only `students.manage` / `dietary.manage` holders may change them (D14).
+- Every dietary write appends to `school_dietary_change_log` with actor, subject, before/after values and the `affects_submitted_orders` flag. The flag is false until P14.5 snapshots instructions onto order lines.
+- School-only isolation: a dedicated `EnsureSchoolOrganisation` middleware returns 404 for a corporate organisation before any permission check, and every endpoint still resolves `{organisation}` through `EnsureOrganisationPermission`.
+- Added the `Students & dietary` school portal page (meal groups, student records, school-wide and individual dietary records, allergy warnings and change history) linked from the school account page.
+- Verification: 9 new feature tests (75 assertions) cover creation, data minimisation, cross-school isolation, role enforcement, allergy/preference separation, the change log, deactivation and corporate rejection; `SchoolAccountTest` and `MigrationRollbackVerificationTest` still pass. `tsc -b` and `npm run lint` report 0 errors. The full student/dietary flow was driven in the running app: meal group, student, safety-critical allergy record, warning block and change history all rendered and persisted.
+
+---
+
+## Phase 16 — Quotations, Invoicing and Advanced Payments
+
+**Status:** implemented and verified; **not accepted** — owner decisions outstanding
+**Completion Date:** 2026-11-30
+
+- Discovery produced `docs/PHASE-16-QUOTATIONS-INVOICING-AND-ADVANCED-PAYMENTS-DESIGN.md`; the completion report is `docs/PHASE-16-QUOTATIONS-INVOICING-AND-ADVANCED-PAYMENTS-COMPLETION-REPORT.md`.
+- **No migration, table, column or permission was added.** Every gap was closed by extending the existing Stage 3/4A/4B/4C services over their existing tables.
+- Payment schedules now absorb the rounding remainder in the final percentage milestone (limited to one minor unit per percentage row, so percentages that overshoot are still rejected) and record a change to an already-scheduled document as `payment_schedule_amended` with the previous milestones and an optional reason. Paid amounts remain derived from real allocations.
+- Added a customer receipts surface: `GET /customer/payments` and `GET /customer/payments/{id}/receipt` over `CustomerPaymentHistoryService`, plus the `/account/payments` page. Only succeeded, verified and received invoice-purpose payments are visible; organisation receipts need the organisation `financials.view` permission; another payer's receipt answers 404.
+- Added `CommercialDocumentNotifier`: one plain-text notification through the existing mail configuration when a quotation or invoice is issued (never for a draft, never twice, never blocking the issue).
+- Reservations expose a derived deposit + balance `payment_schedule` inside the existing `financials` block. No deposit percentage, due date or deadline policy was changed or invented.
+- Fixed `CommercialDocument::promotedInvoice()` (missing `HasOne` import).
+- Verification: 9 new feature tests (63 assertions); full suite 749 tests / 4319 assertions on SQLite and 749 tests / 4331 assertions on MySQL 8.4 in a single process; `npm run build` passes, `npm run lint` reports 0 errors, RBAC and customer frontend suites pass. Both changed surfaces were driven in the running app at mobile and desktop widths, in light and dark themes.
+- Follow-up (2026-12-01): `ReservationConcurrencyTest` now rebuilds the disposable MySQL schema in `tearDown()` as well as `setUp()`, so the rows it commits for its forked workers can no longer leak into later test classes — the full MySQL suite passes in one process with no exclusions.
+- Follow-up (2026-12-01): dark-theme check of the receipts page found the selected row rendering as a light card (the global `button[style*="var(--color-accent)"]` rule caught its inline selected border, while its secondary text kept the dark-theme colour). The selected state is now a border class, verified in the running app with the row back on the dark surface.
+
+---
+
+## Phase 18 — Tracking, Notifications and Customer Experience
+
+**Status:** implemented and verified for the API and rendering paths; **not accepted** — owner review outstanding
+**Completion Date:** 2026-12-01
+**Report:** `docs/PHASE-18-TRACKING-NOTIFICATIONS-IMPLEMENTATION-REPORT.md`
+
+- Added one **additive** migration, `2026_12_01_100001_create_tracking_notification_tables`: `customer_notifications`, `notification_deliveries` and `notification_preferences`. No existing table or column is altered, so every Phase 12–17 record and financial document is untouched.
+- `NotificationService` is the single entry point: it resolves recipients (customer, active organisation representatives, or a guest address), records each message once per recipient through a unique dedupe key, and delivers it on the enabled channels, storing each channel's outcome. E-mail reuses the configured mailer and SMS reuses the existing `SmsOtpDelivery` contract; a transport failure is recorded and never blocks or rolls back the business change.
+- `LifecycleNotifier` bridges the existing lifecycles to notifications: order status, catering events, reservation events, commercial-document issue, corporate programme events, school programme events, received payments and deposits (gateway, cash, delivery fee, online and staff-verified deposits) and kitchen production stages. Each hook runs after the authoritative record commits and none of them mutates it. Kitchen stages the order status already mirrors (`preparing`, `ready`, `completed`) are excluded so a customer never receives two messages for one milestone.
+- `TrackingTimeline` builds one read-only timeline (`events` + `next_step`) for orders, catering requests, reservations, commercial documents, corporate and school orders, derived only from records those services already wrote. The catering, reservation, corporate, school and customer-document presenters expose it, and public order tracking now returns it.
+- New notification centre at `/account/notifications` (category filter, unread-only, mark one/all read, e-mail and SMS preferences) and a header `NotificationBell` that renders nothing for signed-out visitors. One shared `TrackingTimeline` component renders the same milestones on the public order, catering and reservation tracking pages.
+- New customer routes: `GET /customer/notifications`, `POST /customer/notifications/{id}/read`, `POST /customer/notifications/read-all`, `GET|PATCH /customer/notifications/preferences`, and `GET /customer/organisations/{organisation}/notifications` (existing organisation `view` permission, no new permission invented).
+- In-app notification is always recorded — it is the customer's own communication history; only e-mail and SMS can be switched off. Guest communication is retained on the record and never appears in an account inbox.
+- Verification: 8 new feature tests (42 assertions) cover public tracking timelines, the order status notification, guest records staying out of the inbox, the notification centre's list/mark-read, per-customer preferences, organisation isolation, the received-payment receipt and the kitchen-stage notification; the full backend suite runs 819 tests / 4,818 assertions with only the 7 pre-existing GD image-upload errors; `npx tsc -b` and `npm run lint` report 0 errors. The `/account/notifications` and `/track-order` routes were loaded in the running app with no 404 and no console errors. The signed-in notification centre and real e-mail/SMS delivery are **not automatically verified** — the sandbox has no customer account and no mail/SMS credentials, so delivery attempts are recorded as `skipped`/`failed` rather than claimed as sent.
+
+---
+
+## Phase 19 — Reporting and Management Oversight
+
+**Status:** implemented and verified for the API, calculations and the signed-in browser surface; **not accepted** — owner review outstanding
+**Completion Date:** 2026-12-01
+**Reports:** `docs/PHASE-19-IMPLEMENTATION-REPORT.md`, `docs/PHASE-19-METRIC-DEFINITIONS.md`, `docs/PHASE-19-API.md`
+
+- **No migration, table, column, index or model was added.** Every report is a read-only aggregate over records Phases 4–18 already write.
+- Eleven reporting services under `app/Services/Reporting/`: a shared `ReportPeriod` (business-timezone presets, inclusive boundaries, equal-length previous window), `CurrencyTotals` (integer minor units per currency — nothing is converted or combined), `BaseReportService` (server-side pagination, money formatting, search escaping) and one service per report area. Aggregation happens in SQL with `COUNT`/`SUM`/`CASE WHEN`, correlated `selectSub` subqueries and `leftJoinSub`; no report loads a table into PHP and none issues a per-row query.
+- Receivable balances reuse the rule `PaymentAllocationService::balance()` already enforces: invoice total − unreversed allocations − applied credit, floored at zero.
+- 13 read endpoints and 11 CSV exports under `/api/v1/admin/reports`. Exports stream the same filtered query the screen uses and neutralise spreadsheet formula injection on every text cell.
+- 14 granular permissions (`reports.dashboard.view`, `reports.catering.view`, `reports.corporate.view`, `reports.school.view`, `reports.production.view`, `reports.reservations.view`, `reports.quotations.view`, `reports.receivables.view`, `reports.payments.view`, `reports.refunds.view`, `reports.delivery.view`, `reports.customers.view`, `reports.exceptions.view`, `reports.export`) added to `RoleAndPermissionSeeder`. The seeder rule that withholds `financials.`/`chat.`/`customers.` from the ordinary `admin` role now also withholds `reports.`, so a re-seed never grants reporting to every administrator. Verified in the sandbox database: Super Admin 14, Admin 0.
+- Money already received, allocations and refunds additionally require a financial reporting grant; without it the overview hides the finance group and the reservation/customer reports omit their financial columns.
+- New `/admin/reports` area in the admin shell: permission-filtered tabs, a period control shared across tabs, summary cards with previous-period comparison, filters, server-side paginated tables that collapse to cards below `md`, drill-down links into the owning module, scoped CSV download, metric definitions, and loading/empty/error states. Sidebar entry appears only with a `reports.*` permission.
+- Deliberately **not** implemented: revenue recognition, venue-capacity utilisation (no bookable operating period exists), delivery on-time percentage (only “completed after the committed ready time”, with its measurable denominator), quotation deadlines/ageing (no deadline exists), customer segmentation or lifetime value.
+- School reporting never selects a student record, student label or dietary instruction text; a test asserts a seeded student name and allergy note never appear in the response.
+- Verification: 14 new feature tests (70 assertions) cover date boundaries, zero-baseline comparison, currency separation, the receivable balance rule with an active and a reversed allocation plus applied credit, verified-vs-pending receipts, unallocated receipts excluding reversals, distinct refund states, school privacy, empty periods, per-endpoint permission isolation, customer accounts blocked, CSV formula-injection neutralisation, export scope and the permission matrix. Full backend suite: 833 tests / 4,930 assertions with only the 7 pre-existing GD image-upload errors. Frontend: 14 new unit tests for the reporting helpers, 56 tests across the existing suites, `npx tsc -b` clean, `npx oxlint src` 0 errors, `npm run build` succeeds.
+- Browser verification with the seeded development super-admin: 13 tabs, sidebar entry, overview cards and money “previous” hints, event catering rows, an invoice showing `600.00` outstanding after a `400.00` active allocation (“Partially paid”), a receipt with `400.00` active allocated and `0.00` unallocated, exception groups, desktop table and mobile cards, no horizontal overflow at either breakpoint, dark theme, no console errors. The temporary verification rows were deleted afterwards and all six affected tables confirmed back at their pre-check counts.
+- Not automatically verified in the browser: the CSV download gesture (covered by feature tests), tab visibility for a role-restricted account (covered by unit and feature tests) and the System theme option (delegated to the existing `ThemeToggle`).
+
+---
+
+## Phase 20 — Customer CRM, Loyalty and Marketing
+
+**Status:** P20.0 (baseline and discovery) complete, then P20.1 – P20.6 implemented on the restrictive defaults; **not accepted** — owner review outstanding
+**Completion Date:** 2026-12-01
+**Reports:** `docs/PHASE-20-DISCOVERY-AND-DESIGN.md`, `docs/PHASE-20-OWNER-DECISIONS.md`,
+`docs/PHASE-20-IMPLEMENTATION-REPORT.md`, `docs/PHASE-20-LOYALTY-RULES.md`, `docs/PHASE-20-API.md`
+
+- Baseline verified on branch `crm-loyalty-marketing` at `9f13f102455722e143699cd5756e807197be2839` with a clean working tree. PR #32 (Phase 18) and PR #33 (Phase 19) are both **merged** into `main` from separate source branches and both merge commits are ancestors of this branch, so Phase 20 builds directly on the accepted Phase 19 baseline. No PR was merged, no history rewritten and no branch deleted.
+- **No file, migration, table, column, endpoint, permission or interface was added by the P20.0 package.** The only changes in that package are the two Phase 20 documents and this log entry; the implementation package below adds the schema, endpoints and interfaces.
+- Discovery recorded the existing customer identity (`customers`, verification timestamps, `account_security_challenges`), the organisation model (`organisations.type`, memberships, per-membership grants), the service-history join map for orders, catering, commercial documents, reservations, corporate and school programmes, the Phase 19 customer activity report and its metric definitions, the append-only customer credit ledger, the Phase 18 notification pipeline and its transactional-only preference model, the mail (`log`) and SMS (`UnavailableSmsOtpDelivery`) provider state, and the audit and RBAC conventions.
+- Recorded finding **F1:** order receipts are written with `order_id` only and never carry `customer_id`, so `payment_transactions.customer_id` alone is an incomplete customer-spend measure; `CustomerFinancialOverviewService` and the Phase 19 financial report therefore omit ordinary order receipts from customer-attributed payments. Phase 20 does not change that behaviour; the attribution basis is an owner decision.
+- The design proposes additive CRM, loyalty, voucher, consent, campaign, referral and important-date models, a `domain.action` permission set granted to `super-admin` only, config-first policy files that fail closed, and a documentation plan that defers `PHASE-20-LOYALTY-RULES.md`, `PHASE-20-MARKETING-CONSENT-AND-CAMPAIGNS.md`, `PHASE-20-API.md` and `PHASE-20-IMPLEMENTATION-REPORT.md` to the packages that can record real, approved behaviour.
+- Verification: baseline backend suite **833 tests / 4,971 assertions / 5 skipped / 0 failures** on SQLite and the same on a disposable MySQL 8.4.13 schema (`sd_p20_baseline`, created for the run and dropped afterwards; `special_delicacies_db` untouched). Frontend `npm run lint` 0 errors (107 warnings) and `npm run build` succeeded. No Phase 20 behaviour exists to verify in a browser.
+- Environment note: `php artisan test` aborts mid-suite at the 128 MB PHP default because the child process does not inherit `-d memory_limit`; run `vendor/bin/phpunit -d memory_limit=-1` directly.
+
+### P20.1 – P20.6 — implementation
+
+**Status:** implemented and verified; **not accepted** — owner review outstanding
+**Completion Date:** 2026-12-01
+**Report:** `docs/PHASE-20-IMPLEMENTATION-REPORT.md` (rules: `PHASE-20-LOYALTY-RULES.md`, endpoints: `PHASE-20-API.md`)
+
+- Five **additive** migrations create the CRM, loyalty, voucher and marketing tables and 20 permissions; no existing table, column, index or record is altered. Permissions are granted to `super-admin` only, matching `customers.*` and `financials.*`.
+- Approved owner decisions **C1**, **C2**, **L2**, **L8** and **V3** are implemented and recorded in the register (§10). Everything else keeps the restrictive default; where a default would itself be a business rule the capability is disabled — no loyalty redemption, no manual point adjustment, no spending segments or lifetime value, no campaign send, no percentage voucher, no public promotion, no referrals or birthday offers.
+- Loyalty points are awarded on verified receipts at the approved 10 points per GHS 1.00, idempotently per receipt, floored to whole points, restaurant orders only, delivery fee excluded. Confirmed refunds reverse proportionally as a new `reverse` entry; the original award is never edited and the balance never goes negative. The ledger is separate from the customer credit ledger. A rate change is audited with the previous and new values and applies prospectively only.
+- A voucher redemption is a record: `orders.total` and the gateway amount are never changed. One voucher per order, fixed amount only, total usage limit mandatory, targeted issuance only.
+- Marketing consent is append-only and separate from the transactional notification preferences; campaign drafting and approval use different permissions and sending answers `409` while disabled.
+- Frontend: five lazy-loaded admin routes under a new permission-gated **Customer Management** sidebar group (`/admin/crm`, `/admin/customer-feedback`, `/admin/loyalty`, `/admin/vouchers`, `/admin/marketing`) and three customer routes linked from `/account` (`/account/loyalty`, `/account/feedback`, `/account/marketing`). A UI defect that printed refusal messages twice on the loyalty and marketing pages was fixed.
+- Verification: Phase 20 suites **107 tests / 452 assertions** on SQLite and the same on a disposable MySQL 8.4 schema (dropped afterwards); full backend suite **918 tests / 5,237 assertions / 5 skipped / 7 errors**, every error the pre-existing missing GD extension in image-upload tests. Frontend `npm run lint` 0 errors (114 warnings), `npx tsc -b` clean, `npm run test:rbac` 12 pass, `npm run test:customers` 19 pass, `npm run build` succeeded.
+- Browser: signed in as a disposable super-admin and a disposable customer. All five admin pages and all three customer pages rendered with the expected content (rate `10.0000` with its previous→new history, the L8 redemption banner, segment counts, consent and feedback forms), no console errors, no horizontal overflow at the mobile viewport. Writing actions and non-super-admin grant visibility were covered by feature tests only.
+- Cleanup: the earlier acceptance voucher, campaign, feedback, loyalty entries, orders and receipts and the temporary acceptance accounts were deleted, together with this run's disposable accounts; the disposable MySQL schemas were dropped. `special_delicacies` keeps only seeded staff users and the seeded categories.
+

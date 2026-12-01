@@ -5,6 +5,8 @@ import { LoaderCircle, MapPin, Search } from "lucide-react";
 import api from "@/lib/api";
 import echo from "@/lib/echo";
 import type { ApiResponse, PaymentDetails } from "@/types/api";
+import type { TrackingTimelineEvent } from "@/types/tracking";
+import TrackingTimeline from "@/components/customer/TrackingTimeline";
 
 interface TrackedOrder {
   order_number: string;
@@ -18,7 +20,36 @@ interface TrackedOrder {
   delivery_zone: { name: string } | null;
   created_at: string;
   status_history: Array<{ status: string; created_at: string }>;
+  // Phase 18: the authoritative milestone timeline and the next step.
+  timeline?: TrackingTimelineEvent[];
+  next_step?: string | null;
+  // Phase 17: coarse operational milestones only.
+  production_progress?: {
+    order_number: string;
+    milestones: Array<{
+      reference: string;
+      fulfilment_method: string;
+      fulfilment_date: string | null;
+      milestone: string | null;
+      ready: boolean;
+      fulfilled: boolean;
+      out_for_delivery: boolean;
+    }>;
+  };
 }
+
+const kitchenMilestones: Record<string, string> = {
+  production_queued: "Queued for the kitchen",
+  order_accepted: "Order accepted",
+  preparation_started: "Preparation started",
+  preparation_completed: "Preparation completed",
+  being_packaged: "Being packaged",
+  ready_for_collection: "Ready for collection",
+  ready_for_dispatch: "Ready for dispatch",
+  fulfilled: "Fulfilled",
+  cancelled: "Cancelled",
+  in_progress: "In progress",
+};
 
 export default function OrderTrackingPage() {
   const [params] = useSearchParams();
@@ -97,7 +128,8 @@ export default function OrderTrackingPage() {
           <div className="rounded-xl bg-[var(--color-background)] p-3"><p className="text-xs text-[var(--color-text-secondary)]">Fulfilment</p><p className="mt-1 flex items-center gap-2 font-semibold"><MapPin size={15} />{order.table ? `Table ${order.table.table_number}` : order.order_type === "pickup" ? "Collect at restaurant" : order.delivery_zone?.name || "Home delivery"}</p><p className="mt-1 text-xs">Order total · GH₵ {Number(order.payment_details.grand_total ?? order.total).toFixed(2)}</p>{Number(order.payment_details.delivery_fee ?? 0) > 0 && <p className="mt-1 text-xs">Delivery fee · GH₵ {Number(order.payment_details.delivery_fee).toFixed(2)} · {order.payment_details.delivery_fee_payment_status === "paid" ? "Paid" : "Awaiting cash collection"}</p>}</div>
         </div>
         <div className="border-t border-[var(--color-border)] pt-3"><h2 className="text-sm font-bold">Items</h2><ul className="mt-2 space-y-1">{order.items.map((item, i) => <li key={`${item.item_name}-${i}`} className="text-sm text-[var(--color-text-secondary)]">{item.quantity} × {item.item_name}</li>)}</ul></div>
-        <div className="border-t border-[var(--color-border)] pt-3"><h2 className="text-sm font-bold">Order progress</h2><ol className="mt-2 space-y-2">{order.status_history.map((entry, i) => <li key={`${entry.status}-${entry.created_at}-${i}`} className="flex items-center justify-between gap-3 text-sm"><span className="font-semibold capitalize">{entry.status.replaceAll("_", " ")}</span><time className="text-xs text-[var(--color-text-secondary)]">{new Date(entry.created_at).toLocaleString()}</time></li>)}{!order.status_history.length && <li className="text-sm capitalize text-[var(--color-text-secondary)]">{order.status.replaceAll("_", " ")}</li>}</ol></div>
+        {order.production_progress && order.production_progress.milestones.length > 0 && <div className="border-t border-[var(--color-border)] pt-3"><h2 className="text-sm font-bold">Kitchen progress</h2><ul className="mt-2 space-y-1">{order.production_progress.milestones.map((milestone, i) => <li key={`${milestone.reference}-${i}`} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-semibold">{kitchenMilestones[milestone.milestone ?? "in_progress"] ?? "In progress"}</span><span className="text-xs text-[var(--color-text-secondary)]">{milestone.out_for_delivery ? "Out for delivery" : milestone.fulfilment_method === "delivery" ? "Delivery" : "Collection"}</span></li>)}</ul></div>}
+        <div className="border-t border-[var(--color-border)] pt-3"><h2 className="text-sm font-bold">Order progress</h2>{order.next_step && <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{order.next_step}</p>}<div className="mt-3"><TrackingTimeline events={order.timeline ?? order.status_history.map((entry, i) => ({ key: `${entry.status}-${i}`, at: entry.created_at, label: entry.status.replaceAll("_", " ") }))} /></div></div>
       </section>}
       <div className="text-center"><Link to="/" className="text-sm font-semibold text-[var(--color-accent)] hover:underline">Return to homepage</Link></div>
     </div>

@@ -28,6 +28,16 @@ import {
   RotateCcw,
   FileMinus,
   Undo2,
+  CalendarDays,
+  Building2,
+  School,
+  Package,
+  Factory,
+  BarChart3,
+  Coins,
+  Megaphone,
+  MessageSquareHeart,
+  Ticket,
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
@@ -148,6 +158,50 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
     sections.push({ heading: "Commercial", items: [{ label: "Quotations & Invoices", to: "/admin/commercial-documents", icon: FileText }] });
   }
 
+  const cateringItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["catering.requests.view", "catering.quotations.manage", "catering.orders.view", "catering.orders.confirm"], user?.roles)) {
+    cateringItems.push({ label: "Catering Requests", to: "/admin/catering", icon: ClipboardList });
+  }
+  if (hasAnyPermission(userPermissions, ["catering.production.view", "catering.fulfilment.manage"], user?.roles)) {
+    cateringItems.push({ label: "Catering Production", to: "/admin/catering/production", icon: ChefHat });
+  }
+  if (cateringItems.length > 0) sections.push({ heading: "Catering", items: cateringItems });
+
+  // Phase 15: reservations have their own workspace and resource management.
+  const reservationItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["reservations.view", "reservations.manage", "reservations.approve"], user?.roles)) {
+    reservationItems.push({ label: "Reservations", to: "/admin/reservations", icon: CalendarDays });
+  }
+  if (hasAnyPermission(userPermissions, ["reservations.resources.manage", "reservations.view"], user?.roles)) {
+    reservationItems.push({ label: "Seating Areas", to: "/admin/seating-areas", icon: MapPin });
+  }
+  if (reservationItems.length > 0) sections.push({ heading: "Reservations", items: reservationItems });
+
+  const corporateItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["weekly_menus.view", "weekly_menus.manage"], user?.roles)) {
+    corporateItems.push({ label: "Weekly Menus", to: "/admin/weekly-menus", icon: CalendarDays });
+  }
+  if (hasAnyPermission(userPermissions, ["corporate_orders.view", "corporate_orders.manage", "corporate_orders.approve"], user?.roles)) {
+    corporateItems.push({ label: "Corporate Orders", to: "/admin/corporate-orders", icon: Building2 });
+  }
+  if (corporateItems.length > 0) sections.push({ heading: "Corporate", items: corporateItems });
+
+  // Phase 14: school accounts have their own administration section, gated by
+  // the school_accounts permissions so corporate staff do not see them.
+  const schoolItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["school_accounts.view", "school_accounts.manage"], user?.roles)) {
+    schoolItems.push({ label: "School Accounts", to: "/admin/schools", icon: School });
+  }
+  if (hasAnyPermission(userPermissions, ["school_orders.view", "school_orders.manage", "school_orders.approve"], user?.roles)) {
+    schoolItems.push({ label: "School Orders", to: "/admin/school-orders", icon: ClipboardList });
+  }
+  if (hasAnyPermission(userPermissions, ["school_orders.production.view"], user?.roles)) {
+    schoolItems.push({ label: "School Production", to: "/admin/school-orders/production", icon: ChefHat });
+  }
+  if (schoolItems.length > 0) {
+    sections.push({ heading: "Schools", items: schoolItems });
+  }
+
   // Customer Support groups the customer record and the support inbox. Each
   // item appears only for the capability it needs, so a customer administrator
   // without chat access still gets the section.
@@ -163,6 +217,54 @@ function getNavSections(user: AuthUser | null | undefined): NavSection[] {
   }
   if (customerSupportItems.length > 0) {
     sections.push({ heading: "Customer Support", items: customerSupportItems });
+  }
+
+  // Phase 20: customer relationships, internal feedback, loyalty, vouchers and
+  // marketing. Each entry follows its own permission, so ordinary staff never
+  // gain loyalty configuration or campaign management implicitly.
+  const customerManagementItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["crm.view"], user?.roles)) {
+    customerManagementItems.push({ label: "CRM / Customers", to: "/admin/crm", icon: Contact });
+  }
+  if (hasAnyPermission(userPermissions, ["crm.view_feedback"], user?.roles)) {
+    customerManagementItems.push({ label: "Customer Feedback", to: "/admin/customer-feedback", icon: MessageSquareHeart });
+  }
+  if (hasAnyPermission(userPermissions, ["loyalty.view"], user?.roles)) {
+    customerManagementItems.push({ label: "Loyalty Management", to: "/admin/loyalty", icon: Coins });
+  }
+  if (hasAnyPermission(userPermissions, ["marketing.view", "marketing.manage_vouchers"], user?.roles)) {
+    customerManagementItems.push({ label: "Vouchers", to: "/admin/vouchers", icon: Ticket });
+  }
+  if (hasAnyPermission(userPermissions, ["marketing.view"], user?.roles)) {
+    customerManagementItems.push({ label: "Marketing", to: "/admin/marketing", icon: Megaphone });
+  }
+  if (customerManagementItems.length > 0) {
+    sections.push({ heading: "Customer Management", items: customerManagementItems });
+  }
+
+  // Phase 17: one production workspace across every order source, plus the
+  // packaging and dispatch lanes. Each item follows its own permission.
+  const productionItems: NavItem[] = [];
+  if (hasAnyPermission(userPermissions, ["production.view"], user?.roles)) {
+    productionItems.push({ label: "Production Queue", to: "/admin/production", icon: Factory, end: true });
+  }
+  if (hasAnyPermission(userPermissions, ["production.packaging.view"], user?.roles)) {
+    productionItems.push({ label: "Packaging & Labels", to: "/admin/production/packaging", icon: Package });
+  }
+  if (hasAnyPermission(userPermissions, ["delivery.dispatch.view"], user?.roles)) {
+    productionItems.push({ label: "Dispatch", to: "/admin/production/dispatch", icon: Truck });
+  }
+  if (productionItems.length > 0) {
+    sections.push({ heading: "Production", items: productionItems });
+  }
+
+  // Phase 19: management reporting. A single entry; the page shows only the
+  // report tabs the user's reporting permissions allow.
+  if (isSuperAdmin || userPermissions.some((permission) => permission.startsWith("reports."))) {
+    sections.push({
+      heading: "Reporting",
+      items: [{ label: "Management Reports", to: "/admin/reports", icon: BarChart3 }],
+    });
   }
 
   if (operationsItems.length > 0) {

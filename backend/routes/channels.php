@@ -126,6 +126,21 @@ Broadcast::channel('chat.conversation.{conversationId}', function (User $user, i
     return $conversation && ($user->hasPermission('chat.view_all') || (int) $conversation->assigned_to === (int) $user->id);
 });
 
+// Phase 17: production operational channels. Authorisation mirrors the route
+// permissions through ProductionChannelAccess, so a kitchen worker receives no
+// school financial record and a delivery worker receives no dietary detail.
+Broadcast::channel('production.kitchen', fn (User $user) => app(\App\Services\ProductionChannelAccess::class)->kitchen($user));
+
+Broadcast::channel('production.packaging', fn (User $user) => app(\App\Services\ProductionChannelAccess::class)->packaging($user));
+
+Broadcast::channel('production.dispatch', fn (User $user) => app(\App\Services\ProductionChannelAccess::class)->dispatch($user));
+
+Broadcast::channel('production.job.{jobId}', function (User $user, int $jobId) {
+    $job = \App\Models\ProductionJob::find($jobId);
+
+    return $job !== null && app(\App\Services\ProductionChannelAccess::class)->job($user, $job);
+});
+
 // Delivery operational channel: delivery staff and Super Admin only
 Broadcast::channel('orders.delivery', function (User $user) {
     if (! $user->is_active) {

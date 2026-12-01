@@ -58,6 +58,21 @@ class OrderService
             throw new InvalidArgumentException('An order must contain at least one item.');
         }
 
+        // DEC-03 / Phase 11B.6.2 — organisation ownership and commercial-document
+        // links are resolved and authorised on the server. Personal and guest
+        // orders keep both references NULL.
+        $customerId = isset($data['customer_id']) ? (int) $data['customer_id'] : null;
+        $organisationService = app(OrganisationOrderService::class);
+        $organisation = $organisationService->resolveForOrder(
+            isset($data['organisation_id']) ? (int) $data['organisation_id'] : null,
+            $customerId
+        );
+        $commercialDocument = $organisationService->resolveDocument(
+            isset($data['commercial_document_id']) ? (int) $data['commercial_document_id'] : null,
+            $customerId,
+            $organisation?->id
+        );
+
         // Validate table for dine-in
         $tableId = null;
         if ($orderType === Order::TYPE_DINE_IN) {
@@ -232,11 +247,16 @@ class OrderService
                 $grandTotal,
                 $deliveryFeeMethod,
                 $processedItems,
-                $creator
+                $creator,
+                $customerId,
+                $organisation,
+                $commercialDocument
             ) {
                 $order = Order::create([
                     'order_number'       => self::generateOrderNumber(),
                     'customer_id'        => $data['customer_id'] ?? null,
+                    'organisation_id'    => $organisation?->id,
+                    'commercial_document_id' => $commercialDocument?->id,
                     'idempotency_key'    => $explicitKey,
                     'order_type'         => $orderType,
                     'restaurant_table_id'=> $tableId,
@@ -271,6 +291,19 @@ class OrderService
                     'changed_by' => $creator?->id,
                     'note' => 'Order placed successfully.',
                 ]);
+
+                if ($commercialDocument) {
+                    // Append-only trace of the order/document link on the document side.
+                    $commercialDocument->histories()->create([
+                        'customer_id' => $customerId,
+                        'action' => 'order_linked',
+                        'metadata' => [
+                            'order_id' => $order->id,
+                            'order_number' => $order->order_number,
+                            'organisation_id' => $organisation?->id,
+                        ],
+                    ]);
+                }
 
                 if ($order->payment_method === Order::PAYMENT_METHOD_CASH) {
                     app(PaymentTransactionService::class)->recordPending($order);
@@ -331,7 +364,9 @@ class OrderService
         // 1. Authorize transition based on granular operational permissions
         $this->authorizeStatusTransition($newStatus, $user);
 
-        $updated = DB::transaction(function () use ($order, $newStatus, $user, $note) {
+        $previousStatus = $order->status;
+
+        $updated = DB::transaction(function () use ($order, $newStatus, $user, $note, &$previousStatus) {
             // Lock order row for update to prevent concurrent conflicting transitions
             /** @var Order $lockedOrder */
             $lockedOrder = Order::lockForUpdate()->with(['items', 'table'])->findOrFail($order->id);
@@ -401,6 +436,16 @@ class OrderService
             app(PaymentTransactionService::class)->cancelPending($updated);
         }
         event(new OrderTrackingUpdated($updated));
+
+        // Phase 18: describe the committed status change to the customer. A
+        // delivery problem never rolls back or blocks the operational change.
+        app(LifecycleNotifier::class)->orderStatusChanged($updated, $previousStatus);
+
+        // Phase 17: production work follows the canonical order status. This is a
+        // follow-on reconciliation only — it never changes a financial record and
+        // never rejects an otherwise valid order status change.
+        app(ProductionJobService::class)->attemptSyncFromOrder($updated, $user);
+
         return $updated;
     }
 

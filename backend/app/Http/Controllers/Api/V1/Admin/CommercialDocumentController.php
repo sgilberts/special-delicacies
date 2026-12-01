@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\CommercialDocument;
 use App\Services\CommercialDocumentPresenter;
+use App\Services\CommercialDocumentScheduleService;
 use App\Services\CommercialDocumentService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -13,7 +14,11 @@ use Illuminate\Support\Facades\Validator;
 
 class CommercialDocumentController extends Controller
 {
-    public function __construct(private readonly CommercialDocumentService $documents, private readonly CommercialDocumentPresenter $presenter) {}
+    public function __construct(
+        private readonly CommercialDocumentService $documents,
+        private readonly CommercialDocumentPresenter $presenter,
+        private readonly CommercialDocumentScheduleService $schedules,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -84,6 +89,56 @@ class CommercialDocumentController extends Controller
         if ($validator->fails()) return $this->invalid($validator->errors()->toArray());
         try {
             return response()->json(['success' => true, 'data' => $this->present($this->documents->staffTransition($request->user(), $commercialDocument, 'void', $validator->validated()['reason'], $request))]);
+        } catch (DomainException $exception) {
+            return $this->conflict($exception->getMessage());
+        }
+    }
+
+    /**
+     * Promote an accepted quotation into an invoice. Repeated requests return the
+     * invoice created by the first promotion.
+     */
+    public function promote(Request $request, CommercialDocument $commercialDocument): JsonResponse
+    {
+        try {
+            return response()->json([
+                'success' => true,
+                'data' => $this->present($this->documents->promoteQuotation($request->user(), $commercialDocument, $request)),
+            ]);
+        } catch (DomainException $exception) {
+            return $this->conflict($exception->getMessage());
+        }
+    }
+
+    public function paymentSchedule(CommercialDocument $commercialDocument): JsonResponse
+    {
+        return response()->json(['success' => true, 'data' => $this->schedules->summary($commercialDocument)]);
+    }
+
+    public function updatePaymentSchedule(Request $request, CommercialDocument $commercialDocument): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'schedules' => ['required', 'array', 'min:1', 'max:24'],
+            'schedules.*.kind' => ['nullable', 'in:deposit,instalment,balance'],
+            'schedules.*.due_date' => ['nullable', 'date_format:Y-m-d'],
+            'schedules.*.amount' => ['nullable', 'numeric', 'min:0', 'max:1000000000', 'decimal:0,2'],
+            'schedules.*.percentage' => ['nullable', 'numeric', 'gt:0', 'max:100', 'decimal:0,4'],
+            'schedules.*.notes' => ['nullable', 'string', 'max:255'],
+            'reason' => ['nullable', 'string', 'max:500'],
+        ]);
+        if ($validator->fails()) return $this->invalid($validator->errors()->toArray());
+
+        try {
+            return response()->json([
+                'success' => true,
+                'data' => $this->schedules->replace(
+                    $request->user(),
+                    $commercialDocument,
+                    $validator->validated()['schedules'],
+                    $request,
+                    $validator->validated()['reason'] ?? null
+                ),
+            ]);
         } catch (DomainException $exception) {
             return $this->conflict($exception->getMessage());
         }

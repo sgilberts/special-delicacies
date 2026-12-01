@@ -13,6 +13,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 #[Fillable([
     'order_number',
     'customer_id',
+    'organisation_id',
+    'commercial_document_id',
+    'catering_request_id',
+    'corporate_meal_order_id',
+    'school_meal_order_id',
     'idempotency_key',
     'order_type',
     'restaurant_table_id',
@@ -125,10 +130,51 @@ class Order extends Model
         return $this->hasMany(OrderItem::class, 'order_id');
     }
 
+    /**
+     * Phase 17: unified production jobs that fulfil this order. Operational
+     * records only — they never replace this order as the commercial record.
+     */
+    public function productionJobs(): HasMany
+    {
+        return $this->hasMany(ProductionJob::class, 'source_order_id');
+    }
+
     /** Customer account associated when an authenticated customer placed the order. */
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    /**
+     * Organisation that owns this order. NULL for personal and guest orders.
+     * The association is fixed at creation and is never reassigned.
+     */
+    public function organisation(): BelongsTo
+    {
+        return $this->belongsTo(Organisation::class);
+    }
+
+    /** Canonical commercial document this order settles, when one was selected. */
+    public function commercialDocument(): BelongsTo
+    {
+        return $this->belongsTo(CommercialDocument::class);
+    }
+
+    /** Phase 13 corporate intake record that produced this order, if any. */
+    public function corporateMealOrder(): BelongsTo
+    {
+        return $this->belongsTo(CorporateMealOrder::class);
+    }
+
+    /** Phase 14 school intake record that produced this order, if any. */
+    public function schoolMealOrder(): BelongsTo
+    {
+        return $this->belongsTo(SchoolMealOrder::class);
+    }
+
+    public function isOrganisationOrder(): bool
+    {
+        return $this->organisation_id !== null;
     }
 
     /**

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
-    'order_id', 'customer_id', 'organisation_id', 'payment_purpose', 'transaction_reference', 'provider', 'payment_method', 'amount', 'currency',
+    'order_id', 'reservation_id', 'customer_id', 'organisation_id', 'payment_purpose', 'transaction_reference', 'provider', 'payment_method', 'amount', 'currency',
     'status', 'provider_reference', 'verified_at', 'received_at', 'confirmed_by', 'metadata', 'reporting_date',
 ])]
 class PaymentTransaction extends Model
@@ -27,6 +27,12 @@ class PaymentTransaction extends Model
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
+    }
+
+    /** Phase 15 — reservation deposit/balance payment made through the shared ledger. */
+    public function reservation(): BelongsTo
+    {
+        return $this->belongsTo(Reservation::class);
     }
 
     public function confirmer(): BelongsTo

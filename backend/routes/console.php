@@ -4,6 +4,7 @@ use App\Models\User;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Str;
 
 Artisan::command('inspire', function () {
@@ -53,6 +54,11 @@ Artisan::command('credentials:rotate', function () {
 
     $this->info("Credential remediation complete. Rotated {$rotatedCount} staff account(s).");
 })->purpose('Rotate credentials for staff accounts and Reverb application secret');
+
+// Phase 15: release expired deposit holds. Availability already ignores an
+// expired hold, so a missed run can never block a table — this sweep records
+// the expiry, notifies the customer and keeps the staff dashboard accurate.
+Schedule::command('reservations:expire-holds')->everyMinute()->withoutOverlapping();
 
 Artisan::command('audit:users', function () {
     $this->info('Listing active users:');

@@ -7,6 +7,7 @@ use App\Models\CommercialDocument;
 use App\Models\Customer;
 use App\Services\CommercialDocumentAccess;
 use App\Services\CommercialDocumentPresenter;
+use App\Services\CommercialDocumentScheduleService;
 use App\Services\CommercialDocumentService;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -48,6 +49,26 @@ class CustomerCommercialDocumentController extends Controller
         return response()->json(['success' => true, 'data' => $this->present($customer, $commercialDocument->fresh(['lines', 'customer', 'organisation']))]);
     }
 
+    /**
+     * Payment schedule for an invoice, including scheduled, settled and
+     * outstanding amounts. Organisation invoices require the financials.view
+     * organisation permission.
+     */
+    public function schedule(Request $request, CommercialDocument $commercialDocument): JsonResponse
+    {
+        /** @var Customer $customer */
+        $customer = $request->user();
+        abort_unless($commercialDocument->document_type === $request->route('type'), 404);
+        abort_unless($this->access->allows($customer, $commercialDocument), 404);
+        abort_if($commercialDocument->status === CommercialDocument::STATUS_DRAFT, 404);
+        abort_unless($this->canViewFinancials($customer, $commercialDocument), 404);
+
+        return response()->json([
+            'success' => true,
+            'data' => app(CommercialDocumentScheduleService::class)->summary($commercialDocument),
+        ]);
+    }
+
     public function accept(Request $request, CommercialDocument $commercialDocument): JsonResponse { return $this->transition($request, $commercialDocument, 'accept'); }
     public function decline(Request $request, CommercialDocument $commercialDocument): JsonResponse { return $this->transition($request, $commercialDocument, 'decline'); }
 
@@ -87,8 +108,19 @@ class CustomerCommercialDocumentController extends Controller
 
     private function present(Customer $customer, CommercialDocument $document): array
     {
-        $includeFinancials = $document->organisation_id === null
+        $payload = $this->presenter->present($document, $this->canViewFinancials($customer, $document));
+
+        // Phase 18: unified milestone timeline for the customer's document.
+        $timeline = app(\App\Services\TrackingTimeline::class)->document($document);
+        $payload['timeline'] = $timeline['events'];
+        $payload['next_step'] = $timeline['next_step'];
+
+        return $payload;
+    }
+
+    private function canViewFinancials(Customer $customer, CommercialDocument $document): bool
+    {
+        return $document->organisation_id === null
             || $this->access->allows($customer, $document, 'financials.view');
-        return $this->presenter->present($document, $includeFinancials);
     }
 }

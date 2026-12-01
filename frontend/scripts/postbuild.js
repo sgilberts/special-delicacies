@@ -1,72 +1,37 @@
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
+﻿import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 const distDir = path.resolve(__dirname, '../dist');
 const indexHtml = path.join(distDir, 'index.html');
 
 if (fs.existsSync(indexHtml)) {
-  const apacheRules = `Options -MultiViews\nRewriteEngine On\nRewriteCond %{REQUEST_FILENAME} -f [OR]\nRewriteCond %{REQUEST_FILENAME} -d\nRewriteRule ^ - [L]\nRewriteRule ^table/([a-fA-F0-9]{64})/?$ table/index.html?token=$1 [QSA,L]\nRewriteRule ^ index.html [L]\n`;
+  // Apache fallback for the built SPA. The matching rules for ServBay's Nginx
+  // site live in frontend/deploy/nginx/spa-fallback.conf.
+  const apacheRules = [
+    'Options -MultiViews',
+    'DirectoryIndex index.html',
+    'RewriteEngine On',
+    '',
+    '# Real files and directories (bundles, images, fonts) are served as-is.',
+    'RewriteCond %{REQUEST_FILENAME} -f [OR]',
+    'RewriteCond %{REQUEST_FILENAME} -d',
+    'RewriteRule ^ - [L]',
+    '',
+    '# A missing static asset stays a genuine 404 instead of the SPA document.',
+    'RewriteRule \.[A-Za-z0-9]{1,10}$ - [R=404,L]',
+    '',
+    '# Every other path is a client-side route: serve index.html in place so the',
+    '# requested URL, query string and fragment are preserved.',
+    'RewriteRule ^ index.html [L]',
+    '',
+  ].join('\n');
+
   fs.writeFileSync(path.join(distDir, '.htaccess'), apacheRules);
-  const routes = [
-    'about',
-    'menu',
-    'gallery',
-    'contact',
-    'payment/result',
-    'track-order',
-    'account',
-    'account/login',
-    'account/register',
-    'account/organisations',
-    'account/documents',
-    'account/password/forgot',
-    'account/password/reset',
-    'admin',
-    'admin/login',
-    'admin/password/forgot',
-    'admin/password/reset',
-    'admin/categories',
-    'admin/items',
-    'admin/tables',
-    'admin/qr-codes',
-    'admin/waiter',
-    'admin/kitchen',
-    'admin/reverb',
-    'admin/delivery',
-    'admin/delivery-zones',
-    'admin/menu-overview',
-    'admin/staff',
-    'admin/roles',
-    'admin/orders',
-    'admin/settings',
-    'admin/content',
-    'admin/audit-logs',
-    'admin/profile',
-    'admin/financials',
-    'admin/payment-allocations',
-    'admin/commercial-documents',
-    'admin/customer-credit',
-    'admin/refunds',
-    'admin/credit-notes',
-    'admin/credit-reversals',
-    'admin/customers',
-    'admin/chat',
-    'admin/chat/settings',
-    'delivery',
-    'delivery/checkout',
-    'delivery/confirmation',
-    'table',
-  ];
-  for (const route of routes) {
-    const routeDir = path.join(distDir, route);
-    if (!fs.existsSync(routeDir)) {
-      fs.mkdirSync(routeDir, { recursive: true });
-    }
-    fs.copyFileSync(indexHtml, path.join(routeDir, 'index.html'));
-  }
-  // Also create 404.html pointing to index.html for servers that support it
-  fs.copyFileSync(indexHtml, path.join(distDir, '404.html'));
-  console.log('Postbuild: Route fallback directories and 404.html generated successfully.');
+  console.log('Postbuild: SPA fallback .htaccess written to dist/.');
+} else {
+  console.error('Postbuild: dist/index.html not found; no fallback configuration written.');
+  process.exitCode = 1;
 }

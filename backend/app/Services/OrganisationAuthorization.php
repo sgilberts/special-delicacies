@@ -8,12 +8,58 @@ use App\Models\OrganisationMembership;
 
 class OrganisationAuthorization
 {
+    /**
+     * Phase 11B.6 adds two organisation permissions on top of the accepted
+     * Phase 11B.5 set, using the established additive permission model:
+     *
+     * - orders.view  — read organisation order history (owner, administrator, manager)
+     * - orders.place — place orders on behalf of the organisation (owner, administrator)
+     *
+     * Phase 13 adds the corporate weekly-meal responsibilities:
+     *
+     * - weekly_menus.view — browse the organisation's published weekly menus
+     * - orders.approve    — approve or reject a corporate meal order
+     *
+     * Approval is a functional responsibility, never implied by the ability to
+     * place an order: a representative may hold both, and the service still
+     * requires the approver to be a different person from the submitter.
+     *
+     * Ordinary members keep their existing permissions and place personal orders only.
+     */
     private const PERMISSIONS = [
-        OrganisationMembership::ROLE_OWNER => ['view', 'profile.update', 'status.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept'],
-        OrganisationMembership::ROLE_ADMINISTRATOR => ['view', 'profile.update', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept'],
-        OrganisationMembership::ROLE_MANAGER => ['view', 'members.view', 'documents.view'],
+        OrganisationMembership::ROLE_OWNER => ['view', 'profile.update', 'status.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view'],
+        OrganisationMembership::ROLE_ADMINISTRATOR => ['view', 'profile.update', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view'],
+        OrganisationMembership::ROLE_MANAGER => ['view', 'members.view', 'documents.view', 'orders.view', 'weekly_menus.view'],
         OrganisationMembership::ROLE_MEMBER => ['view', 'members.view', 'documents.view'],
     ];
+
+    /**
+     * Phase 14 — school programme responsibilities.
+     *
+     * Selected by organisation type, so the corporate map above is untouched.
+     * A role that is not a school role (for example a `manager` left behind by
+     * a corporate→school reclassification) falls back to the corporate map and
+     * keeps working exactly as before.
+     *
+     * Student and dietary permissions are declared here with the role model so
+     * the account foundation is complete; the records they gate arrive in
+     * P14.3 and the endpoints never ship without them.
+     */
+    private const SCHOOL_PERMISSIONS = [
+        OrganisationMembership::ROLE_OWNER => ['view', 'profile.update', 'status.manage', 'locations.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view', 'students.view', 'students.manage', 'dietary.view', 'dietary.manage'],
+        OrganisationMembership::ROLE_SCHOOL_ADMINISTRATOR => ['view', 'profile.update', 'locations.manage', 'members.view', 'members.manage', 'members.roles.manage', 'documents.view', 'documents.manage', 'documents.accept', 'orders.view', 'orders.place', 'orders.approve', 'weekly_menus.view', 'students.view', 'students.manage', 'dietary.view', 'dietary.manage'],
+        OrganisationMembership::ROLE_MEAL_COORDINATOR => ['view', 'profile.update', 'locations.manage', 'members.view', 'documents.view', 'orders.view', 'orders.place', 'weekly_menus.view', 'students.view', 'students.manage', 'dietary.view', 'dietary.manage'],
+        OrganisationMembership::ROLE_SCHOOL_REPRESENTATIVE => ['view', 'documents.view', 'orders.view', 'weekly_menus.view', 'students.view', 'dietary.view'],
+    ];
+
+    /**
+     * Phase 14 — a representative role must match the organisation's programme.
+     * `owner` is shared, because a school account is owned like any other.
+     */
+    public function roleFitsOrganisation(string $role, Organisation $organisation): bool
+    {
+        return in_array($role, $organisation->isSchool() ? OrganisationMembership::SCHOOL_ROLES : OrganisationMembership::CORPORATE_ROLES, true);
+    }
 
     public function membership(Customer $customer, Organisation $organisation): ?OrganisationMembership
     {
@@ -51,6 +97,10 @@ class OrganisationAuthorization
             return $membership->permissions()->where('permission', 'financials.view')->exists();
         }
 
-        return in_array($permission, self::PERMISSIONS[$membership->role] ?? [], true);
+        $map = $organisation->isSchool() && isset(self::SCHOOL_PERMISSIONS[$membership->role])
+            ? self::SCHOOL_PERMISSIONS
+            : self::PERMISSIONS;
+
+        return in_array($permission, $map[$membership->role] ?? [], true);
     }
 }
