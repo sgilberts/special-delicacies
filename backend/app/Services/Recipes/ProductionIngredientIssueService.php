@@ -169,9 +169,14 @@ class ProductionIngredientIssueService
         $total = Decimal::add($alreadyIssued, $baseQuantity, 6);
 
         if (Decimal::compare($total, $planned) > 0) {
+            $name = $ingredient->item?->name ?? 'this ingredient';
+            $unit = $ingredient->item?->baseUnit?->code;
+
             throw new InventoryRuleException(
-                "This issue would exceed the planned requirement for {$ingredient->stock_item_id}: "
-                ."planned {$planned}, already issued {$alreadyIssued}, requested {$baseQuantity}."
+                "This issue would exceed the planned requirement for {$name}: planned "
+                .Decimal::quantity($planned)." {$unit}, already issued "
+                .Decimal::quantity($alreadyIssued)." {$unit}, requested "
+                .Decimal::quantity($baseQuantity)." {$unit}."
             );
         }
     }

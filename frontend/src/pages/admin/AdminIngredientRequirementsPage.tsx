@@ -36,6 +36,7 @@ export default function AdminIngredientRequirementsPage() {
   const [error, setError] = useState("");
 
   const [locations, setLocations] = useState<CatalogueLocation[]>([]);
+  const [catalogueError, setCatalogueError] = useState("");
   const [form, setForm] = useState({ from: "", to: "", location_id: "" });
   const [calculating, setCalculating] = useState(false);
 
@@ -63,8 +64,14 @@ export default function AdminIngredientRequirementsPage() {
   useEffect(() => {
     api
       .get("/admin/ingredient-requirements/catalogue")
-      .then((response) => setLocations(response.data.data.locations ?? []))
-      .catch(() => setLocations([]));
+      .then((response) => {
+        setLocations(response.data.data.locations ?? []);
+        setCatalogueError("");
+      })
+      .catch((cause) => {
+        setLocations([]);
+        setCatalogueError(apiMessage(cause, "Stock locations could not be loaded, so the location filter is unavailable."));
+      });
   }, []);
 
   const loadRun = async (id: number) => {
@@ -113,6 +120,7 @@ export default function AdminIngredientRequirementsPage() {
       />
 
       <ErrorBanner message={error} />
+      <ErrorBanner message={catalogueError} />
 
       {canCalculate && (
         <Panel className="mb-4">

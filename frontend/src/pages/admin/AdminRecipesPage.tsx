@@ -47,6 +47,7 @@ export default function AdminRecipesPage() {
   const [error, setError] = useState("");
 
   const [catalogue, setCatalogue] = useState<RecipeCatalogue | null>(null);
+  const [catalogueError, setCatalogueError] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState("");
@@ -85,8 +86,14 @@ export default function AdminRecipesPage() {
   useEffect(() => {
     api
       .get("/admin/recipes/catalogue")
-      .then((response) => setCatalogue(response.data.data))
-      .catch(() => setCatalogue(null));
+      .then((response) => {
+        setCatalogue(response.data.data);
+        setCatalogueError("");
+      })
+      .catch((cause) => {
+        setCatalogue(null);
+        setCatalogueError(apiMessage(cause, "Recipe categories and menu items could not be loaded."));
+      });
   }, []);
 
   const openCreate = () => {
@@ -156,6 +163,7 @@ export default function AdminRecipesPage() {
       />
 
       <ErrorBanner message={error} />
+      <ErrorBanner message={catalogueError} />
 
       <Panel className="mb-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

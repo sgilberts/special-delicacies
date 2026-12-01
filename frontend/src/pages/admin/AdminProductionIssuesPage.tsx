@@ -39,6 +39,7 @@ export default function AdminProductionIssuesPage() {
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [catalogueError, setCatalogueError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
   const [batches, setBatches] = useState<BatchOption[]>([]);
@@ -76,8 +77,14 @@ export default function AdminProductionIssuesPage() {
   useEffect(() => {
     api
       .get("/admin/production-ingredient-issues/catalogue")
-      .then((response) => setCatalogue(response.data.data))
-      .catch(() => setCatalogue(null));
+      .then((response) => {
+        setCatalogue(response.data.data);
+        setCatalogueError("");
+      })
+      .catch((cause) => {
+        setCatalogue(null);
+        setCatalogueError(apiMessage(cause, "Eligible jobs, units and locations could not be loaded, so an ingredient cannot be issued."));
+      });
   }, []);
 
   const job = useMemo(
@@ -206,6 +213,7 @@ export default function AdminProductionIssuesPage() {
       />
 
       <ErrorBanner message={error} />
+      <ErrorBanner message={catalogueError} />
 
       {canIssue && (
         <Panel className="mb-4">

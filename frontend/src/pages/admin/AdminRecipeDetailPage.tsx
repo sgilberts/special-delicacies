@@ -123,6 +123,7 @@ export default function AdminRecipeDetailPage() {
 
   const [recipe, setRecipe] = useState<RecipeDetail | null>(null);
   const [catalogue, setCatalogue] = useState<RecipeCatalogue | null>(null);
+  const [catalogueError, setCatalogueError] = useState("");
   const [tab, setTab] = useState<TabKey>("workflow");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -158,8 +159,14 @@ export default function AdminRecipeDetailPage() {
   useEffect(() => {
     api
       .get("/admin/recipes/catalogue")
-      .then((response) => setCatalogue(response.data.data))
-      .catch(() => setCatalogue(null));
+      .then((response) => {
+        setCatalogue(response.data.data);
+        setCatalogueError("");
+      })
+      .catch((cause) => {
+        setCatalogue(null);
+        setCatalogueError(apiMessage(cause, "Stock items, units and menu items could not be loaded."));
+      });
   }, []);
 
   const editableVersion = recipe?.latest_version && ["draft", "rejected"].includes(recipe.latest_version.status)
@@ -329,6 +336,7 @@ export default function AdminRecipeDetailPage() {
 
       <ErrorBanner message={error} />
       <ErrorBanner message={actionError} />
+      <ErrorBanner message={catalogueError} />
 
       <Tabs
         active={tab}
