@@ -254,6 +254,33 @@ class BusinessIntelligenceTest extends TestCase
         $this->assertStringContainsString('expense', $profit['profitability']['net_profit_reason']);
     }
 
+    /**
+     * Regression (Phase 28, defect D-28-01): the menu-planning endpoint answered
+     * HTTP 500 as soon as an available menu item had no approved recipe version,
+     * because the margin list dereferenced the item's null cost estimate.
+     */
+    public function test_menu_planning_handles_available_items_without_a_recipe(): void
+    {
+        $user = $this->superAdmin();
+        $withoutRecipe = $this->menuItem('Uncosted Special');
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->getJson('/api/v1/admin/intelligence/menu-planning?preset=this_month')
+            ->assertOk();
+
+        $data = $response->json('data');
+        $row = collect($data['items'])->firstWhere('menu_item_id', $withoutRecipe->id);
+
+        $this->assertNotNull($row);
+        $this->assertNull($row['cost']);
+        $this->assertSame([], $data['insights']['best_margins']);
+        $this->assertSame([], $data['insights']['lowest_margins']);
+        // The item is still reported as low demand, and nothing is published,
+        // repriced or re-reciped by the insight.
+        $this->assertNotEmpty(collect($data['insights']['low_demand'])->where('menu_item_id', $withoutRecipe->id));
+        $this->assertSame($withoutRecipe->fresh()->price, $withoutRecipe->price);
+    }
+
     public function test_reservation_and_event_trends_separate_requests_from_confirmed_business(): void
     {
         $user = $this->superAdmin();

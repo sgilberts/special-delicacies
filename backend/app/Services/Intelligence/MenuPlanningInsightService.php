@@ -176,7 +176,9 @@ class MenuPlanningInsightService
 
         $lowDemand = array_values(array_filter($items, fn (array $row): bool => $row['quantity_sold'] === 0));
 
-        $margins = array_values(array_filter($items, fn (array $row): bool => $row['cost']['status'] === 'complete' && $row['cost']['margin_percentage'] !== null));
+        // A menu item with no approved recipe version carries a null cost, so the
+        // margin list must skip it rather than dereference the null.
+        $margins = array_values(array_filter($items, fn (array $row): bool => ($row['cost']['status'] ?? null) === 'complete' && ($row['cost']['margin_percentage'] ?? null) !== null));
         usort($margins, fn (array $a, array $b): int => (float) $b['cost']['margin_percentage'] <=> (float) $a['cost']['margin_percentage']);
 
         $constrained = [];
