@@ -340,7 +340,7 @@ export default function HomePage() {
         }}
       >
         <div className="max-w-2xl mx-auto flex flex-col items-center">
-          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 text-white">
+          <h2 className="sd-on-dark text-2xl sm:text-3xl md:text-4xl font-bold mb-4 text-white">
             Ready to Experience Special Delicacies?
           </h2>
           <p className="text-base md:text-lg mb-8 text-[#f5eee5]/80">

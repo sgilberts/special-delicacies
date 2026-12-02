@@ -16,40 +16,54 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
   const logoUrl = assetUrl(content.restaurant_logo);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `text-sm font-semibold transition-colors px-3 py-2 rounded-lg ${
+    `sd-label-sm inline-flex min-h-10 items-center rounded-full px-4 transition-colors ${
       isActive
-        ? "text-[var(--color-accent)] bg-[var(--color-surface-secondary)]"
-        : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]"
+        ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)]"
+        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)] hover:text-[var(--color-text)]"
     }`;
 
+  const brand = (
+    <Link to="/" className="flex min-w-0 items-center gap-2.5 no-underline" style={{ color: "inherit" }} aria-label={content.restaurant_name || "Special Delicacies home"}>
+      {logoUrl ? (
+        <img src={logoUrl} alt="" className="h-9 w-9 flex-shrink-0 rounded-[var(--radius-md)] object-contain" />
+      ) : (
+        <span
+          className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-[var(--radius-md)] font-display text-sm font-extrabold"
+          style={{ backgroundImage: "var(--gradient-sunset-spice)", color: "var(--color-on-accent)" }}
+          aria-hidden="true"
+        >
+          SD
+        </span>
+      )}
+      <span className="flex min-w-0 flex-col leading-none">
+        <span className="sd-eyebrow" style={{ fontSize: "9px", letterSpacing: "0.22em" }}>Special</span>
+        <span className="truncate font-display text-[17px] font-extrabold tracking-[-0.4px]" style={{ color: "var(--color-text)" }}>
+          {content.restaurant_name || "Delicacies"}
+        </span>
+      </span>
+    </Link>
+  );
+
   return (
-    <header className="sticky top-0 z-40 w-full border-b"
-      style={{ background: "var(--color-surface)", borderColor: "var(--color-border)" }}>
-      <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10">
-        {/* Mobile header — shown below md */}
-        <div className="flex items-center justify-between h-[60px] lg:hidden">
-          <Link to="/" className="flex flex-col leading-none no-underline"
-            style={{ color: "inherit" }}>
-            {logoUrl ? <img src={logoUrl} alt={content.restaurant_name} className="h-9 w-9 rounded-lg object-contain" /> : null}
-            <span className="text-xs font-bold tracking-widest uppercase"
-              style={{ color: "var(--color-accent)" }}>Special</span>
-            <span className="text-lg font-bold"
-              style={{ color: "var(--color-text)", letterSpacing: "-0.5px" }}>{content.restaurant_name}</span>
-          </Link>
-          <div className="flex items-center gap-2">
+    <header className="sd-glass sticky top-0 z-40 w-full sd-safe-top">
+      <div className="sd-container">
+        {/* Mobile header — native app proportions */}
+        <div className="flex h-14 items-center justify-between gap-2 lg:hidden">
+          {brand}
+          <div className="flex flex-shrink-0 items-center gap-1.5">
             <NotificationBell />
-            <Link to="/account" aria-label="Customer account" className="grid h-10 w-10 place-items-center rounded-full" style={{ color: "var(--color-text-secondary)", background: "var(--color-surface-secondary)" }}><UserRound size={18} /></Link>
+            <Link
+              to="/account"
+              aria-label="Customer account"
+              className="grid h-10 w-10 place-items-center rounded-full text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-secondary)] hover:text-[var(--color-text)]"
+            >
+              <UserRound size={18} />
+            </Link>
             <ThemeToggle />
             <button
               type="button"
               onClick={onOpenNav}
-              className="flex items-center justify-center w-11 h-11 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-              style={{
-                color: "var(--color-text-secondary)",
-                background: "var(--color-surface-secondary)",
-                border: "1px solid var(--color-border)",
-                outlineColor: "var(--color-accent)",
-              }}
+              className="grid h-10 w-10 place-items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-text)]"
               aria-label="Open navigation menu"
               aria-haspopup="dialog"
             >
@@ -58,19 +72,11 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
           </div>
         </div>
 
-        {/* Desktop header — shown at lg+ so tablet widths keep the compact header */}
-        <div className="hidden lg:flex items-center justify-between h-[72px] gap-6">
-          <Link to="/" className="flex flex-col leading-none no-underline flex-shrink-0"
-            style={{ color: "inherit" }}>
-            {logoUrl ? <img src={logoUrl} alt={content.restaurant_name} className="h-10 w-10 rounded-lg object-contain" /> : null}
-            <span className="text-[11px] font-bold tracking-widest uppercase"
-              style={{ color: "var(--color-accent)" }}>Special</span>
-            <span className="text-xl lg:text-2xl font-bold"
-              style={{ color: "var(--color-text)", letterSpacing: "-0.5px" }}>{content.restaurant_name}</span>
-          </Link>
+        {/* Desktop header */}
+        <div className="hidden h-[72px] items-center justify-between gap-6 lg:flex">
+          {brand}
 
-          {/* Desktop nav */}
-          <nav className="flex items-center gap-1 lg:gap-2 flex-1 justify-center md:justify-end lg:justify-center">
+          <nav className="flex flex-1 items-center justify-center gap-1" aria-label="Main navigation">
             {publicNavLinks.map(({ to, label, end }) => (
               <NavLink key={to} to={to} end={end} className={navLinkClass}>
                 {label}
@@ -78,8 +84,17 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
             ))}
           </nav>
 
-          <div className="flex-shrink-0">
-            <div className="flex items-center gap-2"><NotificationBell /><Link to="/account" className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)]" aria-label="Customer account"><UserRound size={17} />Account</Link><ThemeToggle /></div>
+          <div className="flex flex-shrink-0 items-center gap-2">
+            <NotificationBell />
+            <Link
+              to="/account"
+              className="sd-btn sd-btn--secondary sd-btn--sm min-h-10"
+              aria-label="Customer account"
+            >
+              <UserRound size={16} />
+              Account
+            </Link>
+            <ThemeToggle />
           </div>
         </div>
       </div>

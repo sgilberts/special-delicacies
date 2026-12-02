@@ -11,6 +11,7 @@ import { cachedGet } from "@/lib/api";
 import ProfileMenu from "./ProfileMenu";
 import AppearanceCustomizer from "./AppearanceCustomizer";
 import FullscreenToggle from "./FullscreenToggle";
+import AdminMobileNav from "./AdminMobileNav";
 import { headerControlClass } from "./headerControlStyles";
 import { getNavSections } from "./adminNavigation";
 
@@ -20,6 +21,7 @@ const COLLAPSE_KEY = "sd_admin_sidebar_collapsed";
 export default function AdminLayout() {
   const { user } = useAuth();
   const { content } = useRestaurantContent();
+  const sections = getNavSections(user);
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -110,7 +112,7 @@ export default function AdminLayout() {
       {/* ── MAIN AREA ── */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top header */}
-        <header className="sticky top-0 z-30 h-16 flex items-center gap-3 px-4 border-b border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm flex-shrink-0">
+        <header className="sd-glass sticky top-0 z-30 flex h-14 flex-shrink-0 items-center gap-2 px-3 sm:gap-3 sm:px-4 lg:h-16">
           {/* Hamburger / collapse toggle */}
           <button
             type="button"
@@ -129,7 +131,7 @@ export default function AdminLayout() {
 
           {/* Title */}
           <div className="flex-1 min-w-0">
-            <span className="flex items-center gap-2 text-sm font-bold truncate text-[var(--color-text)]">
+            <span className="flex items-center gap-2 truncate font-display text-sm font-bold tracking-[-0.2px] text-[var(--color-text)]">
               {content.restaurant_logo && <img src={assetUrl(content.restaurant_logo) ?? undefined} alt="" className="h-8 w-8 rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] object-contain p-0.5" />}
               {content.restaurant_name || "Special Delicacies"} Admin
             </span>
@@ -161,12 +163,13 @@ export default function AdminLayout() {
           </div>
         </header>
 
-        {/* Page content */}
-        <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+        {/* Page content — bottom padding clears the floating mobile bar */}
+        <main className="flex-1 overflow-y-auto p-4 pb-[calc(92px+env(safe-area-inset-bottom,0px))] sm:p-6 lg:p-8 lg:pb-8">
           <Outlet />
         </main>
       </div>
 
+      <AdminMobileNav sections={sections} />
       <AppearanceCustomizer open={customizeOpen} onClose={() => setCustomizeOpen(false)} />
     </div>
   );
@@ -296,8 +299,8 @@ function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContent
                           collapsed ? "justify-center px-0" : "px-3"
                         } ${
                           isActive
-                            ? "bg-[var(--color-surface-secondary)] text-[var(--color-accent)] font-bold"
-                            : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]/50"
+                            ? "bg-[var(--color-accent)] bg-[image:var(--gradient-sunset-spice)] text-[var(--color-on-accent)] font-bold shadow-[var(--shadow-sm)]"
+                            : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]/60"
                         }`
                       }
                     >

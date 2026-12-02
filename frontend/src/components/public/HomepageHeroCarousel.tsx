@@ -97,7 +97,7 @@ export default function HomepageHeroCarousel({ slides, title, subtitle, announce
         if (Math.abs(delta) > 45) move(delta < 0 ? 1 : -1);
         touchStartX.current = null;
       }}
-      className="relative isolate flex min-h-[clamp(420px,68vh,760px)] w-full items-center justify-center overflow-hidden bg-[var(--color-primary)] px-4 text-center"
+      className="relative isolate flex min-h-[clamp(440px,72vh,780px)] w-full items-center justify-center overflow-hidden bg-[#221812] px-4 text-center"
     >
       {current && !imageFailed && (
         <img
@@ -113,16 +113,16 @@ export default function HomepageHeroCarousel({ slides, title, subtitle, announce
           className={`absolute inset-0 z-0 h-full w-full object-cover transition-opacity duration-700 ${loaded ? "opacity-100" : "opacity-0"}`}
         />
       )}
-      <div className="absolute inset-0 z-0 bg-gradient-to-b from-black/55 via-black/55 to-black/80" />
+      <div className="absolute inset-0 z-0 bg-gradient-to-b from-black/45 via-black/55 to-black/85" />
       <div className="relative z-10 mx-auto flex w-full max-w-4xl flex-col items-center py-20 md:py-28">
-        {announcement && <span className="mb-3 inline-block text-xs font-bold uppercase tracking-[0.22em] text-[var(--brand-gold)] md:text-sm">{announcement}</span>}
-        <h1 className="mb-4 text-3xl font-extrabold leading-tight tracking-tight text-white sm:text-4xl md:text-6xl">{title}</h1>
-        <p className="mb-8 max-w-2xl text-base leading-relaxed text-white/90 sm:text-lg md:text-xl">{current?.description || subtitle}</p>
-        <div className="flex flex-wrap items-center justify-center gap-4">
+        {announcement && <span className="mb-4 inline-block text-[11px] font-bold uppercase tracking-[0.24em] text-[var(--brand-gold)] md:text-xs">{announcement}</span>}
+        <h1 className="sd-on-dark mb-4 font-display text-[34px] font-extrabold leading-[1.08] tracking-[-1px] text-white sm:text-[46px] md:text-[60px]">{title}</h1>
+        <p className="mb-8 max-w-2xl text-[15px] leading-relaxed text-white/85 sm:text-lg md:text-xl">{current?.description || subtitle}</p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
           {current?.hero_cta_text && current.hero_cta_url ? (
-            <Link to={current.hero_cta_url} className="btn-accent min-h-[44px]">{current.hero_cta_text}</Link>
-          ) : <Link to="/menu" className="btn-accent min-h-[44px]">Explore Our Menu</Link>}
-          <Link to="/about" className="inline-flex min-h-[44px] items-center gap-2 rounded-full border-2 border-white/70 px-6 py-3 font-semibold text-white transition-all hover:border-white hover:bg-white/10">About Us</Link>
+            <Link to={current.hero_cta_url} className="sd-btn sd-btn--primary sd-btn--lg">{current.hero_cta_text}</Link>
+          ) : <Link to="/menu" className="sd-btn sd-btn--primary sd-btn--lg">Explore Our Menu</Link>}
+          <Link to="/about" className="sd-btn sd-btn--lg border-white/60 bg-white/10 text-white backdrop-blur-sm hover:bg-white/20">About Us</Link>
         </div>
       </div>
       {activeSlides.length > 1 && (

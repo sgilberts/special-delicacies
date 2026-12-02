@@ -174,25 +174,19 @@ function CartPanel({
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
-      <div
-        className="flex items-center justify-between px-4 py-3 border-b border-stone-200 dark:border-stone-700 flex-shrink-0"
-        style={{ backgroundColor: "var(--color-primary)" }}
-      >
-        <div className="flex items-center gap-2">
-          <ShoppingCart size={18} className="text-amber-300" />
-          <span className="font-semibold text-white text-sm">Your Cart</span>
+      <div className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <ShoppingCart size={18} className="text-[var(--color-accent)]" aria-hidden="true" />
+          <span className="sd-headline-sm truncate">Your order bag</span>
           {entries.length > 0 && (
-            <span
-              className="text-xs font-bold px-2 py-0.5 rounded-full text-white"
-              style={{ backgroundColor: "var(--color-primary)" }}
-            >
+            <span className="sd-chip px-2 py-0.5 text-[11px]">
               {cartItemCount(cart)} items
             </span>
           )}
         </div>
         <button
           onClick={onClose}
-          className="text-stone-300 hover:text-white transition-colors"
+          className="grid h-10 w-10 flex-shrink-0 place-items-center rounded-full bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text)]"
           aria-label="Close cart"
         >
           <X size={18} />
@@ -277,11 +271,7 @@ function CartPanel({
           <p className="text-xs text-stone-400 dark:text-stone-500">
             Delivery fee selected at checkout
           </p>
-          <button
-            onClick={onCheckout}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-white transition-opacity hover:opacity-90"
-            style={{ backgroundColor: "var(--color-primary)" }}
-          >
+          <button onClick={onCheckout} className="sd-btn sd-btn--primary sd-btn--block">
             Go to Checkout
             <ChevronRight size={16} />
           </button>
@@ -468,7 +458,7 @@ export default function DeliveryPage() {
       </header>
 
       {/* Body */}
-      <div className="flex flex-1 max-w-7xl mx-auto w-full px-4 py-6 gap-6">
+      <div className="flex flex-1 max-w-7xl mx-auto w-full gap-6 px-4 pb-[calc(104px+env(safe-area-inset-bottom,0px))] pt-6 lg:pb-6">
         {/* Main content */}
         <main className="flex-1 min-w-0">
           {/* Search */}
@@ -596,43 +586,40 @@ export default function DeliveryPage() {
         </aside>
       </div>
 
-      {/* Mobile bottom bar */}
+      {/* Mobile sticky order bar */}
       {itemCount > 0 && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 p-3 bg-white dark:bg-stone-800 border-t border-stone-200 dark:border-stone-700 shadow-lg">
+        <div className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] z-40 lg:hidden">
           <button
             onClick={() => setCartOpen(true)}
-            className="w-full flex items-center justify-between px-5 py-3 rounded-xl text-white font-semibold"
-            style={{ backgroundColor: "var(--color-primary)" }}
+            className="sd-btn sd-btn--primary sd-btn--lg w-full justify-between px-5 shadow-[var(--shadow-lg)]"
           >
-            <div className="flex items-center gap-2">
-              <ShoppingCart size={18} />
-              <span className="text-sm">{itemCount} item{itemCount !== 1 ? "s" : ""}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold" style={{ color: "var(--color-highlight)" }}>
-                {formatCurrency(subtotal)}
-              </span>
-              <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full">View Cart</span>
-            </div>
+            <span className="flex items-center gap-2">
+              <span className="grid h-7 w-7 place-items-center rounded-full bg-black/15 text-xs font-bold">{itemCount}</span>
+              <span className="text-sm font-semibold">Order bag</span>
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="text-sm font-bold">{formatCurrency(subtotal)}</span>
+              <span className="rounded-full bg-black/15 px-2.5 py-1 text-[11px] font-semibold">View</span>
+            </span>
           </button>
         </div>
       )}
 
-      {/* Mobile cart drawer overlay */}
+      {/* Mobile order-bag bottom sheet */}
       {cartOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Shopping cart"
+          className="sd-overlay lg:hidden"
+          role="presentation"
+          onClick={() => setCartOpen(false)}
         >
-          {/* Backdrop */}
           <div
-            className="absolute inset-0 bg-black/50"
-            onClick={() => setCartOpen(false)}
-          />
-          {/* Drawer */}
-          <div className="relative bg-white dark:bg-stone-800 rounded-t-2xl max-h-[85vh] flex flex-col shadow-2xl">
+            className="sd-sheet max-h-[88dvh]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Shopping cart"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="sd-sheet__handle" aria-hidden="true" />
             <CartPanel
               cart={cart}
               onClose={() => setCartOpen(false)}

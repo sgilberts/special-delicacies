@@ -247,7 +247,7 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
               style={{ backgroundColor: "var(--color-primary)" }}
             >
               <Receipt size={15} className="text-amber-400" />
-              <h2 className="font-semibold text-white text-sm">Order Items</h2>
+              <h2 className="sd-on-dark font-semibold text-white text-sm">Order Items</h2>
             </div>
 
             {/* Table header */}
@@ -325,7 +325,7 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
             style={{ backgroundColor: "var(--color-primary)" }}
           >
             <MapPin size={15} className="text-amber-400" />
-            <h2 className="font-semibold text-white text-sm">Delivery Details</h2>
+            <h2 className="sd-on-dark font-semibold text-white text-sm">Delivery Details</h2>
           </div>
           <div className="px-5 py-4 space-y-3">
             {order.delivery_zone && (

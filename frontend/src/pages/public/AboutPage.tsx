@@ -31,7 +31,7 @@ export default function AboutPage() {
           >
             WHO WE ARE
           </span>
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold text-white tracking-tight mb-3">
+          <h1 className="sd-on-dark text-3xl sm:text-4xl md:text-5xl font-extrabold text-white tracking-tight mb-3">
             About Us
           </h1>
           <p className="text-base sm:text-lg text-white/90 font-normal">
@@ -208,7 +208,7 @@ export default function AboutPage() {
         }}
       >
         <div className="max-w-2xl mx-auto flex flex-col items-center">
-          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 text-white">
+          <h2 className="sd-on-dark text-2xl sm:text-3xl md:text-4xl font-bold mb-4 text-white">
             Join Us at Special Delicacies
           </h2>
           <p className="text-base md:text-lg mb-8 text-[#f5eee5]/80">

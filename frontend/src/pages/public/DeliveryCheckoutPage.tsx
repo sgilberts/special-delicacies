@@ -543,7 +543,7 @@ export default function DeliveryCheckoutPage() {
                     className="px-4 py-3 border-b border-stone-200 dark:border-stone-700"
                     style={{ backgroundColor: "var(--color-primary)" }}
                   >
-                    <h2 className="font-semibold text-white text-sm flex items-center gap-2">
+                    <h2 className="sd-on-dark font-semibold text-white text-sm flex items-center gap-2">
                       <ShoppingCart size={15} />
                       Order Summary
                     </h2>
