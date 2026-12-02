@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ArrowLeft, CalendarPlus, Loader2 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 
 type Request = {
   reference: string;
@@ -34,41 +36,60 @@ export default function CustomerCateringPage() {
   }, []);
 
   return (
-    <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <Link to="/account" className="text-sm font-semibold text-[var(--color-accent)]">← Your account</Link>
-          <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">Catering &amp; bulk orders</h1>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Track requests, approve quotations and follow your event orders.</p>
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="Catering & bulk orders"
+        subtitle="Track requests, approve quotations and follow your event orders."
+        align="start"
+        actions={
+          <>
+            <Link to="/catering" className="sd-btn sd-btn--primary">
+              <CalendarPlus size={16} aria-hidden="true" /> New catering request
+            </Link>
+            <Link to="/account" className="sd-btn sd-btn--ghost">
+              <ArrowLeft size={15} aria-hidden="true" /> Back to account
+            </Link>
+          </>
+        }
+      />
+
+      <div className="sd-container py-8 sm:py-10">
+        {error && <p role="alert" className="mb-4 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
+        {loading && (
+          <p role="status" className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+            <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading your requests…
+          </p>
+        )}
+        {!loading && !error && requests.length === 0 && (
+          <div className="sd-panel text-sm text-[var(--color-text-secondary)]">
+            You have no catering requests yet.{" "}
+            <Link to="/catering" className="font-semibold text-[var(--color-accent)]">Plan your first event</Link>.
+          </div>
+        )}
+
+        <div className="grid gap-3">
+          {requests.map((request) => (
+            <Link
+              key={request.reference}
+              to={`/account/catering/${request.reference}`}
+              className="sd-card grid gap-3 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center sm:p-5"
+            >
+              <div className="min-w-0">
+                <h2 className="sd-headline-sm">{request.event_name}</h2>
+                <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
+                  {request.event_date}{request.service_time ? ` · ${request.service_time}` : ""}{request.guest_count ? ` · ${request.guest_count} guests` : ""} · {request.fulfilment_method === "delivery" ? "Delivery" : "Collection"}
+                </p>
+                <p className="mt-1 font-mono text-xs text-[var(--color-text-secondary)]">{request.reference}</p>
+              </div>
+              <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1.5">
+                <span className="sd-chip sd-chip--accent">{statusLabels[request.status] ?? request.status}</span>
+                {request.quotation?.total && <span className="sd-label-lg font-bold">{request.quotation.currency} {request.quotation.total}</span>}
+              </div>
+            </Link>
+          ))}
         </div>
-        <Link to="/catering" className="inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-white no-underline">New catering request</Link>
       </div>
-
-      {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error}</p>}
-      {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading your requests…</p>}
-      {!loading && !error && requests.length === 0 && (
-        <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={{ borderColor: "var(--color-border)" }}>
-          You have no catering requests yet. <Link to="/catering" className="font-semibold text-[var(--color-accent)]">Plan your first event</Link>.
-        </p>
-      )}
-
-      <div className="space-y-3">
-        {requests.map((request) => (
-          <Link key={request.reference} to={`/account/catering/${request.reference}`} className="grid gap-2 rounded-xl border bg-[var(--color-surface)] p-4 text-[var(--color-text)] no-underline hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center" style={{ borderColor: "var(--color-border)" }}>
-            <div>
-              <h2 className="font-bold">{request.event_name}</h2>
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                {request.event_date}{request.service_time ? ` · ${request.service_time}` : ""}{request.guest_count ? ` · ${request.guest_count} guests` : ""} · {request.fulfilment_method === "delivery" ? "Delivery" : "Collection"}
-              </p>
-              <p className="font-mono text-xs text-[var(--color-text-secondary)]">{request.reference}</p>
-            </div>
-            <div className="flex items-center justify-between gap-4 sm:justify-end">
-              <span className="rounded-full bg-[var(--color-accent)]/10 px-3 py-1 text-xs font-bold text-[var(--color-accent)]">{statusLabels[request.status] ?? request.status}</span>
-              {request.quotation?.total && <span className="font-bold">{request.quotation.currency} {request.quotation.total}</span>}
-            </div>
-          </Link>
-        ))}
-      </div>
-    </main>
+    </div>
   );
 }

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, ShieldCheck } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 import DietaryChangeLogSection from "@/components/school/DietaryChangeLogSection";
 import DietaryRequirementsSection from "@/components/school/DietaryRequirementsSection";
 import MealGroupsSection from "@/components/school/MealGroupsSection";
 import StudentsSection from "@/components/school/StudentsSection";
 import type { DietaryOverview, SchoolAbilities, StudentOverview } from "@/components/school/types";
-import { borderStyle, cardClass } from "@/components/school/ui";
 
 type SchoolSummary = { id: number; name: string; reference: string };
 
@@ -61,86 +62,99 @@ export default function SchoolStudentsPage() {
 
   const base = `/customer/organisations/${organisationId}/school`;
 
-  if (loading) return <main className="px-4 py-8 text-sm text-[var(--color-text-secondary)]">Loading student records…</main>;
+  if (loading) return <div className="sd-container py-10 text-sm text-[var(--color-text-secondary)]">Loading student records…</div>;
   if (!school) {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-8">
-        <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error || "School account not found."}</p>
-        <Link to="/account/schools" className="mt-4 inline-block text-sm font-semibold text-[var(--color-accent)]">← All school accounts</Link>
-      </main>
+      <div className="sd-container max-w-3xl py-8">
+        <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error || "School account not found."}</p>
+        <Link to="/account/schools" className="sd-btn sd-btn--ghost sd-btn--sm mt-4">All school accounts</Link>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
-      <div>
-        <Link to={`/account/schools/${school.id}`} className="text-sm font-semibold text-[var(--color-accent)]">← {school.name}</Link>
-        <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">Students & dietary</h1>
-        <p className="text-xs text-[var(--color-text-secondary)]">{school.reference}</p>
+    <div>
+      <PageHeader
+        eyebrow="School account"
+        title="Students & dietary"
+        subtitle={`${school.name} · ${school.reference}`}
+        align="start"
+        actions={
+          <Link to={`/account/schools/${school.id}`} className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> {school.name}
+          </Link>
+        }
+      />
+
+      <div className="sd-container grid max-w-5xl gap-6 py-8 sm:py-10">
+        {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
+        {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
+
+        <section className="sd-panel flex items-start gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
+            <ShieldCheck size={16} aria-hidden="true" />
+          </span>
+          <div>
+            <h2 className="sd-label text-[var(--color-text)]">Keep identifying data minimal</h2>
+            <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
+              Record only what the kitchen needs: a display label, the school's own reference and dietary instructions. Do not
+              enter contact details, dates of birth, guardian information or medical records.
+            </p>
+          </div>
+        </section>
+
+        <MealGroupsSection
+          groups={overview.meal_groups}
+          editable={abilities.manage_students}
+          onAdd={(values) => run(
+            () => customerApi.post(`${base}/meal-groups`, values),
+            "Meal group added.",
+          )}
+          onDeactivate={(id) => run(
+            () => customerApi.delete(`${base}/meal-groups/${id}`),
+            "Meal group deactivated.",
+          )}
+        />
+
+        <StudentsSection
+          students={overview.students}
+          groups={overview.meal_groups}
+          editable={abilities.manage_students}
+          onAdd={(values) => run(
+            () => customerApi.post(`${base}/students`, values),
+            "Student record added.",
+          )}
+          onDeactivate={(id) => run(
+            () => customerApi.delete(`${base}/students/${id}`),
+            "Student record deactivated.",
+          )}
+        />
+
+        <DietaryRequirementsSection
+          requirements={dietary.requirements}
+          students={overview.students}
+          studentRequirements={dietary.student_requirements}
+          editable={abilities.manage_dietary}
+          onAddRequirement={(values) => run(
+            () => customerApi.post(`${base}/dietary/requirements`, values),
+            "School-wide dietary requirement added.",
+          )}
+          onDeactivateRequirement={(id) => run(
+            () => customerApi.delete(`${base}/dietary/requirements/${id}`),
+            "School-wide dietary requirement deactivated.",
+          )}
+          onAddStudentRequirement={(studentId, values) => run(
+            () => customerApi.post(`${base}/dietary/students/${studentId}/requirements`, values),
+            "Student dietary record added.",
+          )}
+          onDeactivateStudentRequirement={(studentId, requirementId) => run(
+            () => customerApi.delete(`${base}/dietary/students/${studentId}/requirements/${requirementId}`),
+            "Student dietary record deactivated.",
+          )}
+        />
+
+        <DietaryChangeLogSection entries={dietary.change_log} />
       </div>
-
-      {notice && <p className="rounded-xl bg-[var(--color-success)]/10 p-3 text-sm text-[var(--color-success)]">{notice}</p>}
-      {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error}</p>}
-
-      <section className={cardClass} style={borderStyle}>
-        <h2 className="text-sm font-semibold text-[var(--color-text)]">Keep identifying data minimal</h2>
-        <p className="text-xs text-[var(--color-text-secondary)]">
-          Record only what the kitchen needs: a display label, the school's own reference and dietary instructions. Do not
-          enter contact details, dates of birth, guardian information or medical records.
-        </p>
-      </section>
-
-      <MealGroupsSection
-        groups={overview.meal_groups}
-        editable={abilities.manage_students}
-        onAdd={(values) => run(
-          () => customerApi.post(`${base}/meal-groups`, values),
-          "Meal group added.",
-        )}
-        onDeactivate={(id) => run(
-          () => customerApi.delete(`${base}/meal-groups/${id}`),
-          "Meal group deactivated.",
-        )}
-      />
-
-      <StudentsSection
-        students={overview.students}
-        groups={overview.meal_groups}
-        editable={abilities.manage_students}
-        onAdd={(values) => run(
-          () => customerApi.post(`${base}/students`, values),
-          "Student record added.",
-        )}
-        onDeactivate={(id) => run(
-          () => customerApi.delete(`${base}/students/${id}`),
-          "Student record deactivated.",
-        )}
-      />
-
-      <DietaryRequirementsSection
-        requirements={dietary.requirements}
-        students={overview.students}
-        studentRequirements={dietary.student_requirements}
-        editable={abilities.manage_dietary}
-        onAddRequirement={(values) => run(
-          () => customerApi.post(`${base}/dietary/requirements`, values),
-          "School-wide dietary requirement added.",
-        )}
-        onDeactivateRequirement={(id) => run(
-          () => customerApi.delete(`${base}/dietary/requirements/${id}`),
-          "School-wide dietary requirement deactivated.",
-        )}
-        onAddStudentRequirement={(studentId, values) => run(
-          () => customerApi.post(`${base}/dietary/students/${studentId}/requirements`, values),
-          "Student dietary record added.",
-        )}
-        onDeactivateStudentRequirement={(studentId, requirementId) => run(
-          () => customerApi.delete(`${base}/dietary/students/${studentId}/requirements/${requirementId}`),
-          "Student dietary record deactivated.",
-        )}
-      />
-
-      <DietaryChangeLogSection entries={dietary.change_log} />
-    </main>
+    </div>
   );
 }

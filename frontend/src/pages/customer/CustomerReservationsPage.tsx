@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ArrowLeft, CalendarPlus, Loader2 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 import type { ReservationRecord } from "@/types/reservations";
 
 export default function CustomerReservationsPage() {
@@ -17,42 +19,62 @@ export default function CustomerReservationsPage() {
   }, []);
 
   return (
-    <main className="mx-auto max-w-4xl space-y-5 px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <Link to="/account" className="text-sm font-semibold text-[var(--color-accent)]">← Your account</Link>
-          <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">My reservations</h1>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Upcoming bookings, deposits and reservation history.</p>
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="My reservations"
+        subtitle="Upcoming bookings, deposits and reservation history."
+        align="start"
+        actions={
+          <>
+            <Link to="/reservations" className="sd-btn sd-btn--primary">
+              <CalendarPlus size={16} aria-hidden="true" /> New reservation
+            </Link>
+            <Link to="/account" className="sd-btn sd-btn--ghost">
+              <ArrowLeft size={15} aria-hidden="true" /> Back to account
+            </Link>
+          </>
+        }
+      />
+
+      <div className="sd-container py-8 sm:py-10">
+        {error && <p role="alert" className="mb-4 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
+        {loading && (
+          <p role="status" className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+            <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Loading your reservations…
+          </p>
+        )}
+
+        {!loading && !error && reservations.length === 0 && (
+          <div className="sd-panel text-sm text-[var(--color-text-secondary)]">
+            You have no reservations yet.{" "}
+            <Link to="/reservations" className="font-semibold text-[var(--color-accent)]">Reserve a table</Link>.
+          </div>
+        )}
+
+        <div className="grid gap-3">
+          {reservations.map((reservation) => (
+            <Link
+              key={reservation.reference}
+              to={`/account/reservations/${reservation.reference}`}
+              className="sd-card grid gap-3 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center sm:p-5"
+            >
+              <div className="min-w-0">
+                <h2 className="sd-headline-sm">{reservation.category.name} <span className="font-mono text-xs font-normal text-[var(--color-text-secondary)]">· {reservation.reference}</span></h2>
+                <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
+                  {new Date(reservation.starts_at).toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                  {reservation.is_multi_day ? ` → ${new Date(reservation.ends_at).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
+                  {" · "}{reservation.party_size} guests
+                </p>
+              </div>
+              <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1">
+                <span className="sd-chip">{reservation.status_label}</span>
+                <span className="text-xs text-[var(--color-text-secondary)]">{reservation.payment_status_label}</span>
+              </div>
+            </Link>
+          ))}
         </div>
-        <Link to="/reservations" className="inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-white no-underline">New reservation</Link>
       </div>
-
-      {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error}</p>}
-      {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading your reservations…</p>}
-      {!loading && !error && reservations.length === 0 && (
-        <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={{ borderColor: "var(--color-border)" }}>
-          You have no reservations yet. <Link to="/reservations" className="font-semibold text-[var(--color-accent)]">Reserve a table</Link>.
-        </p>
-      )}
-
-      <div className="space-y-3">
-        {reservations.map((reservation) => (
-          <Link key={reservation.reference} to={`/account/reservations/${reservation.reference}`} className="grid gap-2 rounded-xl border bg-[var(--color-surface)] p-4 text-[var(--color-text)] no-underline hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center" style={{ borderColor: "var(--color-border)" }}>
-            <div>
-              <h2 className="font-bold">{reservation.category.name} · {reservation.reference}</h2>
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                {new Date(reservation.starts_at).toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
-                {reservation.is_multi_day ? ` → ${new Date(reservation.ends_at).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}
-                {" · "}{reservation.party_size} guests
-              </p>
-            </div>
-            <div className="text-sm sm:text-right">
-              <span className="block font-semibold">{reservation.status_label}</span>
-              <span className="text-xs text-[var(--color-text-secondary)]">{reservation.payment_status_label}</span>
-            </div>
-          </Link>
-        ))}
-      </div>
-    </main>
+    </div>
   );
 }

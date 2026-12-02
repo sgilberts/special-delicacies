@@ -39,7 +39,7 @@ export default function DietaryRequirementsSection({
     <>
       <section className={cardClass} style={borderStyle}>
         <div>
-          <h2 className="text-lg font-bold text-[var(--color-text)]">School-wide dietary requirements</h2>
+          <h2 className="sd-headline-md">School-wide dietary requirements</h2>
           <p className="text-xs text-[var(--color-text-secondary)]">
             Rules that apply to the whole school — no student record required.
           </p>
@@ -48,7 +48,7 @@ export default function DietaryRequirementsSection({
         <ul className="space-y-2">
           {requirements.length === 0 && <li className="text-sm text-[var(--color-text-secondary)]">No school-wide requirements recorded yet.</li>}
           {requirements.map((requirement) => (
-            <li key={requirement.id} className="flex flex-wrap items-start justify-between gap-2 rounded-xl border p-3 text-sm" style={borderStyle}>
+            <li key={requirement.id} className="sd-inset flex flex-wrap items-start justify-between gap-2 p-3 text-sm">
               <div>
                 <p className="font-semibold text-[var(--color-text)]">
                   {requirementTypeLabels[requirement.requirement_type] ?? requirement.requirement_type}: {requirement.description}
@@ -73,15 +73,15 @@ export default function DietaryRequirementsSection({
 
       <section className={cardClass} style={borderStyle}>
         <div>
-          <h2 className="text-lg font-bold text-[var(--color-text)]">Individual dietary and allergy records</h2>
+          <h2 className="sd-headline-md">Individual dietary and allergy records</h2>
           <p className="text-xs text-[var(--color-text-secondary)]">{SAFETY_STATEMENT}</p>
         </div>
 
         {safetyCritical.length > 0 && (
-          <div className="space-y-2 rounded-xl border-2 p-4" style={{ borderColor: "var(--color-danger)" }}>
+          <div className="space-y-2 rounded-[var(--radius-md)] border-2 border-[var(--color-danger)] p-4">
             <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--color-danger)]">Safety-critical allergy warnings</h3>
             {safetyCritical.map((row) => (
-              <div key={row.id} className="rounded-lg bg-[var(--color-danger)]/5 p-3 text-sm">
+              <div key={row.id} className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_8%,transparent)] p-3 text-sm">
                 <p className="font-semibold text-[var(--color-text)]">
                   {row.student_label ?? "Student"} — {restrictionTypeLabels[row.restriction_type] ?? row.restriction_type}
                   {row.allergen ? `: ${allergenLabels[row.allergen] ?? row.allergen}` : ""}
@@ -107,7 +107,7 @@ export default function DietaryRequirementsSection({
             <li className="text-sm text-[var(--color-text-secondary)]">No individual dietary records yet.</li>
           )}
           {advisory.map((row) => (
-            <li key={row.id} className="flex flex-wrap items-start justify-between gap-2 rounded-xl border p-3 text-sm" style={borderStyle}>
+            <li key={row.id} className="sd-inset flex flex-wrap items-start justify-between gap-2 p-3 text-sm">
               <div>
                 <p className="font-semibold text-[var(--color-text)]">
                   {row.student_label ?? "Student"} — {restrictionTypeLabels[row.restriction_type] ?? row.restriction_type}
@@ -125,7 +125,7 @@ export default function DietaryRequirementsSection({
             </li>
           ))}
           {inactive.map((row) => (
-            <li key={row.id} className="rounded-xl border p-3 text-sm opacity-60" style={borderStyle}>
+            <li key={row.id} className="sd-inset p-3 text-sm opacity-60">
               {row.student_label ?? "Student"} — {restrictionTypeLabels[row.restriction_type] ?? row.restriction_type}
               <span className="ml-2 text-xs font-semibold text-[var(--color-danger)]">Inactive</span>
             </li>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, CalendarClock, Check } from "lucide-react";
 import { organisationContractsApi } from "@/lib/contracts";
+import PageHeader from "@/components/public/PageHeader";
 
 interface OrgContract {
   id: number;
@@ -102,104 +104,112 @@ export default function OrganisationContractsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6">
-      <div>
-        <Link to="/account/corporate" className="text-sm font-semibold text-[var(--color-accent)]">← Corporate meals</Link>
-        <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">Contracts & recurring meals</h1>
-        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Review your agreed service plans, confirm meal quantities and follow upcoming deliveries.</p>
-      </div>
+    <div>
+      <PageHeader
+        eyebrow="Corporate meals"
+        title="Contracts & recurring meals"
+        subtitle="Review your agreed service plans, confirm meal quantities and follow upcoming deliveries."
+        align="start"
+        actions={
+          <Link to="/account/corporate" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> Corporate meals
+          </Link>
+        }
+      />
 
-      {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error}</p>}
-      {notice && <p className="rounded-xl bg-[var(--color-success)]/10 p-4 text-sm text-[var(--color-success)]">{notice}</p>}
-      {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading your contracts…</p>}
+      <div className="sd-container grid max-w-5xl gap-6 py-8 sm:py-10">
+        {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
+        {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-4 text-sm text-[var(--color-success)]">{notice}</p>}
+        {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading your contracts…</p>}
 
-      {!loading && contracts.length === 0 && (
-        <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={{ borderColor: "var(--color-border)" }}>
-          No active service contract is recorded for this organisation yet.
-        </p>
-      )}
+        {!loading && contracts.length === 0 && (
+          <p className="sd-panel text-sm text-[var(--color-text-secondary)]">
+            No active service contract is recorded for this organisation yet.
+          </p>
+        )}
 
-      {contracts.map((contract) => (
-        <section key={contract.id} className="space-y-3 rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-bold text-[var(--color-text)]">{contract.title}</h2>
-              <p className="text-xs text-[var(--color-text-secondary)]">
-                {contract.reference} · {label(contract.contract_type)} · {formatDate(contract.start_date)} → {contract.end_date ? formatDate(contract.end_date) : "open-ended"}
-              </p>
+        {contracts.map((contract) => (
+          <section key={contract.id} className="sd-panel">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h2 className="sd-headline-md">{contract.title}</h2>
+                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
+                  {contract.reference} · {label(contract.contract_type)} · {formatDate(contract.start_date)} → {contract.end_date ? formatDate(contract.end_date) : "open-ended"}
+                </p>
+              </div>
+              <span className="sd-chip sd-chip--accent">{label(contract.status)}</span>
             </div>
-            <span className="rounded-full bg-[var(--color-accent)]/10 px-3 py-1 text-xs font-semibold text-[var(--color-accent)]">{label(contract.status)}</span>
-          </div>
 
-          <div className="flex flex-wrap gap-2 text-xs text-[var(--color-text-secondary)]">
-            <span className="rounded-full bg-[var(--color-surface-secondary)] px-3 py-1">Billing: {label(contract.billing_frequency)}</span>
-            {contract.payment_terms_days != null && <span className="rounded-full bg-[var(--color-surface-secondary)] px-3 py-1">Payment: {contract.payment_terms_days} days</span>}
-            {contract.next_scheduled_service && <span className="rounded-full bg-[var(--color-surface-secondary)] px-3 py-1">Next service: {formatDate(contract.next_scheduled_service)}</span>}
-          </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <span className="sd-chip">Billing: {label(contract.billing_frequency)}</span>
+              {contract.payment_terms_days != null && <span className="sd-chip">Payment: {contract.payment_terms_days} days</span>}
+              {contract.next_scheduled_service && <span className="sd-chip">Next service: {formatDate(contract.next_scheduled_service)}</span>}
+            </div>
 
-          <div className="grid gap-2 sm:grid-cols-2">
-            {contract.plans.map((plan) => (
-              <div key={plan.id} className="rounded-xl border p-3 text-sm" style={{ borderColor: "var(--color-border)" }}>
-                <p className="font-semibold text-[var(--color-text)]">{plan.name}</p>
-                <p className="text-xs text-[var(--color-text-secondary)]">{plan.reference} · {label(plan.meal_type)} · {plan.menu_name}</p>
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{label(plan.frequency)} · {plan.default_quantity} meals · {label(plan.status)}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      ))}
-
-      {!loading && occurrences.length > 0 && (
-        <section className="space-y-3 rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
-          <h2 className="text-lg font-bold text-[var(--color-text)]">Upcoming service dates</h2>
-          <div className="space-y-3">
-            {occurrences.map((occurrence) => (
-              <div key={occurrence.id} className="rounded-xl border p-3" style={{ borderColor: "var(--color-border)" }}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="font-semibold text-[var(--color-text)]">{formatDate(occurrence.service_date)} · {label(occurrence.meal_type)}</p>
-                    <p className="text-xs text-[var(--color-text-secondary)]">
-                      {occurrence.plan ?? "—"} · {occurrence.menu_name}{occurrence.location ? ` · ${occurrence.location}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2 text-xs">
-                    <span className="rounded-full bg-[var(--color-surface-secondary)] px-3 py-1">Planned {occurrence.planned_quantity}</span>
-                    <span className="rounded-full bg-[var(--color-surface-secondary)] px-3 py-1">{label(occurrence.confirmation_status)}</span>
-                    {occurrence.order && <span className="rounded-full bg-[var(--color-surface-secondary)] px-3 py-1">Order {occurrence.order.order_number}</span>}
-                  </div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              {contract.plans.map((plan) => (
+                <div key={plan.id} className="sd-inset p-3 text-sm">
+                  <p className="font-semibold text-[var(--color-text)]">{plan.name}</p>
+                  <p className="text-xs text-[var(--color-text-secondary)]">{plan.reference} · {label(plan.meal_type)} · {plan.menu_name}</p>
+                  <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{label(plan.frequency)} · {plan.default_quantity} meals · {label(plan.status)}</p>
                 </div>
+              ))}
+            </div>
+          </section>
+        ))}
 
-                {occurrence.order === null && occurrence.operational_status !== "cancelled" && (
-                  <div className="mt-3 flex flex-wrap items-end gap-2">
-                    <label className="text-xs font-semibold text-[var(--color-text-secondary)]">
-                      Confirmed quantity
-                      <input
-                        className="mt-1 block w-28 rounded-xl border bg-[var(--color-surface)] px-3 py-2 text-sm text-[var(--color-text)]"
-                        style={{ borderColor: "var(--color-border)" }}
-                        type="number"
-                        min={1}
-                        value={quantities[occurrence.id] ?? String(occurrence.confirmed_quantity ?? occurrence.planned_quantity)}
-                        onChange={(event) => setQuantities({ ...quantities, [occurrence.id]: event.target.value })}
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => void confirm(occurrence)}
-                      disabled={busy === occurrence.id}
-                      className="inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-white disabled:opacity-60"
-                    >
-                      {busy === occurrence.id ? "Confirming…" : "Confirm quantity"}
-                    </button>
-                    {occurrence.confirmation_deadline && (
-                      <span className="pb-2 text-xs text-[var(--color-text-secondary)]">Cut-off {formatDate(occurrence.confirmation_deadline)}</span>
-                    )}
+        {!loading && occurrences.length > 0 && (
+          <section className="sd-panel">
+            <h2 className="sd-eyebrow flex items-center gap-2"><CalendarClock size={14} aria-hidden="true" /> Upcoming service dates</h2>
+            <div className="mt-3 grid gap-3">
+              {occurrences.map((occurrence) => (
+                <div key={occurrence.id} className="sd-inset p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-[var(--color-text)]">{formatDate(occurrence.service_date)} · {label(occurrence.meal_type)}</p>
+                      <p className="text-xs text-[var(--color-text-secondary)]">
+                        {occurrence.plan ?? "—"} · {occurrence.menu_name}{occurrence.location ? ` · ${occurrence.location}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <span className="sd-chip">Planned {occurrence.planned_quantity}</span>
+                      <span className="sd-chip">{label(occurrence.confirmation_status)}</span>
+                      {occurrence.order && <span className="sd-chip">Order {occurrence.order.order_number}</span>}
+                    </div>
                   </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-    </main>
+
+                  {occurrence.order === null && occurrence.operational_status !== "cancelled" && (
+                    <div className="mt-3 flex flex-wrap items-end gap-2">
+                      <label className="sd-field">
+                        <span className="sd-field-label">Confirmed quantity</span>
+                        <input
+                          className="sd-input w-28"
+                          type="number"
+                          min={1}
+                          value={quantities[occurrence.id] ?? String(occurrence.confirmed_quantity ?? occurrence.planned_quantity)}
+                          onChange={(event) => setQuantities({ ...quantities, [occurrence.id]: event.target.value })}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void confirm(occurrence)}
+                        disabled={busy === occurrence.id}
+                        className="sd-btn sd-btn--primary sd-btn--sm"
+                      >
+                        <Check size={15} aria-hidden="true" />
+                        {busy === occurrence.id ? "Confirming…" : "Confirm quantity"}
+                      </button>
+                      {occurrence.confirmation_deadline && (
+                        <span className="pb-2 text-xs text-[var(--color-text-secondary)]">Cut-off {formatDate(occurrence.confirmation_deadline)}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
   );
 }

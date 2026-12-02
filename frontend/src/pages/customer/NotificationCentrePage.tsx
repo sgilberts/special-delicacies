@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { BellRing, CheckCheck } from "lucide-react";
+import { ArrowLeft, BellRing, CheckCheck, ExternalLink } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 import {
   NOTIFICATION_CATEGORIES as categories,
   notificationCategoryLabel,
@@ -27,9 +28,6 @@ function moment(value: string | null): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString();
 }
-
-const field = "min-h-11 w-full rounded-xl border bg-[var(--color-surface)] px-3 text-sm text-[var(--color-text)] outline-none focus:border-[var(--color-accent)]";
-const border = { borderColor: "var(--color-border)" } as const;
 
 /**
  * Phase 18 — the customer notification centre and communication history.
@@ -121,173 +119,126 @@ export default function NotificationCentrePage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6">
-      <header className="mb-5 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">Your account</p>
-          <h1 className="mt-1 text-2xl font-bold">Notifications</h1>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-            Every update about your orders, requests, documents and reservations — and how we contacted you.
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="Notifications"
+        subtitle="Every update about your orders, requests, documents and reservations — and how we contacted you."
+        align="start"
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => void markAllRead()}
+              disabled={unread === 0}
+              className="sd-btn sd-btn--secondary"
+            >
+              <CheckCheck size={16} aria-hidden="true" /> Mark all read
+            </button>
+            <Link to="/account" className="sd-btn sd-btn--ghost">
+              <ArrowLeft size={15} aria-hidden="true" /> Back to account
+            </Link>
+          </>
+        }
+      />
+
+      <div className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
+        {message && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{message}</p>}
+        {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">{error}</p>}
+
+        <div className="sd-panel flex flex-wrap items-end gap-4">
+          <label className="sd-field min-w-[12rem] flex-1">
+            <span className="sd-field-label">Category</span>
+            <select value={category} onChange={(event) => setCategory(event.target.value)} className="sd-select">
+              {categories.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-[var(--color-text)]">
+            <input
+              type="checkbox"
+              checked={onlyUnread}
+              onChange={(event) => setOnlyUnread(event.target.checked)}
+              className="h-4 w-4 accent-[var(--color-accent)]"
+            />
+            Unread only
+          </label>
+          <p className="ml-auto text-sm font-semibold text-[var(--color-text-secondary)]">
+            <span className="text-[var(--color-text)]">{unread}</span> unread
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link
-            to="/account"
-            className="inline-flex min-h-11 items-center rounded-xl border px-4 text-sm font-semibold no-underline"
-            style={{ ...border, color: "var(--color-text)" }}
-          >
-            Back to account
-          </Link>
-          <button
-            type="button"
-            onClick={() => void markAllRead()}
-            disabled={unread === 0}
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border px-4 text-sm font-semibold disabled:opacity-50"
-            style={border}
-          >
-            <CheckCheck size={16} /> Mark all read
-          </button>
-        </div>
-      </header>
 
-      {message && (
-        <p role="status" className="mb-4 rounded-xl bg-[var(--color-success)]/10 p-3 text-sm">
-          {message}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="mb-4 rounded-xl bg-[var(--color-danger)]/10 p-3 text-sm text-[var(--color-danger)]">
-          {error}
-        </p>
-      )}
-
-      <div className="mb-4 flex flex-wrap items-end gap-3 rounded-2xl border bg-[var(--color-surface)] p-4" style={border}>
-        <label className="text-sm font-semibold">
-          Category
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            className={`${field} mt-1`}
-            style={border}
-          >
-            {categories.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold">
-          <input
-            type="checkbox"
-            checked={onlyUnread}
-            onChange={(event) => setOnlyUnread(event.target.checked)}
-            className="h-4 w-4 accent-[var(--color-accent)]"
-          />
-          Unread only
-        </label>
-        <p className="ml-auto text-sm font-semibold" style={{ color: "var(--color-text-secondary)" }}>
-          {unread} unread
-        </p>
-      </div>
-
-      {loading ? (
-        <p className="rounded-2xl border p-6 text-sm" style={{ ...border, color: "var(--color-text-secondary)" }}>
-          Loading your notifications…
-        </p>
-      ) : items.length === 0 ? (
-        <div className="rounded-2xl border p-8 text-center" style={border}>
-          <BellRing className="mx-auto" size={28} aria-hidden="true" />
-          <p className="mt-3 font-semibold">No notifications here yet.</p>
-          <p className="mt-1 text-sm" style={{ color: "var(--color-text-secondary)" }}>
-            Updates about your orders, requests, documents and reservations will appear here.
-          </p>
-        </div>
-      ) : (
-        <ul className="space-y-3">
-          {items.map((item) => {
-            const isUnread = item.read_at === null;
-            return (
-              <li key={item.id}>
-                <article
-                  className="rounded-2xl border bg-[var(--color-surface)] p-4"
-                  style={{ ...border, borderLeftWidth: isUnread ? 4 : 1, borderLeftColor: isUnread ? "var(--color-accent)" : "var(--color-border)" }}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <span className="rounded-full bg-[var(--color-accent)]/10 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[var(--color-accent)]">
-                        {notificationCategoryLabel(item.category)}
-                      </span>
-                      <h2 className="mt-1.5 font-bold">{item.title}</h2>
-                      {item.body && <p className="mt-1 text-sm" style={{ color: "var(--color-text-secondary)" }}>{item.body}</p>}
-                      {item.reference && (
-                        <p className="mt-1 font-mono text-xs" style={{ color: "var(--color-text-secondary)" }}>
-                          {item.reference}
-                        </p>
+        {loading ? (
+          <p className="sd-panel text-sm text-[var(--color-text-secondary)]">Loading your notifications…</p>
+        ) : items.length === 0 ? (
+          <div className="sd-panel text-center">
+            <BellRing className="mx-auto text-[var(--color-text-secondary)]" size={28} aria-hidden="true" />
+            <p className="sd-headline-sm mt-3">No notifications here yet.</p>
+            <p className="sd-body mt-1 text-[var(--color-text-secondary)]">Updates about your orders, requests, documents and reservations will appear here.</p>
+          </div>
+        ) : (
+          <ul className="grid gap-3">
+            {items.map((item) => {
+              const isUnread = item.read_at === null;
+              return (
+                <li key={item.id}>
+                  <article className={`sd-card p-4 sm:p-5 ${isUnread ? "border-l-4 border-l-[var(--color-accent)]" : ""}`}>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="sd-chip sd-chip--accent px-2 py-0.5 text-[11px]">{notificationCategoryLabel(item.category)}</span>
+                        <h2 className="sd-headline-sm mt-2">{item.title}</h2>
+                        {item.body && <p className="sd-body mt-1 text-[var(--color-text-secondary)]">{item.body}</p>}
+                        {item.reference && <p className="mt-1 font-mono text-xs text-[var(--color-text-secondary)]">{item.reference}</p>}
+                      </div>
+                      <time dateTime={item.created_at ?? undefined} className="text-xs text-[var(--color-text-secondary)]">{moment(item.created_at)}</time>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {item.action_path && (
+                        <Link to={item.action_path} className="sd-btn sd-btn--primary sd-btn--sm">
+                          View details <ExternalLink size={14} aria-hidden="true" />
+                        </Link>
+                      )}
+                      {isUnread ? (
+                        <button type="button" onClick={() => void markRead(item.id)} className="sd-btn sd-btn--secondary sd-btn--sm">
+                          Mark as read
+                        </button>
+                      ) : (
+                        <span className="text-xs text-[var(--color-text-secondary)]">Read</span>
                       )}
                     </div>
-                    <time dateTime={item.created_at ?? undefined} className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
-                      {moment(item.created_at)}
-                    </time>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-center gap-2">
-                    {item.action_path && (
-                      <Link
-                        to={item.action_path}
-                        className="inline-flex min-h-9 items-center rounded-lg bg-[var(--color-accent)] px-3 text-sm font-bold text-white no-underline"
-                      >
-                        View details
-                      </Link>
-                    )}
-                    {isUnread && (
-                      <button
-                        type="button"
-                        onClick={() => void markRead(item.id)}
-                        className="min-h-9 rounded-lg border px-3 text-sm font-semibold"
-                        style={border}
-                      >
-                        Mark as read
-                      </button>
-                    )}
-                    {!isUnread && <span className="text-xs" style={{ color: "var(--color-text-secondary)" }}>Read</span>}
-                  </div>
-                </article>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  </article>
+                </li>
+              );
+            })}
+          </ul>
+        )}
 
-      {preferences && (
-        <section className="mt-8 rounded-2xl border bg-[var(--color-surface)] p-5" style={border} aria-labelledby="preferences-heading">
-          <h2 id="preferences-heading" className="text-lg font-bold">
-            How we contact you
-          </h2>
-          <p className="mt-1 text-sm" style={{ color: "var(--color-text-secondary)" }}>
-            Updates always appear in this notification centre. You can switch off the extra e-mail and SMS copies.
-          </p>
-          <div className="mt-4 space-y-3">
-            <label className="flex items-center justify-between gap-3 text-sm font-semibold">
-              <span>E-mail updates</span>
-              <input
-                type="checkbox"
-                checked={preferences.email_enabled}
-                onChange={(event) => void savePreferences({ ...preferences, email_enabled: event.target.checked })}
-                className="h-5 w-5 accent-[var(--color-accent)]"
-              />
-            </label>
-            <label className="flex items-center justify-between gap-3 text-sm font-semibold">
-              <span>SMS updates</span>
-              <input
-                type="checkbox"
-                checked={preferences.sms_enabled}
-                onChange={(event) => void savePreferences({ ...preferences, sms_enabled: event.target.checked })}
-                className="h-5 w-5 accent-[var(--color-accent)]"
-              />
-            </label>
-          </div>
-        </section>
-      )}
+        {preferences && (
+          <section className="sd-panel" aria-labelledby="preferences-heading">
+            <h2 id="preferences-heading" className="sd-headline-md">How we contact you</h2>
+            <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
+              Updates always appear in this notification centre. You can switch off the extra e-mail and SMS copies.
+            </p>
+            <div className="mt-4 grid gap-2">
+              {([
+                ["email_enabled", "E-mail updates"],
+                ["sms_enabled", "SMS updates"],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="flex cursor-pointer items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] px-4 py-3 text-sm font-semibold text-[var(--color-text)]">
+                  <span>{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={preferences[key]}
+                    onChange={(event) => void savePreferences({ ...preferences, [key]: event.target.checked })}
+                    className="h-5 w-5 accent-[var(--color-accent)]"
+                  />
+                </label>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
     </div>
   );
 }

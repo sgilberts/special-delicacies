@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Coins, Gift, Loader2 } from "lucide-react";
+import { ArrowLeft, Coins, Gift, Loader2 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import { ENTRY_TYPE_LABELS, formatCrmDateTime, formatMoney } from "@/lib/crm";
+import PageHeader from "@/components/public/PageHeader";
 import type { LoyaltyEntry } from "@/types/crm";
 
 interface LoyaltySummary {
@@ -38,7 +39,7 @@ export default function CustomerLoyaltyPage() {
 
   if (state === "loading") {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-10" role="status">
+      <div className="sd-container py-10" role="status">
         <p className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]"><Loader2 size={18} className="animate-spin" /> Loading your loyalty balance…</p>
       </div>
     );
@@ -46,79 +47,86 @@ export default function CustomerLoyaltyPage() {
 
   if (state === "error" || !data) {
     return (
-      <div className="mx-auto max-w-4xl px-4 py-10">
-        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+      <div className="sd-container py-10">
+        <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
           We could not load your loyalty balance. Please sign in again and retry.
         </p>
       </div>
     );
   }
 
+  const stat = (label: string, value: number) => (
+    <div className="sd-panel">
+      <p className="sd-eyebrow">{label}</p>
+      <p className="mt-2 font-display text-3xl font-extrabold text-[var(--color-text)]">{new Intl.NumberFormat("en-GB").format(value)}</p>
+    </div>
+  );
+
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 sm:px-6">
-      <header>
-        <h1 className="flex items-center gap-2 text-2xl font-bold text-[var(--color-text)]">
-          <Coins size={22} className="text-[var(--brand-copper)]" /> Loyalty points
-        </h1>
-        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-          You earn {Number(data.programme.points_per_unit)} points for every {data.programme.currency} 1.00 of an eligible, verified receipt.
-        </p>
-      </header>
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="Loyalty points"
+        subtitle={`You earn ${Number(data.programme.points_per_unit)} points for every ${data.programme.currency} 1.00 of an eligible, verified receipt.`}
+        align="start"
+        actions={
+          <Link to="/account" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> Back to account
+          </Link>
+        }
+      />
 
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-          <p className="text-xs uppercase tracking-wide text-[var(--color-text-secondary)]">Available points</p>
-          <p className="mt-1 text-2xl font-black text-[var(--color-text)]">{new Intl.NumberFormat("en-GB").format(data.summary.points_balance)}</p>
-        </div>
-        <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-          <p className="text-xs uppercase tracking-wide text-[var(--color-text-secondary)]">Lifetime earned</p>
-          <p className="mt-1 text-2xl font-black text-[var(--color-text)]">{new Intl.NumberFormat("en-GB").format(data.summary.lifetime_earned)}</p>
-        </div>
-        <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
-          <p className="text-xs uppercase tracking-wide text-[var(--color-text-secondary)]">Points reversed</p>
-          <p className="mt-1 text-2xl font-black text-[var(--color-text)]">{new Intl.NumberFormat("en-GB").format(data.summary.lifetime_reversed)}</p>
-        </div>
-      </section>
+      <div className="sd-container grid gap-6 py-8 sm:py-10">
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {stat("Available points", data.summary.points_balance)}
+          {stat("Lifetime earned", data.summary.lifetime_earned)}
+          {stat("Points reversed", data.summary.lifetime_reversed)}
+        </section>
 
-      <section className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-        <p className="flex items-center gap-2 font-semibold"><Gift size={16} /> Rewards</p>
-        <p className="mt-1">{data.rewards.message ?? "Rewards are not available yet."}</p>
-      </section>
-
-      <section aria-labelledby="loyalty-history-heading">
-        <h2 id="loyalty-history-heading" className="mb-2 text-lg font-bold text-[var(--color-text)]">Points history</h2>
-        {entries.length === 0 ? (
-          <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center">
-            <p className="font-semibold text-[var(--color-text)]">No points yet</p>
-            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Points appear once a payment for one of your orders is verified.</p>
+        <section className="sd-panel flex items-start gap-3 bg-[color-mix(in_srgb,var(--accent-saffron)_12%,var(--color-surface))]">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--accent-saffron)_22%,transparent)] text-[var(--color-text)]">
+            <Gift size={18} aria-hidden="true" />
+          </span>
+          <div>
+            <p className="sd-headline-sm">Rewards</p>
+            <p className="sd-body mt-1 text-[var(--color-text-secondary)]">{data.rewards.message ?? "Rewards are not available yet."}</p>
           </div>
-        ) : (
-          <ul className="divide-y divide-[var(--color-border)] overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-            {entries.map((entry) => (
-              <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
-                <span>
-                  <span className="font-semibold text-[var(--color-text)]">{ENTRY_TYPE_LABELS[entry.entry_type] ?? entry.entry_type}</span>
-                  <span className="ml-2 text-xs text-[var(--color-text-secondary)]">
-                    {entry.eligible_amount ? `${formatMoney(entry.currency, entry.eligible_amount)} · ` : ""}
-                    {formatCrmDateTime(entry.created_at)}
-                  </span>
-                  {entry.source_reference && <span className="block text-[11px] text-[var(--color-text-secondary)]">Receipt {entry.source_reference}</span>}
-                </span>
-                <span className="flex items-center gap-3">
-                  <span className={`font-mono font-bold ${entry.points < 0 ? "text-[var(--color-danger)]" : "text-[var(--color-success)]"}`}>
-                    {entry.points > 0 ? "+" : ""}{entry.points}
-                  </span>
-                  <span className="text-xs text-[var(--color-text-secondary)]">balance {entry.balance_after}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        </section>
 
-      <p className="text-xs text-[var(--color-text-secondary)]">
-        Points are not money and are not part of your customer credit. <Link to="/account" className="underline">Back to your account</Link>
-      </p>
+        <section aria-labelledby="loyalty-history-heading">
+          <h2 id="loyalty-history-heading" className="sd-eyebrow mb-3">Points history</h2>
+          {entries.length === 0 ? (
+            <div className="sd-panel text-center">
+              <Coins size={26} strokeWidth={1.5} className="mx-auto text-[var(--color-text-secondary)]" aria-hidden="true" />
+              <p className="sd-headline-sm mt-2">No points yet</p>
+              <p className="sd-body mt-1 text-[var(--color-text-secondary)]">Points appear once a payment for one of your orders is verified.</p>
+            </div>
+          ) : (
+            <ul className="sd-card divide-y divide-[var(--color-border)]">
+              {entries.map((entry) => (
+                <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-sm sm:px-5">
+                  <span className="min-w-0">
+                    <span className="font-semibold text-[var(--color-text)]">{ENTRY_TYPE_LABELS[entry.entry_type] ?? entry.entry_type}</span>
+                    <span className="ml-2 text-xs text-[var(--color-text-secondary)]">
+                      {entry.eligible_amount ? `${formatMoney(entry.currency, entry.eligible_amount)} · ` : ""}
+                      {formatCrmDateTime(entry.created_at)}
+                    </span>
+                    {entry.source_reference && <span className="block text-[11px] text-[var(--color-text-secondary)]">Receipt {entry.source_reference}</span>}
+                  </span>
+                  <span className="flex items-center gap-3">
+                    <span className={`font-mono font-bold ${entry.points < 0 ? "text-[var(--color-danger)]" : "text-[var(--color-success)]"}`}>
+                      {entry.points > 0 ? "+" : ""}{entry.points}
+                    </span>
+                    <span className="text-xs text-[var(--color-text-secondary)]">balance {entry.balance_after}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <p className="sd-hint">Points are not money and are not part of your customer credit.</p>
+      </div>
     </div>
   );
 }

@@ -15,7 +15,7 @@ export default function StudentsSection({ students, groups, editable, onAdd, onD
   return (
     <section className={cardClass} style={borderStyle}>
       <div>
-        <h2 className="text-lg font-bold text-[var(--color-text)]">Student records</h2>
+        <h2 className="sd-headline-md">Student records</h2>
         <p className="text-xs text-[var(--color-text-secondary)]">
           Only where individual dietary tracking is needed. Use initials or first name + class — never a full legal name,
           and never contact details.
@@ -25,7 +25,7 @@ export default function StudentsSection({ students, groups, editable, onAdd, onD
       <ul className="space-y-2">
         {students.length === 0 && <li className="text-sm text-[var(--color-text-secondary)]">No student records yet.</li>}
         {students.map((student) => (
-          <li key={student.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm" style={borderStyle}>
+          <li key={student.id} className="sd-inset flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
             <div>
               <p className="font-semibold text-[var(--color-text)]">
                 {student.display_label}

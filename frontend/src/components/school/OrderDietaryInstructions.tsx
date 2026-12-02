@@ -1,7 +1,7 @@
 import { instructionSourceLabels, type SchoolOrderInstruction } from "./orderTypes";
 
-const safetyClass = "rounded-xl border border-[var(--color-danger)]/40 bg-[var(--color-danger)]/10 p-3";
-const advisoryClass = "rounded-xl border p-3";
+const safetyClass = "sd-inset border-[var(--color-danger)] bg-[color-mix(in_srgb,var(--color-danger)_10%,var(--color-surface))] p-3";
+const advisoryClass = "sd-inset p-3";
 const borderStyle = { borderColor: "var(--color-border)" };
 
 function InstructionRow({ instruction, safety }: { instruction: SchoolOrderInstruction; safety: boolean }) {
