@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { MapPin, Phone, Mail, Clock } from "lucide-react";
+import { MapPin, Phone, Mail, Clock, ArrowUpRight } from "lucide-react";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 
@@ -15,39 +15,55 @@ const CURRENT_YEAR = new Date().getFullYear();
 
 export default function PublicFooter() {
   const { content } = useRestaurantContent();
+  const logoUrl = assetUrl(content.restaurant_logo);
+
   return (
-    <footer className="border-t mt-auto"
-      style={{
-        background: "var(--color-surface-secondary)",
-        borderColor: "var(--color-border)",
-      }}>
-      <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10 py-12 md:py-16">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-10">
+    <footer className="mt-auto border-t border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
+      <div className="sd-container py-12 md:py-16">
+        <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
           {/* Brand */}
-          <div>
-            <div className="mb-4">
-              {content.restaurant_logo && <img src={assetUrl(content.restaurant_logo) ?? undefined} alt={content.restaurant_name} className="mb-2 h-10 w-10 rounded-lg object-contain" />}
-              <span className="block text-xs font-bold tracking-widest uppercase mb-1"
-                style={{ color: "var(--color-accent)" }}>Special</span>
-              <span className="block text-2xl font-bold"
-                style={{ color: "var(--color-text)", letterSpacing: "-0.5px" }}>{content.restaurant_name}</span>
-            </div>
-            <p className="text-sm leading-relaxed"
-              style={{ color: "var(--color-text-secondary)" }}>
-              Fine dining and takeaway experience crafted with passion, fresh ingredients, and flavours that bring people together.
+          <div className="lg:col-span-1">
+            <Link to="/" className="mb-4 flex items-center gap-2.5 no-underline" style={{ color: "inherit" }}>
+              {logoUrl ? (
+                <img src={logoUrl} alt="" className="h-10 w-10 rounded-[var(--radius-md)] object-contain" />
+              ) : (
+                <span
+                  className="grid h-10 w-10 place-items-center rounded-[var(--radius-md)] font-display text-sm font-extrabold"
+                  style={{ backgroundImage: "var(--gradient-sunset-spice)", color: "var(--color-on-accent)" }}
+                  aria-hidden="true"
+                >
+                  SD
+                </span>
+              )}
+              <span className="flex flex-col leading-none">
+                <span className="sd-eyebrow" style={{ fontSize: "9px", letterSpacing: "0.22em" }}>Special</span>
+                <span className="font-display text-xl font-extrabold tracking-[-0.4px]" style={{ color: "var(--color-text)" }}>
+                  {content.restaurant_name || "Delicacies"}
+                </span>
+              </span>
+            </Link>
+            <p className="sd-body max-w-xs text-[var(--color-text-secondary)]">
+              Fine dining and takeaway crafted with passion, fresh ingredients, and flavours that bring people together.
             </p>
+            <Link
+              to="/delivery"
+              className="sd-btn sd-btn--primary sd-btn--sm mt-5"
+            >
+              Order delivery
+              <ArrowUpRight size={15} aria-hidden="true" />
+            </Link>
           </div>
 
           {/* Quick Links */}
           <div>
-            <h3 className="text-sm font-bold uppercase tracking-widest mb-4"
-              style={{ color: "var(--color-text)" }}>Quick Links</h3>
-            <ul className="space-y-2">
+            <h3 className="sd-label-sm mb-4 uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">Explore</h3>
+            <ul className="space-y-1">
               {quickLinks.map(({ to, label }) => (
                 <li key={to}>
-                  <Link to={to}
-                    className="text-sm transition-colors no-underline"
-                    style={{ color: "var(--color-text-secondary)" }}>
+                  <Link
+                    to={to}
+                    className="inline-flex min-h-9 items-center text-sm font-medium text-[var(--color-text-secondary)] no-underline transition-colors hover:text-[var(--color-accent)]"
+                  >
                     {label}
                   </Link>
                 </li>
@@ -55,52 +71,62 @@ export default function PublicFooter() {
             </ul>
           </div>
 
-          {/* Contact Info */}
+          {/* Visit */}
           <div>
-            <h3 className="text-sm font-bold uppercase tracking-widest mb-4"
-              style={{ color: "var(--color-text)" }}>Contact Us</h3>
+            <h3 className="sd-label-sm mb-4 uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">Visit us</h3>
             <ul className="space-y-3">
               <li className="flex items-start gap-3">
-                <MapPin size={16} strokeWidth={1.8} className="mt-0.5 flex-shrink-0"
-                  style={{ color: "var(--color-accent)" }} />
-                <span className="text-sm" style={{ color: "var(--color-text-secondary)" }}>
+                <MapPin size={16} strokeWidth={1.8} className="mt-0.5 flex-shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
+                <span className="sd-body text-[var(--color-text-secondary)]">
                   {content.restaurant_address || "100 Gourmet Boulevard, Culinary Quarter"}
                 </span>
               </li>
-              <li className="flex items-center gap-3">
-                <Phone size={16} strokeWidth={1.8} className="flex-shrink-0"
-                  style={{ color: "var(--color-accent)" }} />
-                <span className="text-sm" style={{ color: "var(--color-text-secondary)" }}>
-                  {content.restaurant_phone || "+233 30 123 4567"}
-                </span>
-              </li>
-              <li className="flex items-center gap-3">
-                <Mail size={16} strokeWidth={1.8} className="flex-shrink-0"
-                  style={{ color: "var(--color-accent)" }} />
-                <span className="text-sm" style={{ color: "var(--color-text-secondary)" }}>
-                  {content.restaurant_email || "contact@special-delicacies.local"}
-                </span>
-              </li>
               <li className="flex items-start gap-3">
-                <Clock size={16} strokeWidth={1.8} className="mt-0.5 flex-shrink-0"
-                  style={{ color: "var(--color-accent)" }} />
-                <span className="text-sm" style={{ color: "var(--color-text-secondary)" }}>
+                <Clock size={16} strokeWidth={1.8} className="mt-0.5 flex-shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
+                <span className="sd-body text-[var(--color-text-secondary)]">
                   {content.opening_hours_days || "Monday – Sunday: 11:00 AM – 10:00 PM"}
                 </span>
               </li>
             </ul>
           </div>
+
+          {/* Contact */}
+          <div>
+            <h3 className="sd-label-sm mb-4 uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">Talk to us</h3>
+            <ul className="space-y-3">
+              <li className="flex items-center gap-3">
+                <Phone size={16} strokeWidth={1.8} className="flex-shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
+                <a
+                  href={`tel:${(content.restaurant_phone || "+233301234567").replace(/\s/g, "")}`}
+                  className="sd-body text-[var(--color-text-secondary)] no-underline hover:text-[var(--color-accent)]"
+                >
+                  {content.restaurant_phone || "+233 30 123 4567"}
+                </a>
+              </li>
+              <li className="flex items-center gap-3">
+                <Mail size={16} strokeWidth={1.8} className="flex-shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
+                <a
+                  href={`mailto:${content.restaurant_email || "contact@special-delicacies.local"}`}
+                  className="sd-body break-all text-[var(--color-text-secondary)] no-underline hover:text-[var(--color-accent)]"
+                >
+                  {content.restaurant_email || "contact@special-delicacies.local"}
+                </a>
+              </li>
+            </ul>
+          </div>
         </div>
 
-        <div className="mt-10 pt-8 border-t flex flex-col md:flex-row items-center justify-between gap-4"
-          style={{ borderColor: "var(--color-border)" }}>
-          <p className="text-xs" style={{ color: "var(--color-text-secondary)" }}>
-            © {CURRENT_YEAR} Special Delicacies. All rights reserved.
+        <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-[var(--color-border)] pt-6 md:flex-row">
+          <p className="sd-label-sm text-[var(--color-text-secondary)]">
+            © {CURRENT_YEAR} {content.restaurant_name || "Special Delicacies"}. All rights reserved.
           </p>
-          <div className="flex items-center gap-4 text-xs" style={{ color: "var(--color-text-secondary)" }}>
+          <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
             <span>Fine Dining &amp; Takeaway</span>
-            <span>&bull;</span>
-            <Link to="/admin" className="hover:text-[var(--color-accent)] transition-colors min-h-[30px] flex items-center">
+            <span aria-hidden="true">•</span>
+            <Link
+              to="/admin"
+              className="inline-flex min-h-9 items-center rounded-full px-2 font-semibold no-underline transition-colors hover:text-[var(--color-accent)]"
+            >
               Staff Portal
             </Link>
           </div>

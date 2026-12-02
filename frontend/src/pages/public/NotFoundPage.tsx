@@ -10,32 +10,30 @@ export default function NotFoundPage() {
   }, []);
 
   return (
-    <main
-      className="flex min-h-screen flex-col items-center justify-center gap-5 px-6 py-16 text-center"
-      style={{ background: "var(--color-background)", color: "var(--color-text)" }}
-    >
-      <Compass size={48} strokeWidth={1.5} style={{ color: "var(--color-accent)" }} />
-      <p
-        className="text-sm font-semibold uppercase tracking-[0.2em]"
-        style={{ color: "var(--color-text-secondary)" }}
-      >
-        404 — Page not found
-      </p>
-      <h1 className="text-2xl font-bold sm:text-3xl">We could not find that page</h1>
-      <p
-        className="max-w-md break-words text-sm"
-        style={{ color: "var(--color-text-secondary)" }}
-      >
-        <span className="font-mono">{pathname}</span> does not exist, or it has moved. Check the
-        address, or start again from the home page.
-      </p>
-      <div className="mt-2 flex flex-wrap items-center justify-center gap-3">
-        <Link to="/" className="btn-accent px-5 py-2 text-sm font-semibold">
-          Back to home
-        </Link>
-        <Link to="/menu" className="btn-ghost px-5 py-2 text-sm font-semibold">
-          View the menu
-        </Link>
+    <main className="flex min-h-screen w-full flex-col bg-[var(--color-background)]">
+      <div className="sd-container sd-section flex flex-1 flex-col items-center justify-center text-center">
+        <div
+          className="mb-6 grid h-16 w-16 place-items-center rounded-full"
+          style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
+        >
+          <Compass size={32} strokeWidth={1.5} />
+        </div>
+        <span className="sd-eyebrow">404 — Page not found</span>
+        <h1 className="sd-display mt-2 max-w-xl text-[var(--color-text)]">
+          We could not find that page
+        </h1>
+        <p className="sd-body-lg mt-3 max-w-md break-words text-[var(--color-text-secondary)]">
+          <span className="font-mono">{pathname}</span> does not exist, or it has moved. Check the
+          address, or start again from the home page.
+        </p>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <Link to="/" className="sd-btn sd-btn--primary sd-btn--lg">
+            Back to home
+          </Link>
+          <Link to="/menu" className="sd-btn sd-btn--secondary sd-btn--lg">
+            View the menu
+          </Link>
+        </div>
       </div>
     </main>
   );

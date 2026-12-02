@@ -15,34 +15,28 @@ export default function AboutPage() {
     <div className="flex flex-col w-full">
       {/* 1. PAGE HERO */}
       <section
-        className="relative w-full flex items-center justify-center text-center px-4 overflow-hidden"
+        className="relative flex w-full items-center justify-center overflow-hidden text-center"
         style={{
-          minHeight: "40vh",
           backgroundImage: `linear-gradient(to bottom, rgba(48, 32, 25, 0.65) 0%, rgba(48, 32, 25, 0.85) 100%), url(${heroBg})`,
           backgroundSize: "cover",
           backgroundPosition: "center",
           backgroundRepeat: "no-repeat",
         }}
       >
-        <div className="max-w-2xl mx-auto py-12 flex flex-col items-center">
-          <span
-            className="text-xs md:text-sm font-bold tracking-widest uppercase mb-2 inline-block"
-            style={{ color: "var(--brand-gold)" }}
-          >
-            WHO WE ARE
+        <div className="sd-container sd-section-tight flex flex-col items-center">
+          <span className="sd-eyebrow" style={{ color: "var(--brand-gold)" }}>
+            Who we are
           </span>
-          <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold text-white tracking-tight mb-3">
-            About Us
-          </h1>
-          <p className="text-base sm:text-lg text-white/90 font-normal">
+          <h1 className="sd-display sd-on-dark mt-2 text-white">About Us</h1>
+          <p className="sd-body-lg mt-3 max-w-2xl text-white/90">
             Our story, our passion, our food.
           </p>
         </div>
       </section>
 
       {/* 2. OUR STORY SECTION */}
-      <section className="section-padding bg-[var(--color-background)]">
-        <div className="section-container">
+      <section className="sd-section bg-[var(--color-background)]">
+        <div className="sd-container">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
             <div>
               <SectionHeading
@@ -68,7 +62,7 @@ export default function AboutPage() {
               </div>
             </div>
 
-            <div className="w-full aspect-[4/3] rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-sm flex flex-col items-center justify-center text-center p-8">
+            <div className="sd-card flex aspect-[4/3] w-full flex-col items-center justify-center p-8 text-center">
               <div
                 className="w-16 h-16 rounded-full flex items-center justify-center mb-4"
                 style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -87,8 +81,8 @@ export default function AboutPage() {
       </section>
 
       {/* 3. MISSION & VALUES */}
-      <section className="section-padding bg-[var(--color-surface)] border-y border-[var(--color-border)]">
-        <div className="section-container">
+      <section className="sd-section bg-[var(--color-surface)] border-y border-[var(--color-border)]">
+        <div className="sd-container">
           <SectionHeading
             eyebrow="CORE BELIEFS"
             title="Our Mission & Values"
@@ -96,7 +90,7 @@ export default function AboutPage() {
             centered
           />
           <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
-            <div className="pub-card p-6 md:p-8 flex flex-col items-center text-center transition-transform hover:-translate-y-1">
+            <div className="sd-card flex flex-col items-center p-6 text-center transition-transform hover:-translate-y-1 md:p-8">
               <div
                 className="w-14 h-14 rounded-full flex items-center justify-center mb-5 shrink-0"
                 style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -111,7 +105,7 @@ export default function AboutPage() {
               </p>
             </div>
 
-            <div className="pub-card p-6 md:p-8 flex flex-col items-center text-center transition-transform hover:-translate-y-1">
+            <div className="sd-card flex flex-col items-center p-6 text-center transition-transform hover:-translate-y-1 md:p-8">
               <div
                 className="w-14 h-14 rounded-full flex items-center justify-center mb-5 shrink-0"
                 style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -126,7 +120,7 @@ export default function AboutPage() {
               </p>
             </div>
 
-            <div className="pub-card p-6 md:p-8 flex flex-col items-center text-center transition-transform hover:-translate-y-1">
+            <div className="sd-card flex flex-col items-center p-6 text-center transition-transform hover:-translate-y-1 md:p-8">
               <div
                 className="w-14 h-14 rounded-full flex items-center justify-center mb-5 shrink-0"
                 style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -145,8 +139,8 @@ export default function AboutPage() {
       </section>
 
       {/* 4. TEAM SECTION */}
-      <section className="section-padding bg-[var(--color-background)]">
-        <div className="section-container">
+      <section className="sd-section bg-[var(--color-background)]">
+        <div className="sd-container">
           <SectionHeading
             eyebrow="LEADERSHIP"
             title="Meet the Team"
@@ -173,7 +167,7 @@ export default function AboutPage() {
             ].map((member, index) => (
               <div
                 key={index}
-                className="pub-card p-6 flex flex-col items-center text-center transition-transform hover:-translate-y-1"
+                className="sd-card flex flex-col items-center p-6 text-center transition-transform hover:-translate-y-1"
               >
                 <div
                   className="w-20 h-20 rounded-full flex items-center justify-center mb-4 border-2 border-[var(--color-border)]"
@@ -201,27 +195,24 @@ export default function AboutPage() {
 
       {/* 5. CTA SECTION */}
       <section
-        className="w-full section-padding text-center px-4"
+        className="sd-section w-full text-center"
         style={{
           background: "var(--brand-espresso)",
           color: "var(--brand-cream)",
         }}
       >
-        <div className="max-w-2xl mx-auto flex flex-col items-center">
-          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 text-white">
+        <div className="sd-container flex max-w-2xl flex-col items-center">
+          <h2 className="sd-headline-lg sd-on-dark mb-4 text-white">
             Join Us at Special Delicacies
           </h2>
-          <p className="text-base md:text-lg mb-8 text-[#f5eee5]/80">
+          <p className="sd-body-lg mb-8 text-[#f5eee5]/80">
             Discover your next favorite meal or connect with our friendly team.
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-4">
-            <Link to="/menu" className="btn-accent min-h-[44px]">
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <Link to="/menu" className="sd-btn sd-btn--primary sd-btn--lg">
               Explore Our Menu <ArrowRight size={18} />
             </Link>
-            <Link
-              to="/contact"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full font-semibold text-white border-2 border-white/70 hover:bg-white/10 hover:border-white transition-all min-h-[44px]"
-            >
+            <Link to="/contact" className="sd-btn sd-btn--secondary sd-btn--lg">
               Contact Us
             </Link>
           </div>

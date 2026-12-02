@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { CalendarDays, Clock, Loader2, MapPin, Users, UtensilsCrossed } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import type { AvailabilityResult, ReservationConfig, ReservationCategoryConfig } from "@/types/reservations";
+import PageHeader from "@/components/public/PageHeader";
 
 type CategoryCode = "table" | "seating_area" | "whole_venue";
 
@@ -194,22 +195,27 @@ export default function ReservationsPage() {
   };
 
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <header className="mb-6">
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">Reservations</p>
-        <h1 className="mt-1 text-3xl font-extrabold text-[var(--color-text)]">Reserve your table</h1>
-        <p className="mt-2 max-w-2xl text-sm text-[var(--color-text-secondary)]">
-          Book a table, a private seating area, or the entire restaurant for an event. Availability is confirmed by our team and by the
-          deposit shown before you pay.
-        </p>
-      </header>
+    <div className="flex min-h-screen flex-col bg-[var(--color-background)]">
+      <PageHeader
+        eyebrow="Reservations"
+        title="Reserve your table"
+        subtitle="Book a table, a private seating area, or the entire restaurant for an event. Availability is confirmed by our team and by the deposit shown before you pay."
+        align="start"
+        actions={
+          <Link to="/catering" className="sd-btn sd-btn--secondary">
+            Request catering
+          </Link>
+        }
+      />
 
-      {configError && <p role="alert" className="mb-4 rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{configError}</p>}
+      <section className="sd-section-tight flex-1">
+        <div className="sd-container">
+      {configError && <p role="alert" className="sd-error mb-4 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">{configError}</p>}
 
       <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-5">
-          <section aria-labelledby="when-heading" className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
-            <h2 id="when-heading" className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">When and how many</h2>
+          <section aria-labelledby="when-heading" className="sd-panel">
+            <h2 id="when-heading" className="sd-eyebrow">When and how many</h2>
 
             <fieldset className="mt-4">
               <legend className="text-xs font-semibold text-[var(--color-text-secondary)]">Reservation type</legend>
@@ -220,7 +226,7 @@ export default function ReservationsPage() {
                     type="button"
                     aria-pressed={category === code}
                     onClick={() => { setCategory(code); resetSelection(); }}
-                    className={`min-h-11 rounded-xl border px-3 text-sm font-semibold transition-colors ${
+                    className={`sd-btn min-h-11 border px-3 text-sm font-semibold transition-colors ${
                       category === code
                         ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
                         : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)]"
@@ -241,7 +247,7 @@ export default function ReservationsPage() {
                   min={todayPlus(0)}
                   value={date}
                   onChange={(event) => { setDate(event.target.value); if (category === "whole_venue") setEndDate(event.target.value); resetSelection(); }}
-                  className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm text-[var(--color-text)]"
+                  className="sd-input"
                 />
               </label>
 
@@ -252,7 +258,7 @@ export default function ReservationsPage() {
                   required
                   value={startTime}
                   onChange={(event) => { setStartTime(event.target.value); resetSelection(); }}
-                  className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm text-[var(--color-text)]"
+                  className="sd-input"
                 />
               </label>
 
@@ -266,7 +272,7 @@ export default function ReservationsPage() {
                       min={date}
                       value={endDate}
                       onChange={(event) => { setEndDate(event.target.value); resetSelection(); }}
-                      className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm text-[var(--color-text)]"
+                      className="sd-input"
                     />
                   </label>
                   <label className="text-sm font-semibold text-[var(--color-text)]">
@@ -276,7 +282,7 @@ export default function ReservationsPage() {
                       required
                       value={venueEndTime}
                       onChange={(event) => { setVenueEndTime(event.target.value); resetSelection(); }}
-                      className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm text-[var(--color-text)]"
+                      className="sd-input"
                     />
                   </label>
                 </>
@@ -286,7 +292,7 @@ export default function ReservationsPage() {
                   <select
                     value={duration}
                     onChange={(event) => { setDuration(Number(event.target.value)); resetSelection(); }}
-                    className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm text-[var(--color-text)]"
+                    className="sd-input"
                   >
                     {DURATION_OPTIONS.map((minutes) => (
                       <option key={minutes} value={minutes}>{durationLabel(minutes)}</option>
@@ -304,7 +310,7 @@ export default function ReservationsPage() {
                   required
                   value={partySize}
                   onChange={(event) => { setPartySize(Math.max(1, Number(event.target.value))); resetSelection(); }}
-                  className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm text-[var(--color-text)]"
+                  className="sd-input"
                 />
               </label>
 
@@ -314,7 +320,7 @@ export default function ReservationsPage() {
                   <select
                     value={areaId}
                     onChange={(event) => { setAreaId(event.target.value); resetSelection(); }}
-                    className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm text-[var(--color-text)]"
+                    className="sd-input"
                   >
                     <option value="">Any area</option>
                     {config.areas.map((area) => (
@@ -329,7 +335,7 @@ export default function ReservationsPage() {
               type="button"
               onClick={checkAvailability}
               disabled={checking}
-              className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[var(--color-accent)] px-5 text-sm font-bold text-white disabled:opacity-60"
+              className="sd-btn sd-btn--primary mt-4"
             >
               {checking && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               Check availability
@@ -345,11 +351,11 @@ export default function ReservationsPage() {
           </section>
 
           {availability && (
-            <section aria-labelledby="available-heading" className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
-              <h2 id="available-heading" className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Available options</h2>
+            <section aria-labelledby="available-heading" className="sd-panel">
+              <h2 id="available-heading" className="sd-eyebrow">Available options</h2>
 
               {category === "whole_venue" && (
-                <div className="mt-3 rounded-xl border p-4 text-sm" style={{ borderColor: "var(--color-border)" }}>
+                <div className="sd-inset mt-3 p-4 text-sm">
                   {availability.venue.available ? (
                     <p className="font-semibold text-[var(--color-success)]">The whole venue is available for the full period.</p>
                   ) : (
@@ -390,8 +396,7 @@ export default function ReservationsPage() {
                       key={index}
                       type="button"
                       onClick={() => setSelectedTables(suggestion.table_ids)}
-                      className="w-full rounded-xl border border-dashed p-3 text-left text-sm hover:border-[var(--color-accent)]"
-                      style={{ borderColor: "var(--color-border)" }}
+                      className="w-full rounded-[var(--radius-md)] border border-dashed border-[var(--color-border)] p-3 text-left text-sm transition-colors hover:border-[var(--color-accent)]"
                     >
                       <span className="font-bold text-[var(--color-text)]">Suggested: {suggestion.tables.map((table) => table.display_name).join(" + ")}</span>
                       <span className="ml-2 text-xs text-[var(--color-text-secondary)]">seats {suggestion.capacity}</span>
@@ -433,30 +438,30 @@ export default function ReservationsPage() {
         </div>
 
         <aside className="space-y-4">
-          <section aria-labelledby="contact-heading" className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
-            <h2 id="contact-heading" className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Your details</h2>
+          <section aria-labelledby="contact-heading" className="sd-panel">
+            <h2 id="contact-heading" className="sd-eyebrow">Your details</h2>
             <div className="mt-3 space-y-3">
               <label className="block text-sm font-semibold text-[var(--color-text)]">
                 <span className="mb-1 block">Full name</span>
-                <input required value={contactName} onChange={(event) => setContactName(event.target.value)} className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm" />
+                <input required value={contactName} onChange={(event) => setContactName(event.target.value)} className="sd-input" />
               </label>
               <label className="block text-sm font-semibold text-[var(--color-text)]">
                 <span className="mb-1 block">Phone</span>
-                <input required value={contactPhone} onChange={(event) => setContactPhone(event.target.value)} inputMode="tel" className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm" />
+                <input required value={contactPhone} onChange={(event) => setContactPhone(event.target.value)} inputMode="tel" className="sd-input" />
               </label>
               <label className="block text-sm font-semibold text-[var(--color-text)]">
                 <span className="mb-1 block">Email (for deposit and updates)</span>
-                <input type="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm" />
+                <input type="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} className="sd-input" />
               </label>
               <label className="block text-sm font-semibold text-[var(--color-text)]">
                 <span className="mb-1 block">Special requests</span>
-                <textarea rows={3} value={specialRequests} onChange={(event) => setSpecialRequests(event.target.value)} className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm" placeholder="Allergies, accessibility, celebration…" />
+                <textarea rows={3} value={specialRequests} onChange={(event) => setSpecialRequests(event.target.value)} className="sd-input" placeholder="Allergies, accessibility, celebration…" />
               </label>
             </div>
           </section>
 
-          <section aria-labelledby="summary-heading" className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
-            <h2 id="summary-heading" className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Summary</h2>
+          <section aria-labelledby="summary-heading" className="sd-panel">
+            <h2 id="summary-heading" className="sd-eyebrow">Summary</h2>
             <dl className="mt-3 space-y-2 text-sm">
               <div className="flex justify-between gap-3"><dt className="text-[var(--color-text-secondary)]">Type</dt><dd className="font-semibold text-[var(--color-text)]">{categoryLabels[category]}</dd></div>
               <div className="flex justify-between gap-3"><dt className="text-[var(--color-text-secondary)]">Date</dt><dd className="font-semibold text-[var(--color-text)]">{date}{category === "whole_venue" && endDate !== date ? ` → ${endDate}` : ""}</dd></div>
@@ -467,13 +472,13 @@ export default function ReservationsPage() {
               )}
             </dl>
 
-            {notice && <p role="status" className="mt-3 rounded-xl bg-[var(--color-warning)]/10 p-3 text-xs text-[var(--color-warning)]">{notice}</p>}
-            {error && <p role="alert" className="mt-3 rounded-xl bg-[var(--color-danger)]/10 p-3 text-xs text-[var(--color-danger)]">{error}</p>}
+            {notice && <p role="status" className="sd-inset mt-3 p-3 text-xs text-[var(--color-warning)]">{notice}</p>}
+            {error && <p role="alert" className="sd-error mt-3">{error}</p>}
 
             <button
               type="submit"
               disabled={!selectionValid || submitting || !contactName.trim() || !contactPhone.trim()}
-              className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--color-accent)] px-4 text-sm font-bold text-white disabled:opacity-50"
+              className="sd-btn sd-btn--primary sd-btn--block mt-4"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
               {category === "whole_venue" ? "Request venue booking" : "Reserve now"}
@@ -490,6 +495,8 @@ export default function ReservationsPage() {
           </p>
         </aside>
       </form>
-    </main>
+        </div>
+      </section>
+    </div>
   );
 }

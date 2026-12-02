@@ -107,8 +107,8 @@ export default function HomePage() {
       />
 
       {/* 2. FEATURES SECTION */}
-      <section className="section-padding bg-[var(--color-background)]">
-        <div className="section-container">
+      <section className="sd-section bg-[var(--color-background)]">
+        <div className="sd-container">
           <SectionHeading
             eyebrow="OUR COMMITMENT"
             title="Why Choose Special Delicacies"
@@ -116,7 +116,7 @@ export default function HomePage() {
             centered
           />
           <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
-            <div className="pub-card p-6 md:p-8 flex flex-col items-center text-center transition-transform hover:-translate-y-1">
+            <div className="sd-card flex flex-col items-center p-6 text-center transition-shadow hover:shadow-[var(--shadow-md)] md:p-8">
               <div
                 className="w-14 h-14 rounded-full flex items-center justify-center mb-5 shrink-0"
                 style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -131,7 +131,7 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="pub-card p-6 md:p-8 flex flex-col items-center text-center transition-transform hover:-translate-y-1">
+            <div className="sd-card flex flex-col items-center p-6 text-center transition-shadow hover:shadow-[var(--shadow-md)] md:p-8">
               <div
                 className="w-14 h-14 rounded-full flex items-center justify-center mb-5 shrink-0"
                 style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -146,7 +146,7 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="pub-card p-6 md:p-8 flex flex-col items-center text-center transition-transform hover:-translate-y-1">
+            <div className="sd-card flex flex-col items-center p-6 text-center transition-shadow hover:shadow-[var(--shadow-md)] md:p-8">
               <div
                 className="w-14 h-14 rounded-full flex items-center justify-center mb-5 shrink-0"
                 style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -165,8 +165,8 @@ export default function HomePage() {
       </section>
 
       {/* 3. FEATURED MENU SECTION */}
-      <section className="section-padding bg-[var(--color-surface)] border-y border-[var(--color-border)]">
-        <div className="section-container">
+      <section className="sd-section bg-[var(--color-surface)] border-y border-[var(--color-border)]">
+        <div className="sd-container">
           <SectionHeading
             eyebrow="OUR MENU"
             title="Taste the Difference"
@@ -189,7 +189,7 @@ export default function HomePage() {
                   {featuredItems.map((item) => (
                     <article
                       key={item.id}
-                      className="pub-card flex flex-col transition-all duration-200 hover:-translate-y-1 hover:shadow-md"
+                      className="sd-card flex flex-col transition-shadow duration-200 hover:shadow-[var(--shadow-md)]"
                     >
                       <div className="relative w-full aspect-[4/3] bg-[var(--color-surface-secondary)] overflow-hidden flex items-center justify-center">
                         {item.image_path ? (
@@ -237,7 +237,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="mt-10 flex justify-center">
-                  <Link to="/menu" className="btn-accent min-h-[44px]">
+                  <Link to="/menu" className="sd-btn sd-btn--primary">
                     View Full Menu <ArrowRight size={18} />
                   </Link>
                 </div>
@@ -248,8 +248,8 @@ export default function HomePage() {
       </section>
 
       {/* 4. ABOUT SNIPPET */}
-      <section className="section-padding bg-[var(--color-surface-secondary)]">
-        <div className="section-container">
+      <section className="sd-section bg-[var(--color-surface-secondary)]">
+        <div className="sd-container">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
             <div>
               <span
@@ -276,7 +276,7 @@ export default function HomePage() {
               >
                 [PLACEHOLDER] Whether you are joining us for a relaxed dine-in evening or picking up a warm takeaway for your family, our commitment to hospitality and culinary excellence remains unwavering.
               </p>
-              <Link to="/about" className="btn-accent min-h-[44px]">
+              <Link to="/about" className="sd-btn sd-btn--primary">
                 Our Story <ArrowRight size={18} />
               </Link>
             </div>
@@ -300,8 +300,8 @@ export default function HomePage() {
       </section>
 
       {/* 5. GALLERY TEASER */}
-      <section className="section-padding bg-[var(--color-background)]">
-        <div className="section-container">
+      <section className="sd-section bg-[var(--color-background)]">
+        <div className="sd-container">
           <SectionHeading
             eyebrow="GALLERY"
             title="Moments & Flavours"
@@ -324,7 +324,7 @@ export default function HomePage() {
             <p className="mt-8 text-center text-sm text-[var(--color-text-secondary)]">New moments from our kitchen will appear here soon.</p>
           )}
           <div className="mt-8 flex justify-center">
-            <Link to="/gallery" className="btn-ghost min-h-[44px]">
+            <Link to="/gallery" className="sd-btn sd-btn--secondary">
               View Full Gallery <ArrowRight size={16} />
             </Link>
           </div>
@@ -332,28 +332,20 @@ export default function HomePage() {
       </section>
 
       {/* 6. CTA SECTION */}
-      <section
-        className="w-full section-padding text-center px-4"
-        style={{
-          background: "var(--brand-espresso)",
-          color: "var(--brand-cream)",
-        }}
-      >
-        <div className="max-w-2xl mx-auto flex flex-col items-center">
-          <h2 className="text-2xl sm:text-3xl md:text-4xl font-bold mb-4 text-white">
+      <section className="sd-section bg-[var(--color-primary)] text-center text-[var(--color-on-primary)]">
+        <div className="sd-container flex flex-col items-center">
+          <span className="sd-eyebrow">Visit us</span>
+          <h2 className="sd-headline-lg mt-2 text-[var(--color-on-primary)]">
             Ready to Experience Special Delicacies?
           </h2>
-          <p className="text-base md:text-lg mb-8 text-[#f5eee5]/80">
+          <p className="sd-body-lg mt-3 max-w-xl text-[var(--color-on-primary)] opacity-80">
             Visit us today, order your favourite takeaway, or reach out to reserve your table.
           </p>
-          <div className="flex flex-wrap items-center justify-center gap-4">
-            <Link to="/menu" className="btn-accent min-h-[44px]">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link to="/menu" className="sd-btn sd-btn--primary sd-btn--lg">
               View Menu
             </Link>
-            <Link
-              to="/contact"
-              className="inline-flex items-center gap-2 px-6 py-3 rounded-full font-semibold text-white border-2 border-white/70 hover:bg-white/10 hover:border-white transition-all min-h-[44px]"
-            >
+            <Link to="/contact" className="sd-btn sd-btn--secondary sd-btn--lg">
               Contact Us
             </Link>
           </div>

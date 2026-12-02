@@ -323,7 +323,7 @@ export default function QrLandingPage() {
   return (
     <div className="min-h-screen flex flex-col bg-[var(--color-background)] text-[var(--color-text)] transition-colors">
       {/* ──────────────── TOP APP HEADER ──────────────── */}
-      <header className="sticky top-0 z-40 bg-[var(--color-surface)]/95 backdrop-blur-md border-b border-[var(--color-border)] shadow-xs">
+      <header className="sd-glass sticky top-0 z-40 border-b border-[var(--color-border)]">
         <div className="max-w-2xl mx-auto px-4 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2.5">
             {content.restaurant_logo ? <img src={assetUrl(content.restaurant_logo) ?? undefined} alt={content.restaurant_name} className="h-9 w-9 rounded-xl object-contain" /> : <div className="w-9 h-9 rounded-xl flex items-center justify-center font-bold text-[var(--color-background)] shadow-xs shrink-0 bg-[var(--color-primary)]"><Utensils className="w-4 h-4 text-[var(--color-highlight)]" /></div>}
@@ -360,7 +360,7 @@ export default function QrLandingPage() {
 
         {tableState === "error" && (
           <div className="flex-1 flex items-center justify-center p-4">
-            <div className="w-full max-w-md bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl shadow-xl p-6 sm:p-8 text-center space-y-6">
+            <div className="sd-card sd-card--raised w-full max-w-md space-y-6 p-6 text-center sm:p-8">
               <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-red-500/10 text-[var(--color-danger)] mx-auto">
                 <AlertCircle className="w-8 h-8" />
               </div>
@@ -379,15 +379,14 @@ export default function QrLandingPage() {
                 <button
                   type="button"
                   onClick={verifyTable}
-                  className="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-sm font-bold text-white transition-opacity hover:opacity-90 min-h-[44px]"
-                  style={{ background: "var(--color-accent)" }}
+                  className="sd-btn sd-btn--primary sd-btn--block"
                 >
                   <RefreshCw className="w-4 h-4" />
                   <span>Retry Verification</span>
                 </button>
                 <Link
                   to="/menu"
-                  className="w-full inline-block py-2.5 px-4 rounded-xl text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors min-h-[44px] flex items-center justify-center"
+                  className="sd-btn sd-btn--ghost sd-btn--block"
                 >
                   Browse General Menu
                 </Link>
@@ -968,7 +967,7 @@ export default function QrLandingPage() {
                 </button>
                 <Link
                   to="/"
-                  className="w-full inline-block py-2.5 px-4 rounded-xl text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text)] transition-colors min-h-[44px] flex items-center justify-center"
+                  className="sd-btn sd-btn--ghost sd-btn--block"
                 >
                   Finish & Return Home
                 </Link>
@@ -980,88 +979,92 @@ export default function QrLandingPage() {
 
       {/* ──────────────── CUSTOMIZE ITEM MODAL ──────────────── */}
       {customizingItem && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-150"
-          onClick={() => setCustomizingItem(null)}
-        >
+        <div className="sd-overlay" role="presentation" onClick={() => setCustomizingItem(null)}>
           <div
-            className="w-full max-w-md bg-[var(--color-surface)] border border-[var(--color-border)] rounded-t-3xl sm:rounded-2xl p-5 space-y-4 shadow-2xl animate-in slide-in-from-bottom-4 duration-200"
+            className="sd-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="qr-customize-title"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[var(--color-border)] pb-3">
-              <div>
-                <h3 className="text-sm font-extrabold text-[var(--color-text)]">
+            <div className="sd-sheet__handle" aria-hidden="true" />
+            <div className="sd-sheet__header">
+              <div className="min-w-0 flex-1">
+                <h3 id="qr-customize-title" className="sd-headline-sm truncate">
                   Special Instructions
                 </h3>
-                <p className="text-xs text-[var(--color-text-secondary)]">
-                  {customizingItem.item.name}
-                </p>
+                <p className="sd-hint truncate">{customizingItem.item.name}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setCustomizingItem(null)}
-                className="p-1 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)] min-h-[40px] min-w-[40px] flex items-center justify-center"
+                className="sd-btn sd-btn--ghost sd-btn--icon shrink-0"
+                aria-label="Close special instructions"
               >
-                <X className="w-5 h-5" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[var(--color-text-secondary)] mb-1">
-                Kitchen Notes (e.g. No pepper, dressing on side)
-              </label>
-              <textarea
-                rows={3}
-                maxLength={255}
-                placeholder="Type your preferences for the chef..."
-                value={customizingItem.instructions}
-                onChange={(e) =>
-                  setCustomizingItem((prev) => (prev ? { ...prev, instructions: e.target.value } : null))
-                }
-                className="w-full p-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] text-xs text-[var(--color-text)] focus:outline-hidden focus:ring-2 focus:ring-[var(--color-focus-ring)]"
-              />
-              <span className="text-[10px] text-[var(--color-text-secondary)] float-right mt-1">
-                {customizingItem.instructions.length}/255
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-xs font-bold text-[var(--color-text-secondary)]">Quantity</span>
-              <div className="flex items-center gap-2 bg-[var(--color-surface-secondary)] p-1 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCustomizingItem((prev) =>
-                      prev ? { ...prev, quantity: Math.max(1, prev.quantity - 1) } : null
-                    )
+            <div className="sd-sheet__body space-y-4">
+              <div className="sd-field">
+                <label htmlFor="qr-kitchen-notes">
+                  Kitchen notes (e.g. no pepper, dressing on side)
+                </label>
+                <textarea
+                  id="qr-kitchen-notes"
+                  rows={3}
+                  maxLength={255}
+                  placeholder="Type your preferences for the chef..."
+                  value={customizingItem.instructions}
+                  onChange={(e) =>
+                    setCustomizingItem((prev) => (prev ? { ...prev, instructions: e.target.value } : null))
                   }
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--color-text)] hover:bg-[var(--color-surface)]"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="w-6 text-center text-xs font-bold font-mono">
-                  {customizingItem.quantity}
+                  className="sd-textarea"
+                />
+                <span className="sd-hint self-end">
+                  {customizingItem.instructions.length}/255
                 </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setCustomizingItem((prev) =>
-                      prev ? { ...prev, quantity: prev.quantity + 1 } : null
-                    )
-                  }
-                  className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--color-text)] hover:bg-[var(--color-surface)]"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="sd-label">Quantity</span>
+                <div className="sd-inset flex items-center gap-1 p-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCustomizingItem((prev) =>
+                        prev ? { ...prev, quantity: Math.max(1, prev.quantity - 1) } : null
+                      )
+                    }
+                    className="grid h-11 w-11 place-items-center rounded-full text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+                    aria-label="Decrease quantity"
+                  >
+                    <Minus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                  <span className="w-6 text-center text-sm font-bold tabular-nums">
+                    {customizingItem.quantity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCustomizingItem((prev) =>
+                        prev ? { ...prev, quantity: prev.quantity + 1 } : null
+                      )
+                    }
+                    className="grid h-11 w-11 place-items-center rounded-full text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface)]"
+                    aria-label="Increase quantity"
+                  >
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
 
-            <div className="pt-2">
+            <div className="sd-sheet__footer">
               <button
                 type="button"
                 onClick={saveCustomizedItem}
-                className="w-full py-3 px-4 rounded-xl text-xs font-extrabold text-white transition-opacity hover:opacity-90 min-h-[44px]"
-                style={{ background: "var(--color-accent)" }}
+                className="sd-btn sd-btn--primary sd-btn--block"
               >
                 Save Preferences
               </button>

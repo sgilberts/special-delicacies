@@ -5,29 +5,26 @@ import type { PageMeta, Tone } from "@/lib/inventory";
 // Phase 21 — shared presentation primitives for the inventory, procurement and
 // supplier screens. Layout only: no business logic lives here.
 
-export const inputClass =
-  "w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] px-3 py-2 text-sm text-[var(--color-text)] outline-none focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-focus-ring)]";
+export const inputClass = "sd-input";
 
-export const buttonPrimary =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-[var(--color-primary-hover)] disabled:opacity-50";
+export const buttonPrimary = "sd-btn sd-btn--primary sd-btn--sm";
 
-export const buttonSecondary =
-  "inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--color-border)] px-4 py-2 text-sm font-semibold text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-secondary)] disabled:opacity-50";
+export const buttonSecondary = "sd-btn sd-btn--secondary sd-btn--sm";
 
-export const buttonDanger =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--color-danger)] px-4 py-2 text-sm font-semibold text-white transition-colors hover:opacity-90 disabled:opacity-50";
+export const buttonDanger = "sd-btn sd-btn--danger sd-btn--sm";
 
 const TONE_CLASSES: Record<Tone, string> = {
   neutral: "bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]",
-  success: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200",
-  warning: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
-  danger: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-200",
-  info: "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200",
+  success: "bg-[color-mix(in_srgb,var(--color-success)_14%,transparent)] text-[var(--color-success)]",
+  warning: "bg-[color-mix(in_srgb,var(--color-warning)_14%,transparent)] text-[var(--color-warning)]",
+  danger: "bg-[color-mix(in_srgb,var(--color-danger)_12%,transparent)] text-[var(--color-danger)]",
+  info: "bg-[color-mix(in_srgb,var(--color-receipt-read)_12%,transparent)] text-[var(--color-receipt-read)]",
 };
 
 export function StatusPill({ label, tone = "neutral" }: { label: string; tone?: Tone }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${TONE_CLASSES[tone]}`}>
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${TONE_CLASSES[tone]}`}>
+      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
       {label}
     </span>
   );
@@ -36,9 +33,9 @@ export function StatusPill({ label, tone = "neutral" }: { label: string; tone?: 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        <h1 className="text-2xl font-bold text-[var(--color-text)]">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{subtitle}</p>}
+      <div className="min-w-0">
+        <h1 className="sd-headline-lg text-[var(--color-text)]">{title}</h1>
+        {subtitle && <p className="sd-body mt-1 text-[var(--color-text-secondary)]">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -46,26 +43,20 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 }
 
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return (
-    <section className={`rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm sm:p-5 ${className}`}>
-      {children}
-    </section>
-  );
+  return <section className={`sd-panel ${className}`}>{children}</section>;
 }
 
 export function Tabs<T extends string>({ tabs, active, onChange }: { tabs: { key: T; label: string }[]; active: T; onChange: (key: T) => void }) {
   return (
-    <div className="mb-4 flex gap-1 overflow-x-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-1">
+    <div className="sd-tabs mb-4" role="tablist">
       {tabs.map((tab) => (
         <button
           key={tab.key}
           type="button"
+          role="tab"
+          aria-selected={active === tab.key}
           onClick={() => onChange(tab.key)}
-          className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
-            active === tab.key
-              ? "bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm"
-              : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-          }`}
+          className="sd-tab"
         >
           {tab.label}
         </button>
@@ -87,7 +78,10 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 export function ErrorBanner({ message }: { message: string }) {
   if (!message) return null;
   return (
-    <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
+    <div
+      role="alert"
+      className="mb-4 flex items-start gap-2 rounded-[var(--radius-md)] border border-[color-mix(in_srgb,var(--color-danger)_35%,transparent)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] px-4 py-3 text-sm text-[var(--color-danger)]"
+    >
       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
       <span>{message}</span>
     </div>
@@ -128,39 +122,48 @@ export function Pager({ meta, onPage }: { meta: PageMeta | null; onPage: (page: 
 
 export function TableShell({ children }: { children: ReactNode }) {
   return (
-    <div className="-mx-4 overflow-x-auto sm:mx-0">
-      <div className="inline-block min-w-full align-middle">
-        <table className="min-w-full divide-y divide-[var(--color-border)] text-sm">{children}</table>
-      </div>
+    <div className="sd-table-wrap">
+      <table className="sd-table">{children}</table>
     </div>
   );
 }
 
 export function Th({ children, className = "" }: { children?: ReactNode; className?: string }) {
-  return (
-    <th className={`whitespace-nowrap px-3 py-2 text-left text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)] ${className}`}>
-      {children}
-    </th>
-  );
+  return <th className={className}>{children}</th>;
 }
 
-export function Td({ children, className = "" }: { children?: ReactNode; className?: string }) {
-  return <td className={`px-3 py-2.5 align-top text-[var(--color-text)] ${className}`}>{children}</td>;
+export function Td({ children, className = "", label }: { children?: ReactNode; className?: string; label?: string }) {
+  return (
+    <td className={className} data-label={label}>
+      {children}
+    </td>
+  );
 }
 
 export function Modal({ title, onClose, children, footer, wide = false }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:items-center">
-      <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
-      <div className={`relative z-10 my-8 w-full rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl ${wide ? "max-w-3xl" : "max-w-lg"}`}>
-        <div className="flex items-center gap-3 border-b border-[var(--color-border)] px-5 py-4">
-          <h2 className="flex-1 text-base font-bold text-[var(--color-text)]">{title}</h2>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)]">
+    <div className="sd-overlay" role="presentation" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={`sd-sheet ${wide ? "sd-sheet--wide" : ""}`}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="sd-sheet__handle" aria-hidden="true" />
+        <div className="sd-sheet__header">
+          <h2 className="sd-headline-sm flex-1 text-[var(--color-text)]">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="grid h-11 w-11 place-items-center rounded-full bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--color-border)] px-5 py-4">{footer}</div>}
+        <div className="sd-sheet__body">{children}</div>
+        {footer && <div className="sd-sheet__footer">{footer}</div>}
       </div>
     </div>
   );
@@ -168,9 +171,9 @@ export function Modal({ title, onClose, children, footer, wide = false }: { titl
 
 export function StatCard({ label, value, hint, tone = "neutral" }: { label: string; value: string | number; hint?: string; tone?: Tone }) {
   return (
-    <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 shadow-sm">
-      <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">{label}</p>
-      <p className="mt-1 text-2xl font-bold text-[var(--color-text)]">{value}</p>
+    <div className="sd-card p-4">
+      <p className="sd-label-sm uppercase tracking-[0.1em] text-[var(--color-text-secondary)]">{label}</p>
+      <p className="mt-1 font-display text-2xl font-extrabold tracking-[-0.5px] text-[var(--color-text)]">{value}</p>
       {hint && <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{hint}</p>}
       <span className={`mt-3 block h-1 w-10 rounded-full ${TONE_CLASSES[tone]}`} />
     </div>

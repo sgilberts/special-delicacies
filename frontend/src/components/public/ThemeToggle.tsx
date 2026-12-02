@@ -19,7 +19,7 @@ export default function ThemeToggle() {
       onClick={next}
       title={`Theme: ${labels[theme]}`}
       aria-label={`Theme: ${labels[theme]}. Click to switch.`}
-      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-text)]"
+      className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-text)] active:scale-95"
     >
       {icons[theme]}
     </button>

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   ShoppingCart,
   Search,
@@ -17,6 +17,9 @@ import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import type { ApiResponse, MenuCategory, MenuItem, DeliveryZone } from "@/types/api";
 import LoadingSpinner from "@/components/public/LoadingSpinner";
 import ThemeToggle from "@/components/public/ThemeToggle";
+import PageHeader from "@/components/public/PageHeader";
+import EmptyState from "@/components/public/EmptyState";
+import ErrorState from "@/components/public/ErrorState";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -71,6 +74,10 @@ function saveZonesToSession(zones: DeliveryZone[]) {
   }
 }
 
+/** 44px round stepper control used by the menu cards and the order bag. */
+const stepperButton =
+  "grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]";
+
 // ─── Sub-components ──────────────────────────────────────────────────────────
 
 function MenuItemCard({
@@ -87,69 +94,81 @@ function MenuItemCard({
   const imageUrl = assetUrl(item.image_url || item.image_path);
 
   return (
-    <div className="bg-white dark:bg-stone-800 rounded-xl shadow-sm border border-stone-200 dark:border-stone-700 overflow-hidden flex flex-col">
-      {imageUrl && (
-        <div className="h-40 w-full overflow-hidden bg-stone-100 dark:bg-stone-700 flex-shrink-0">
+    <article className="sd-card flex flex-col transition-shadow duration-200 hover:shadow-[var(--shadow-md)]">
+      <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[var(--color-surface-secondary)]">
+        {imageUrl ? (
           <img
             src={imageUrl}
             alt={item.name}
-            className="w-full h-full object-cover"
+            loading="lazy"
+            className="h-full w-full object-cover"
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).style.display = "none";
             }}
           />
-        </div>
-      )}
-      <div className="p-4 flex flex-col flex-1">
+        ) : (
+          <UtensilsCrossed
+            size={34}
+            strokeWidth={1.5}
+            className="text-[var(--color-text-secondary)]"
+            aria-hidden="true"
+          />
+        )}
+      </div>
+
+      <div className="flex flex-1 flex-col gap-3 p-4">
         <div className="flex-1">
-          <h3 className="font-semibold text-stone-900 dark:text-stone-100 text-sm leading-tight mb-1">
-            {item.name}
-          </h3>
+          <h3 className="sd-headline-sm text-[var(--color-text)]">{item.name}</h3>
           {item.description && (
-            <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-2 mb-2">
+            <p className="sd-body mt-1 line-clamp-2 text-[var(--color-text-secondary)]">
               {item.description}
             </p>
           )}
         </div>
-        <div className="flex items-center justify-between mt-3 gap-2">
-          <span className="font-bold text-sm" style={{ color: "var(--color-accent)" }}>
+
+        <div className="flex items-center justify-between gap-3">
+          <span className="sd-label-lg font-bold text-[var(--color-accent)]">
             {formatPrice(item.price)}
           </span>
+
           {quantity === 0 ? (
             <button
+              type="button"
               onClick={() => onAdd(item)}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold transition-colors text-white"
-              style={{ backgroundColor: "var(--color-primary)" }}
+              className="sd-btn sd-btn--primary sd-btn--sm"
             >
-              <Plus size={14} />
+              <Plus size={15} aria-hidden="true" />
               Add
             </button>
           ) : (
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => onRemove(item.id)}
-                className="w-7 h-7 rounded-full flex items-center justify-center transition-colors text-white"
-                style={{ backgroundColor: "var(--color-primary)" }}
-                aria-label="Decrease quantity"
+                className={stepperButton}
+                aria-label={`Decrease ${item.name} quantity`}
               >
-                <Minus size={14} />
+                <Minus size={16} aria-hidden="true" />
               </button>
-              <span className="text-sm font-bold w-5 text-center text-stone-900 dark:text-stone-100">
+              <span
+                className="w-6 text-center text-sm font-bold text-[var(--color-text)]"
+                aria-live="polite"
+              >
                 {quantity}
               </span>
               <button
+                type="button"
                 onClick={() => onAdd(item)}
-                className="w-7 h-7 rounded-full flex items-center justify-center transition-colors text-white"
-                style={{ backgroundColor: "var(--color-primary)" }}
-                aria-label="Increase quantity"
+                className={stepperButton}
+                aria-label={`Increase ${item.name} quantity`}
               >
-                <Plus size={14} />
+                <Plus size={16} aria-hidden="true" />
               </button>
             </div>
           )}
         </div>
       </div>
-    </div>
+    </article>
   );
 }
 
@@ -172,89 +191,86 @@ function CartPanel({
   const total = cartTotal(cart);
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Header */}
-      <div
-        className="flex items-center justify-between px-4 py-3 border-b border-stone-200 dark:border-stone-700 flex-shrink-0"
-        style={{ backgroundColor: "var(--color-primary)" }}
-      >
-        <div className="flex items-center gap-2">
-          <ShoppingCart size={18} className="text-amber-300" />
-          <span className="font-semibold text-white text-sm">Your Cart</span>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="sd-sheet__header">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <ShoppingCart size={18} className="text-[var(--color-accent)]" aria-hidden="true" />
+          <span className="sd-headline-sm truncate text-[var(--color-text)]">Your order bag</span>
           {entries.length > 0 && (
-            <span
-              className="text-xs font-bold px-2 py-0.5 rounded-full text-white"
-              style={{ backgroundColor: "var(--color-primary)" }}
-            >
-              {cartItemCount(cart)} items
+            <span className="sd-chip px-2 py-0.5 text-[11px]">
+              {cartItemCount(cart)} {cartItemCount(cart) === 1 ? "item" : "items"}
             </span>
           )}
         </div>
         <button
+          type="button"
           onClick={onClose}
-          className="text-stone-300 hover:text-white transition-colors"
-          aria-label="Close cart"
+          className="sd-btn sd-btn--ghost sd-btn--icon shrink-0"
+          aria-label="Close order bag"
         >
-          <X size={18} />
+          <X size={18} aria-hidden="true" />
         </button>
       </div>
 
-      {/* Items */}
-      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 bg-stone-50 dark:bg-stone-900">
+      <div className="sd-sheet__body flex-1 space-y-3">
         {entries.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full py-12 text-center gap-3">
-            <ShoppingCart size={40} className="text-stone-300 dark:text-stone-600" />
-            <p className="text-stone-500 dark:text-stone-400 text-sm font-medium">
-              Your cart is empty
-            </p>
-            <p className="text-stone-400 dark:text-stone-500 text-xs">
-              Add items from the menu to start ordering
+          <div className="sd-inset flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
+            <ShoppingCart
+              size={32}
+              strokeWidth={1.5}
+              className="text-[var(--color-text-secondary)]"
+              aria-hidden="true"
+            />
+            <p className="sd-label-lg text-[var(--color-text)]">Your bag is empty</p>
+            <p className="sd-body text-[var(--color-text-secondary)]">
+              Add a dish from the menu to start your order.
             </p>
           </div>
         ) : (
           entries.map((entry) => (
-            <div
-              key={entry.menu_item_id}
-              className="bg-white dark:bg-stone-800 rounded-lg p-3 border border-stone-200 dark:border-stone-700"
-            >
+            <div key={entry.menu_item_id} className="sd-inset p-3">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-[var(--color-text)]">
                     {entry.item.name}
                   </p>
-                  <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                  <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
                     {formatPrice(entry.item.price)} each
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => onClearItem(entry.menu_item_id)}
-                  className="text-stone-400 hover:text-red-500 transition-colors flex-shrink-0"
-                  aria-label={`Remove ${entry.item.name}`}
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-danger)]"
+                  aria-label={`Remove ${entry.item.name} from bag`}
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={16} aria-hidden="true" />
                 </button>
               </div>
-              <div className="flex items-center justify-between mt-2">
+
+              <div className="mt-2 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={() => onRemove(entry.menu_item_id)}
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-white"
-                    style={{ backgroundColor: "var(--color-primary)" }}
+                    className={stepperButton}
+                    aria-label={`Decrease ${entry.item.name} quantity`}
                   >
-                    <Minus size={12} />
+                    <Minus size={16} aria-hidden="true" />
                   </button>
-                  <span className="text-sm font-bold text-stone-900 dark:text-stone-100 w-5 text-center">
+                  <span className="w-6 text-center text-sm font-bold text-[var(--color-text)]">
                     {entry.quantity}
                   </span>
                   <button
+                    type="button"
                     onClick={() => onAdd(entry.item)}
-                    className="w-7 h-7 rounded-full flex items-center justify-center text-white"
-                    style={{ backgroundColor: "var(--color-primary)" }}
+                    className={stepperButton}
+                    aria-label={`Increase ${entry.item.name} quantity`}
                   >
-                    <Plus size={12} />
+                    <Plus size={16} aria-hidden="true" />
                   </button>
                 </div>
-                <span className="font-bold text-sm" style={{ color: "var(--color-accent)" }}>
+                <span className="text-sm font-bold text-[var(--color-accent)]">
                   {formatCurrency(parseFloat(entry.item.price) * entry.quantity)}
                 </span>
               </div>
@@ -263,27 +279,22 @@ function CartPanel({
         )}
       </div>
 
-      {/* Footer */}
       {entries.length > 0 && (
-        <div
-          className="border-t border-stone-200 dark:border-stone-700 px-4 py-4 flex-shrink-0 bg-white dark:bg-stone-800 space-y-3"
-        >
+        <div className="shrink-0 space-y-3 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-4">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-stone-500 dark:text-stone-400 font-medium">Subtotal</span>
-            <span className="font-bold text-stone-900 dark:text-stone-100">
+            <span className="sd-label text-[var(--color-text-secondary)]">Subtotal</span>
+            <span className="sd-headline-sm text-[var(--color-text)]">
               {formatCurrency(total)}
             </span>
           </div>
-          <p className="text-xs text-stone-400 dark:text-stone-500">
-            Delivery fee selected at checkout
-          </p>
+          <p className="sd-hint">Delivery fee is selected at checkout.</p>
           <button
+            type="button"
             onClick={onCheckout}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl font-semibold text-white transition-opacity hover:opacity-90"
-            style={{ backgroundColor: "var(--color-primary)" }}
+            className="sd-btn sd-btn--primary sd-btn--block"
           >
-            Go to Checkout
-            <ChevronRight size={16} />
+            Go to checkout
+            <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -335,31 +346,38 @@ export default function DeliveryPage() {
           saveZonesToSession(activeZones);
         }
       } catch {
-        if (!ignore) setError("Unable to load menu. Please check your connection and try again.");
+        if (!ignore) {
+          setError("Unable to load the delivery menu right now. Please try again.");
+        }
       } finally {
-        if (!ignore) setLoading(false);
+        if (!ignore) {
+          setLoading(false);
+        }
       }
     }
 
     load();
-    return () => { ignore = true; };
+
+    return () => {
+      ignore = true;
+    };
   }, []);
 
-  // Cart handlers
   const handleAdd = useCallback((item: MenuItem) => {
     setCart((prev) => {
       const existing = prev[item.id];
-      const updated: CartState = {
+      const next: CartState = {
         ...prev,
-        [item.id]: {
-          menu_item_id: item.id,
-          item,
-          quantity: existing ? existing.quantity + 1 : 1,
-          special_instructions: existing?.special_instructions ?? "",
-        },
+        [item.id]: existing
+          ? { ...existing, quantity: existing.quantity + 1 }
+          : {
+              menu_item_id: item.id,
+              item,
+              quantity: 1,
+              special_instructions: "",
+            },
       };
-      saveCartToSession(updated);
-      return updated;
+      return next;
     });
   }, []);
 
@@ -367,28 +385,23 @@ export default function DeliveryPage() {
     setCart((prev) => {
       const existing = prev[itemId];
       if (!existing) return prev;
-      let updated: CartState;
       if (existing.quantity <= 1) {
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        const { [itemId]: _, ...rest } = prev;
-        updated = rest;
-      } else {
-        updated = {
-          ...prev,
-          [itemId]: { ...existing, quantity: existing.quantity - 1 },
-        };
+        const next = { ...prev };
+        delete next[itemId];
+        return next;
       }
-      saveCartToSession(updated);
-      return updated;
+      return {
+        ...prev,
+        [itemId]: { ...existing, quantity: existing.quantity - 1 },
+      };
     });
   }, []);
 
   const handleClearItem = useCallback((itemId: number) => {
     setCart((prev) => {
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      const { [itemId]: _, ...rest } = prev;
-      saveCartToSession(rest);
-      return rest;
+      const next = { ...prev };
+      delete next[itemId];
+      return next;
     });
   }, []);
 
@@ -424,41 +437,44 @@ export default function DeliveryPage() {
   const subtotal = cartTotal(cart);
 
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-stone-950 flex flex-col">
-      {/* Header */}
-      <header
-        className="sticky top-0 z-40 shadow-md"
-        style={{ backgroundColor: "var(--color-primary)" }}
-      >
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between gap-4">
-          {/* Logo */}
-          <div className="flex items-center gap-2 flex-shrink-0">
-            <UtensilsCrossed size={22} className="text-amber-400" />
-            <div className="leading-tight">
-              {content.restaurant_logo && <img src={assetUrl(content.restaurant_logo) ?? undefined} alt={content.restaurant_name} className="h-8 w-8 rounded-lg object-contain" />}
-              <span className="text-white font-bold text-sm block">{content.restaurant_name}</span>
-              <span
-                className="text-xs font-semibold px-1.5 py-0.5 rounded"
-                style={{ backgroundColor: "var(--color-primary)", color: "var(--color-background)" }}
-              >
-                Home Delivery
+    <div className="flex min-h-screen flex-col bg-[var(--color-background)]">
+      {/* Utility bar */}
+      <header className="sd-glass sticky top-0 z-40 border-b border-[var(--color-border)]">
+        <div className="sd-container flex h-16 items-center justify-between gap-4">
+          <Link to="/" className="flex min-w-0 items-center gap-2.5">
+            {content.restaurant_logo ? (
+              <img
+                src={assetUrl(content.restaurant_logo) ?? undefined}
+                alt={content.restaurant_name}
+                className="h-9 w-9 rounded-lg object-contain"
+              />
+            ) : (
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--color-surface-secondary)] text-[var(--color-accent)]">
+                <UtensilsCrossed size={18} aria-hidden="true" />
               </span>
-            </div>
-          </div>
+            )}
+            <span className="min-w-0 leading-tight">
+              <span className="block truncate text-sm font-bold text-[var(--color-text)]">
+                {content.restaurant_name}
+              </span>
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">
+                Home delivery
+              </span>
+            </span>
+          </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             <ThemeToggle />
-            {/* Cart button */}
             <button
+              type="button"
               onClick={() => setCartOpen(true)}
-              className="relative flex items-center gap-2 px-4 py-2 rounded-full font-semibold text-white text-sm transition-opacity hover:opacity-90"
-              style={{ backgroundColor: "var(--color-primary)" }}
-              aria-label={`Cart with ${itemCount} items`}
+              className="sd-btn sd-btn--solid relative"
+              aria-label={`Open order bag, ${itemCount} items`}
             >
-              <ShoppingCart size={18} />
-              <span className="hidden sm:inline">Cart</span>
+              <ShoppingCart size={18} aria-hidden="true" />
+              <span className="hidden sm:inline">Bag</span>
               {itemCount > 0 && (
-                <span className="absolute -top-2 -right-2 w-5 h-5 rounded-full flex items-center justify-center text-xs font-bold text-white bg-green-500">
+                <span className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-[var(--color-accent)] px-1 text-[11px] font-bold text-[var(--color-on-accent)]">
                   {itemCount > 99 ? "99+" : itemCount}
                 </span>
               )}
@@ -467,55 +483,61 @@ export default function DeliveryPage() {
         </div>
       </header>
 
+      <PageHeader
+        eyebrow="Home delivery"
+        title="Order from our kitchen"
+        subtitle="Pick your favourites, tell us where to bring them, and we will handle the rest."
+        actions={
+          <Link to="/menu" className="sd-btn sd-btn--secondary">
+            Browse the full menu
+          </Link>
+        }
+      />
+
       {/* Body */}
-      <div className="flex flex-1 max-w-7xl mx-auto w-full px-4 py-6 gap-6">
-        {/* Main content */}
-        <main className="flex-1 min-w-0">
+      <div className="sd-container flex w-full flex-1 items-start gap-6 pb-[calc(104px+env(safe-area-inset-bottom,0px))] pt-6 lg:pb-10">
+        <main className="min-w-0 flex-1">
           {/* Search */}
-          <div className="relative mb-5">
+          <div className="relative mb-4">
             <Search
               size={16}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-stone-400"
+              className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]"
+              aria-hidden="true"
             />
             <input
-              type="text"
-              placeholder="Search menu items…"
+              type="search"
+              placeholder="Search dishes…"
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 if (e.target.value) setSelectedCategoryId(null);
               }}
-              className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-stone-200 dark:border-stone-700 bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 placeholder-stone-400 text-sm focus:outline-none focus:ring-2"
-              style={{ "--tw-ring-color": "var(--color-accent)" } as React.CSSProperties}
+              aria-label="Search the delivery menu"
+              className="sd-input sd-input--icon sd-input--icon-end"
             />
             {search && (
               <button
+                type="button"
                 onClick={() => setSearch("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600"
+                className="absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-full text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text)]"
                 aria-label="Clear search"
               >
-                <X size={14} />
+                <X size={16} aria-hidden="true" />
               </button>
             )}
           </div>
 
           {/* Category tabs */}
           {!search && categories.length > 0 && (
-            <div className="flex gap-2 overflow-x-auto pb-3 mb-5 scrollbar-thin">
+            <div className="sd-tabs mb-5" role="tablist" aria-label="Delivery menu categories">
               {categories.map((cat) => (
                 <button
                   key={cat.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedCategoryId === cat.id}
                   onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`flex-shrink-0 px-4 py-2 rounded-full text-sm font-semibold border transition-colors whitespace-nowrap ${
-                    selectedCategoryId === cat.id
-                      ? "text-white border-transparent"
-                      : "text-stone-600 dark:text-stone-300 border-stone-300 dark:border-stone-600 bg-white dark:bg-stone-800 hover:border-stone-400"
-                  }`}
-                  style={
-                    selectedCategoryId === cat.id
-                      ? { backgroundColor: "var(--color-primary)", borderColor: "var(--color-accent)" }
-                      : {}
-                  }
+                  className="sd-tab"
                 >
                   {cat.name}
                 </button>
@@ -525,48 +547,26 @@ export default function DeliveryPage() {
 
           {/* Content */}
           {loading ? (
-            <LoadingSpinner message="Loading menu…" />
+            <LoadingSpinner message="Loading the delivery menu…" />
           ) : error ? (
-            <div className="flex flex-col items-center py-20 gap-4 text-center">
-              <UtensilsCrossed size={40} className="text-stone-300" />
-              <p className="text-stone-500 dark:text-stone-400">{error}</p>
-              <button
-                onClick={() => window.location.reload()}
-                className="px-4 py-2 rounded-lg text-sm font-medium text-white"
-                style={{ backgroundColor: "var(--color-primary)" }}
-              >
-                Retry
-              </button>
-            </div>
+            <ErrorState message={error} onRetry={() => window.location.reload()} />
           ) : filteredItems.length === 0 ? (
-            <div className="flex flex-col items-center py-20 gap-4 text-center">
-              <UtensilsCrossed size={40} className="text-stone-300" />
-              {search ? (
-                <>
-                  <p className="text-stone-500 dark:text-stone-400 font-medium">
-                    No items match "{search}"
-                  </p>
-                  <button
-                    onClick={() => setSearch("")}
-                    className="text-sm underline text-stone-400"
-                  >
-                    Clear search
-                  </button>
-                </>
-              ) : (
-                <p className="text-stone-500 dark:text-stone-400 font-medium">
-                  No items available in this category
-                </p>
-              )}
-            </div>
+            <EmptyState
+              title={search ? `No dishes match “${search}”` : "Nothing available in this category"}
+              description={
+                search
+                  ? "Try a different search term or clear the search to see the full menu."
+                  : "Our kitchen is refreshing this section. Please check another category."
+              }
+            />
           ) : (
             <>
               {search && (
-                <p className="text-xs text-stone-400 dark:text-stone-500 mb-4">
-                  {filteredItems.length} result{filteredItems.length !== 1 ? "s" : ""} for "{search}"
+                <p className="sd-hint mb-4">
+                  {filteredItems.length} result{filteredItems.length !== 1 ? "s" : ""} for “{search}”
                 </p>
               )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {filteredItems.map((item) => (
                   <MenuItemCard
                     key={item.id}
@@ -581,9 +581,9 @@ export default function DeliveryPage() {
           )}
         </main>
 
-        {/* Desktop cart panel */}
-        <aside className="hidden lg:flex flex-col w-80 flex-shrink-0">
-          <div className="sticky top-24 rounded-xl overflow-hidden shadow-md border border-stone-200 dark:border-stone-700 h-[calc(100vh-7rem)] flex flex-col bg-white dark:bg-stone-800">
+        {/* Desktop order bag */}
+        <aside className="hidden w-80 shrink-0 lg:block">
+          <div className="sd-card sticky top-24 flex h-[calc(100vh-8rem)] flex-col">
             <CartPanel
               cart={cart}
               onClose={() => {}}
@@ -596,43 +596,45 @@ export default function DeliveryPage() {
         </aside>
       </div>
 
-      {/* Mobile bottom bar */}
+      {/* Mobile sticky order bar */}
       {itemCount > 0 && (
-        <div className="lg:hidden fixed bottom-0 left-0 right-0 z-30 p-3 bg-white dark:bg-stone-800 border-t border-stone-200 dark:border-stone-700 shadow-lg">
+        <div className="fixed inset-x-3 bottom-[calc(12px+env(safe-area-inset-bottom,0px))] z-40 lg:hidden">
           <button
+            type="button"
             onClick={() => setCartOpen(true)}
-            className="w-full flex items-center justify-between px-5 py-3 rounded-xl text-white font-semibold"
-            style={{ backgroundColor: "var(--color-primary)" }}
+            className="sd-btn sd-btn--primary sd-btn--lg w-full justify-between px-5 shadow-[var(--shadow-lg)]"
           >
-            <div className="flex items-center gap-2">
-              <ShoppingCart size={18} />
-              <span className="text-sm">{itemCount} item{itemCount !== 1 ? "s" : ""}</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-bold" style={{ color: "var(--color-highlight)" }}>
-                {formatCurrency(subtotal)}
+            <span className="flex items-center gap-2">
+              <span className="grid h-7 min-w-7 place-items-center rounded-full bg-black/15 px-1 text-xs font-bold">
+                {itemCount}
               </span>
-              <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full">View Cart</span>
-            </div>
+              <span className="text-sm font-semibold">Order bag</span>
+            </span>
+            <span className="flex items-center gap-2">
+              <span className="text-sm font-bold">{formatCurrency(subtotal)}</span>
+              <span className="rounded-full bg-black/15 px-2.5 py-1 text-[11px] font-semibold">
+                View
+              </span>
+            </span>
           </button>
         </div>
       )}
 
-      {/* Mobile cart drawer overlay */}
+      {/* Mobile order-bag bottom sheet */}
       {cartOpen && (
         <div
-          className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Shopping cart"
+          className="sd-overlay lg:hidden"
+          role="presentation"
+          onClick={() => setCartOpen(false)}
         >
-          {/* Backdrop */}
           <div
-            className="absolute inset-0 bg-black/50"
-            onClick={() => setCartOpen(false)}
-          />
-          {/* Drawer */}
-          <div className="relative bg-white dark:bg-stone-800 rounded-t-2xl max-h-[85vh] flex flex-col shadow-2xl">
+            className="sd-sheet max-h-[88dvh]"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Your order bag"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="sd-sheet__handle" aria-hidden="true" />
             <CartPanel
               cart={cart}
               onClose={() => setCartOpen(false)}
@@ -645,13 +647,12 @@ export default function DeliveryPage() {
         </div>
       )}
 
-      {/* Delivery info ribbon */}
-      <div
-        className="hidden md:block text-center py-2 text-xs font-medium text-white"
-        style={{ backgroundColor: "var(--color-success)" }}
-      >
-        <Bike size={13} className="inline-block mr-1 -mt-0.5" />
-        Fast home delivery across our service zones · Delivery fee applied at checkout
+      {/* Delivery info strip */}
+      <div className="hidden border-t border-[var(--color-border)] bg-[var(--color-surface)] py-3 md:block">
+        <p className="sd-hint flex items-center justify-center gap-2 text-center">
+          <Bike size={14} aria-hidden="true" />
+          Fast home delivery across our service zones · Delivery fee applied at checkout
+        </p>
       </div>
     </div>
   );
