@@ -55,14 +55,14 @@ export default function NotificationBell({ className = "" }: { className?: strin
     <Link
       to="/account/notifications"
       aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
-      className={`relative grid h-10 w-10 place-items-center rounded-full text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-secondary)] hover:text-[var(--color-text)] ${className}`}
+      className={`relative inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)] ${className}`}
     >
       <Bell size={18} />
       {unread > 0 ? (
         <span
           aria-hidden="true"
-          className="absolute right-0.5 top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold"
-          style={{ background: "var(--color-accent)", color: "var(--color-on-accent)" }}
+          className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white"
+          style={{ background: "var(--color-accent)" }}
         >
           {unread > 9 ? "9+" : unread}
         </span>

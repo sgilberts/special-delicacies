@@ -1,119 +1,80 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import customerApi from "@/lib/customerApi";
-import type { ReservationRecord } from "@/types/reservations";
-
-function money(value: string | undefined, currency = "GHS"): string {
-  if (value === undefined) return "—";
-  return `${currency === "GHS" ? "GH₵" : currency} ${Number(value).toFixed(2)}`;
-}
+import { getOrderStatusMeta } from "@/lib/hospitality";
+import type { ReservationRecord } from "@/types/api";
 
 export default function CustomerReservationDetailPage() {
-  const { reference = "" } = useParams();
-  const [reservation, setReservation] = useState<ReservationRecord | null>(null);
+  const { reference } = useParams();
+  const [record, setRecord] = useState<ReservationRecord | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [message, setMessage] = useState("");
-  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    customerApi.get<{ data: ReservationRecord }>(`/customer/reservations/${reference}`)
-      .then((response) => setReservation(response.data.data))
-      .catch(() => setError("We could not load that reservation."))
+  useEffect(() => {
+    if (!reference) return;
+    customerApi
+      .get<{ data: ReservationRecord }>(`/customer/reservations/${encodeURIComponent(reference)}`)
+      .then((res) => setRecord(res.data.data))
       .finally(() => setLoading(false));
   }, [reference]);
 
-  useEffect(() => {
-    document.title = `Reservation ${reference} | Special Delicacies`;
-    load();
-  }, [load]);
-
-  const act = async (action: "cancel" | "modify" | "deposit") => {
-    if (!reservation) return;
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      if (action === "cancel") {
-        const { data } = await customerApi.post<{ data: ReservationRecord }>(`/customer/reservations/${reference}/cancel`, {});
-        setReservation(data.data);
-        setNotice("Your reservation has been cancelled.");
-      } else if (action === "modify") {
-        await customerApi.post(`/customer/reservations/${reference}/modification-request`, { message });
-        setMessage("");
-        setNotice("Your modification request has been sent to the restaurant.");
-      } else {
-        const { data } = await customerApi.post<{ data: { checkout_url: string } }>(`/customer/reservations/${reference}/deposit`);
-        window.location.assign(data.data.checkout_url);
-      }
-    } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setError(e?.response?.data?.message || "That action could not be completed.");
-    } finally {
-      setBusy(false);
-    }
+  const cancelBooking = async () => {
+    if (!record) return;
+    const res = await customerApi.post<{ data: ReservationRecord }>(`/reservations/${encodeURIComponent(record.reference)}/cancel`);
+    setRecord(res.data.data);
   };
 
+  const meta = getOrderStatusMeta(record?.status);
+
   return (
-    <main className="mx-auto max-w-3xl space-y-5 px-4 py-8 sm:px-6">
-      <Link to="/account/reservations" className="text-sm font-semibold text-[var(--color-accent)]">← My reservations</Link>
-      {loading && <p className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</p>}
-      {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error}</p>}
-      {notice && <p role="status" className="rounded-xl bg-[var(--color-success)]/10 p-4 text-sm text-[var(--color-success)]">{notice}</p>}
+    <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 md:py-10">
+      <Link to="/account/reservations" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
+        <ArrowLeft className="h-4 w-4" /> Back to reservations
+      </Link>
 
-      {reservation && (
-        <>
-          <header className="rounded-2xl border bg-[var(--color-surface)] p-6" style={{ borderColor: "var(--color-border)" }}>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">{reservation.reference}</p>
-            <h1 className="mt-1 text-2xl font-extrabold text-[var(--color-text)]">{reservation.category.name}</h1>
-            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-              {new Date(reservation.starts_at).toLocaleString("en-GB", { weekday: "long", day: "2-digit", month: "long", hour: "2-digit", minute: "2-digit" })}
-              {" – "}{new Date(reservation.ends_at).toLocaleString("en-GB", { weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
-            </p>
-            <p className="mt-3 text-sm font-semibold text-[var(--color-text)]">{reservation.status_label} · {reservation.payment_status_label}</p>
-            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-              {reservation.party_size} guests · {reservation.resource_mode === "venue" ? "Exclusive whole venue" : reservation.seating_area?.name || reservation.tables.map((table) => table.display_name).join(", ") || "Allocation pending"}
-            </p>
-            {reservation.special_requests && <p className="mt-3 rounded-xl bg-[var(--color-surface-secondary)] p-3 text-sm">“{reservation.special_requests}”</p>}
-          </header>
-
-          {reservation.financials && (
-            <section className="rounded-2xl border bg-[var(--color-surface)] p-6" style={{ borderColor: "var(--color-border)" }}>
-              <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Payment</h2>
-              <dl className="mt-3 space-y-2 text-sm">
-                <div className="flex justify-between"><dt className="text-[var(--color-text-secondary)]">Reservation total</dt><dd className="font-semibold">{money(reservation.financials.price_total)}</dd></div>
-                <div className="flex justify-between"><dt className="text-[var(--color-text-secondary)]">Deposit ({Number(reservation.financials.deposit_percentage)}%)</dt><dd className="font-semibold">{money(reservation.financials.deposit_required)}</dd></div>
-                <div className="flex justify-between"><dt className="text-[var(--color-text-secondary)]">Verified payments</dt><dd className="font-semibold">{money(reservation.financials.amount_paid)}</dd></div>
-                <div className="flex justify-between border-t pt-2" style={{ borderColor: "var(--color-border)" }}><dt className="font-bold">Outstanding deposit</dt><dd className="font-bold">{money(reservation.financials.deposit_outstanding)}</dd></div>
-                <div className="flex justify-between"><dt className="text-[var(--color-text-secondary)]">Remaining balance</dt><dd className="font-semibold">{money(reservation.financials.balance)}</dd></div>
-              </dl>
-              {reservation.can_pay_deposit && (
-                <button type="button" onClick={() => act("deposit")} disabled={busy} className="mt-4 min-h-11 rounded-xl bg-[var(--color-accent)] px-5 text-sm font-bold text-white disabled:opacity-60">
-                  Pay deposit
-                </button>
-              )}
-            </section>
-          )}
-
-          <section className="space-y-3 rounded-2xl border bg-[var(--color-surface)] p-6" style={{ borderColor: "var(--color-border)" }}>
-            <h2 className="text-sm font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Manage</h2>
-            <label className="block text-sm font-semibold text-[var(--color-text)]">
-              <span className="mb-1 block">Request a change</span>
-              <textarea rows={2} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Tell us what you would like to change" className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm" />
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => act("modify")} disabled={busy || message.trim().length < 3} className="min-h-11 rounded-xl border border-[var(--color-border)] px-4 text-sm font-semibold disabled:opacity-50">Send request</button>
-              {reservation.can_cancel && (
-                <button type="button" onClick={() => act("cancel")} disabled={busy} className="min-h-11 rounded-xl bg-[var(--color-danger)] px-4 text-sm font-bold text-white disabled:opacity-60">Cancel reservation</button>
-              )}
+      {loading ? (
+        <p className="text-sm text-[var(--color-text-secondary)]">Loading reservation…</p>
+      ) : !record ? (
+        <p className="text-sm text-rose-500">Reservation not found.</p>
+      ) : (
+        <div className="pub-card space-y-5 p-6 sm:p-7">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-4">
+            <h1 className="font-display tabular-nums text-2xl font-extrabold text-[var(--color-text)]">{record.reference}</h1>
+            <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase ${meta.badgeClass}`}>
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.dotColor }} />
+              {record.status}
+            </span>
+          </div>
+          <div className="grid gap-3 text-sm sm:grid-cols-2 text-[var(--color-text-secondary)]">
+            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
+              <strong className="block text-[11px] uppercase tracking-wider">Category</strong>
+              <span className="font-bold text-[var(--color-text)]">{record.category_name}</span>
             </div>
-            <p className="text-xs text-[var(--color-text-secondary)]">Cancellation eligibility follows the restaurant's cancellation window; any deposit refund is handled by our team.</p>
-          </section>
-        </>
+            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
+              <strong className="block text-[11px] uppercase tracking-wider">Seating</strong>
+              <span className="font-bold text-[var(--color-text)]">{record.seating_area_name}</span>
+            </div>
+            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
+              <strong className="block text-[11px] uppercase tracking-wider">Party Size</strong>
+              <span className="font-bold text-[var(--color-text)]">{record.party_size} guests</span>
+            </div>
+            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
+              <strong className="block text-[11px] uppercase tracking-wider">Date &amp; Time</strong>
+              <span className="font-bold text-[var(--color-text)]">{new Date(record.starts_at).toLocaleString()}</span>
+            </div>
+          </div>
+          {record.special_requests && (
+            <p className="rounded-xl bg-[var(--color-surface-secondary)] p-3.5 text-sm text-[var(--color-text)]">
+              Requests: {record.special_requests}
+            </p>
+          )}
+          {record.status !== "cancelled" && (
+            <button type="button" onClick={() => void cancelBooking()} className="btn-ghost !text-rose-500 !border-rose-500/40">
+              Cancel Reservation
+            </button>
+          )}
+        </div>
       )}
-    </main>
+    </div>
   );
 }

@@ -1,74 +1,54 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ArrowLeft, Plus } from "lucide-react";
 import customerApi from "@/lib/customerApi";
-
-type Request = {
-  reference: string;
-  status: string;
-  event_name: string;
-  event_date: string;
-  service_time: string | null;
-  guest_count: number | null;
-  fulfilment_method: string;
-  quotation: { document_number: string; status: string; total: string | null; currency: string } | null;
-  order: { order_number: string; status: string } | null;
-};
-
-const statusLabels: Record<string, string> = {
-  received: "Received", under_review: "Under review", awaiting_clarification: "Awaiting clarification",
-  quotation_preparation: "Preparing quotation", quotation_issued: "Quotation awaiting approval",
-  awaiting_payment: "Awaiting payment", confirmed: "Confirmed", in_progress: "In production",
-  completed: "Completed", declined: "Declined", cancelled: "Cancelled",
-};
+import { getOrderStatusMeta } from "@/lib/hospitality";
+import type { CateringRequestRecord } from "@/types/api";
 
 export default function CustomerCateringPage() {
-  const [requests, setRequests] = useState<Request[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [items, setItems] = useState<CateringRequestRecord[]>([]);
 
   useEffect(() => {
-    customerApi.get<{ data: Request[] }>("/customer/catering")
-      .then((response) => setRequests(response.data.data))
-      .catch(() => setError("We could not load your catering requests. Please sign in again."))
-      .finally(() => setLoading(false));
+    customerApi.get<{ data: CateringRequestRecord[] }>("/customer/catering").then((res) => setItems(res.data.data || []));
   }, []);
 
   return (
-    <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 md:py-10">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Link to="/account" className="text-sm font-semibold text-[var(--color-accent)]">← Your account</Link>
-          <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">Catering &amp; bulk orders</h1>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Track requests, approve quotations and follow your event orders.</p>
+          <Link to="/account" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
+            <ArrowLeft className="h-4 w-4" /> Back to account
+          </Link>
+          <h1 className="font-display mt-2 text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">My Catering Enquiries</h1>
         </div>
-        <Link to="/catering" className="inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-white no-underline">New catering request</Link>
+        <Link to="/catering" className="btn-accent no-underline">
+          <Plus className="h-4 w-4" /> Request Catering
+        </Link>
       </div>
-
-      {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error}</p>}
-      {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading your requests…</p>}
-      {!loading && !error && requests.length === 0 && (
-        <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={{ borderColor: "var(--color-border)" }}>
-          You have no catering requests yet. <Link to="/catering" className="font-semibold text-[var(--color-accent)]">Plan your first event</Link>.
-        </p>
-      )}
 
       <div className="space-y-3">
-        {requests.map((request) => (
-          <Link key={request.reference} to={`/account/catering/${request.reference}`} className="grid gap-2 rounded-xl border bg-[var(--color-surface)] p-4 text-[var(--color-text)] no-underline hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center" style={{ borderColor: "var(--color-border)" }}>
-            <div>
-              <h2 className="font-bold">{request.event_name}</h2>
-              <p className="text-sm text-[var(--color-text-secondary)]">
-                {request.event_date}{request.service_time ? ` · ${request.service_time}` : ""}{request.guest_count ? ` · ${request.guest_count} guests` : ""} · {request.fulfilment_method === "delivery" ? "Delivery" : "Collection"}
-              </p>
-              <p className="font-mono text-xs text-[var(--color-text-secondary)]">{request.reference}</p>
-            </div>
-            <div className="flex items-center justify-between gap-4 sm:justify-end">
-              <span className="rounded-full bg-[var(--color-accent)]/10 px-3 py-1 text-xs font-bold text-[var(--color-accent)]">{statusLabels[request.status] ?? request.status}</span>
-              {request.quotation?.total && <span className="font-bold">{request.quotation.currency} {request.quotation.total}</span>}
-            </div>
-          </Link>
-        ))}
+        {items.map((c) => {
+          const meta = getOrderStatusMeta(c.status);
+          return (
+            <Link
+              key={c.id}
+              to={`/account/catering/${encodeURIComponent(c.reference)}`}
+              className="pub-card pub-card-hover flex flex-wrap items-center justify-between gap-3 p-5 no-underline"
+            >
+              <div>
+                <p className="font-display font-bold text-[var(--color-text)]">{c.reference} · {c.event_type}</p>
+                <p className="mt-0.5 text-sm text-[var(--color-text-secondary)]">
+                  {c.event_date} · {c.guest_count} guests · {c.venue_address}
+                </p>
+              </div>
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase ${meta.badgeClass}`}>
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.dotColor }} />
+                {c.status}
+              </span>
+            </Link>
+          );
+        })}
       </div>
-    </main>
+    </div>
   );
 }

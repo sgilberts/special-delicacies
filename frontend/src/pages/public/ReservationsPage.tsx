@@ -1,502 +1,166 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { CalendarDays, Clock, Loader2, MapPin, Users, UtensilsCrossed } from "lucide-react";
-import customerApi from "@/lib/customerApi";
-import type { AvailabilityResult, ReservationConfig, ReservationCategoryConfig } from "@/types/reservations";
-import PageHeader from "@/components/public/PageHeader";
+import { useEffect, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { CalendarDays, CheckCircle2, Search } from "lucide-react";
+import SectionHeading from "@/components/public/SectionHeading";
+import api from "@/lib/api";
 
-type CategoryCode = "table" | "seating_area" | "whole_venue";
-
-const categoryLabels: Record<CategoryCode, string> = {
-  table: "Table reservation",
-  seating_area: "Seating area",
-  whole_venue: "Whole venue",
-};
-
-function todayPlus(days: number): string {
-  const date = new Date();
-  date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
-function addMinutes(time: string, minutes: number): string {
-  const [h, m] = time.split(":").map(Number);
-  const total = h * 60 + m + minutes;
-  return `${String(Math.floor(total / 60) % 24).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-}
-
-/** Approved booking lengths: 1 hour up to the 24-hour ceiling. */
-const DURATION_OPTIONS = [60, 90, 120, 180, 240, 360, 480, 720, 1440];
-
-function durationLabel(minutes: number): string {
-  const hours = minutes / 60;
-  return `${hours} hour${hours === 1 ? "" : "s"}`;
-}
+interface ResCategory { code: string; name: string; description: string }
+interface SeatingArea { id: number; name: string; capacity: number; description: string }
 
 export default function ReservationsPage() {
   const navigate = useNavigate();
-  const idempotencyKey = useRef<string>(
-    typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `res-${Date.now()}`,
-  );
-
-  const [config, setConfig] = useState<ReservationConfig | null>(null);
-  const [configError, setConfigError] = useState("");
-  const [category, setCategory] = useState<CategoryCode>("table");
-  const [date, setDate] = useState(todayPlus(1));
-  const [startTime, setStartTime] = useState("18:00");
-  const [duration, setDuration] = useState(120);
-  const [endDate, setEndDate] = useState(todayPlus(1));
-  const [venueEndTime, setVenueEndTime] = useState("23:00");
+  const [categories, setCategories] = useState<ResCategory[]>([]);
+  const [areas, setAreas] = useState<SeatingArea[]>([]);
+  const [categoryCode, setCategoryCode] = useState("table");
+  const [seatingAreaId, setSeatingAreaId] = useState("");
   const [partySize, setPartySize] = useState(2);
-  const [areaId, setAreaId] = useState<string>("");
-  const [contactName, setContactName] = useState("");
-  const [contactPhone, setContactPhone] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
-  const [specialRequests, setSpecialRequests] = useState("");
-
-  const [availability, setAvailability] = useState<AvailabilityResult | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [date, setDate] = useState(() => new Date(Date.now() + 86400_000).toISOString().slice(0, 10));
+  const [time, setTime] = useState("19:00");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [requests, setRequests] = useState("");
+  const [lookupRef, setLookupRef] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [selectedTables, setSelectedTables] = useState<number[]>([]);
-  const [selectedArea, setSelectedArea] = useState<number | null>(null);
 
   useEffect(() => {
-    document.title = "Reserve a table | Special Delicacies";
-    customerApi.get<{ data: ReservationConfig }>("/reservations/config")
-      .then((response) => setConfig(response.data.data))
-      .catch(() => setConfigError("We could not load the reservation options. Please try again shortly."));
+    api.get<{ data: { categories: ResCategory[]; seating_areas: SeatingArea[] } }>("/reservations/config").then((res) => {
+      const data = res.data.data;
+      setCategories(data.categories ?? []);
+      setAreas(data.seating_areas ?? []);
+      if (data.seating_areas?.[0]) setSeatingAreaId(String(data.seating_areas[0].id));
+    }).catch(() => undefined);
   }, []);
 
-  const categoryConfig: ReservationCategoryConfig | undefined = useMemo(() => {
-    const code: CategoryCode = category === "whole_venue" ? "whole_venue" : category;
-    return config?.categories.find((item) => item.code === code);
-  }, [config, category]);
-
-  const endTime = category === "whole_venue" ? venueEndTime : addMinutes(startTime, duration);
-
-  const resetSelection = () => {
-    setAvailability(null);
-    setSelectedTables([]);
-    setSelectedArea(null);
-    setError("");
-    setNotice("");
-  };
-
-  // The duration ceiling is 24 hours, but a table or seating-area booking is a
-  // single service day: an end time that would fall on the next date is not a
-  // supported slot, so say so instead of sending a request that cannot succeed.
-  const endsBeforeMidnight = category === "whole_venue" || endTime > startTime;
-  const midnightMessage =
-    "A table or seating-area booking must end before midnight. Choose a shorter duration, or book the whole venue for longer events.";
-
-  const checkAvailability = async () => {
-    if (!endsBeforeMidnight) {
-      setError(midnightMessage);
-      return;
-    }
-    setChecking(true);
-    setError("");
-    setNotice("");
-    setSelectedTables([]);
-    setSelectedArea(null);
-    try {
-      const { data } = await customerApi.get<{ data: AvailabilityResult }>("/reservations/availability", {
-        params: {
-          date,
-          start_time: startTime,
-          end_time: endTime,
-          party_size: partySize,
-          reservation_category: category,
-          ...(areaId ? { seating_area_id: Number(areaId) } : {}),
-        },
-      });
-      setAvailability(data.data);
-      if (category === "whole_venue" && !data.data.venue.available) {
-        setNotice("The whole venue is not available for that period. Please try different dates.");
-      }
-      if (category === "table" && data.data.suggestions.length === 0) {
-        setNotice("No single table combination is free for that party size. Try another time or ask our team for help.");
-      }
-    } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setError(e?.response?.data?.message || "We could not check availability. Please try again.");
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const toggleTable = (id: number) => {
-    setSelectedTables((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
-  };
-
-  const selectionValid = (() => {
-    if (!availability) return false;
-    if (category === "whole_venue") return availability.venue.available;
-    if (category === "seating_area") return selectedArea !== null;
-    return selectedTables.length > 0;
-  })();
-
-  const selectedCapacity = useMemo(() => {
-    if (!availability) return 0;
-    return availability.tables
-      .filter((table) => selectedTables.includes(table.id))
-      .reduce((sum, table) => sum + table.capacity, 0);
-  }, [availability, selectedTables]);
-
-  const submit = async (event: React.FormEvent) => {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!selectionValid) {
-      setError("Choose an available table, seating area or the venue before continuing.");
-      return;
-    }
-    if (!endsBeforeMidnight) {
-      setError(midnightMessage);
-      return;
-    }
     setSubmitting(true);
     setError("");
     try {
-      const payload: Record<string, unknown> = {
-        reservation_category: category,
-        date,
-        start_time: startTime,
-        end_time: endTime,
+      const startsAt = new Date(`${date}T${time}:00`).toISOString();
+      const res = await api.post<{ data: { reference: string } }>("/reservations", {
+        category_code: categoryCode,
+        seating_area_id: Number(seatingAreaId) || undefined,
         party_size: partySize,
-        contact_name: contactName.trim(),
-        contact_phone: contactPhone.trim(),
-        contact_email: contactEmail.trim() || undefined,
-        special_requests: specialRequests.trim() || undefined,
-        idempotency_key: idempotencyKey.current,
-      };
-      if (category === "table") payload.table_ids = selectedTables;
-      if (category === "seating_area") payload.seating_area_id = selectedArea;
-      if (category === "whole_venue") payload.end_date = endDate;
-
-      const { data } = await customerApi.post<{ data: { reference: string; access_token: string | null; status: string } }>(
-        "/reservations",
-        payload,
-      );
-      if (data.data.access_token) {
-        sessionStorage.setItem(`reservation_token_${data.data.reference}`, data.data.access_token);
-      }
-      navigate(`/reservations/${data.data.reference}`);
-    } catch (err: unknown) {
-      const e = err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } };
-      const firstError = e?.response?.data?.errors ? Object.values(e.response.data.errors)[0]?.[0] : undefined;
-      setError(firstError || e?.response?.data?.message || "We could not submit the reservation. Please try again.");
-      if (e?.response?.data?.message?.includes("no longer available")) {
-        setAvailability(null);
-      }
+        starts_at: startsAt,
+        customer_name: name,
+        customer_email: email,
+        customer_phone: phone,
+        special_requests: requests,
+      });
+      navigate(`/reservations/${encodeURIComponent(res.data.data.reference)}`);
+    } catch {
+      setError("Could not complete the reservation. Please check your details and try again.");
     } finally {
       setSubmitting(false);
     }
-  };
+  }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--color-background)]">
-      <PageHeader
-        eyebrow="Reservations"
-        title="Reserve your table"
-        subtitle="Book a table, a private seating area, or the entire restaurant for an event. Availability is confirmed by our team and by the deposit shown before you pay."
-        align="start"
-        actions={
-          <Link to="/catering" className="sd-btn sd-btn--secondary">
-            Request catering
-          </Link>
-        }
+    <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10 py-10 md:py-12">
+      <SectionHeading
+        eyebrow="Table & Venue Booking"
+        title="Make a Reservation"
+        subtitle="Reserve a dining table, book a seating area, or request exclusive whole-venue hosting."
       />
 
-      <section className="sd-section-tight flex-1">
-        <div className="sd-container">
-      {configError && <p role="alert" className="sd-error mb-4 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">{configError}</p>}
+      <div className="mt-9 grid grid-cols-1 lg:grid-cols-3 gap-7">
+        <form onSubmit={submit} className="lg:col-span-2 pub-card p-6 md:p-8 space-y-6 shadow-[var(--shadow-sm)]">
+          {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
 
-      <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="space-y-5">
-          <section aria-labelledby="when-heading" className="sd-panel">
-            <h2 id="when-heading" className="sd-eyebrow">When and how many</h2>
-
-            <fieldset className="mt-4">
-              <legend className="text-xs font-semibold text-[var(--color-text-secondary)]">Reservation type</legend>
-              <div className="mt-2 grid gap-2 sm:grid-cols-3">
-                {(Object.keys(categoryLabels) as CategoryCode[]).map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    aria-pressed={category === code}
-                    onClick={() => { setCategory(code); resetSelection(); }}
-                    className={`sd-btn min-h-11 border px-3 text-sm font-semibold transition-colors ${
-                      category === code
-                        ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-                        : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)]"
-                    }`}
-                  >
-                    {categoryLabels[code]}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
-
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-semibold text-[var(--color-text)]">
-                <span className="mb-1 flex items-center gap-1.5"><CalendarDays className="h-4 w-4" aria-hidden="true" /> Date</span>
-                <input
-                  type="date"
-                  required
-                  min={todayPlus(0)}
-                  value={date}
-                  onChange={(event) => { setDate(event.target.value); if (category === "whole_venue") setEndDate(event.target.value); resetSelection(); }}
-                  className="sd-input"
-                />
-              </label>
-
-              <label className="text-sm font-semibold text-[var(--color-text)]">
-                <span className="mb-1 flex items-center gap-1.5"><Clock className="h-4 w-4" aria-hidden="true" /> Start time</span>
-                <input
-                  type="time"
-                  required
-                  value={startTime}
-                  onChange={(event) => { setStartTime(event.target.value); resetSelection(); }}
-                  className="sd-input"
-                />
-              </label>
-
-              {category === "whole_venue" ? (
-                <>
-                  <label className="text-sm font-semibold text-[var(--color-text)]">
-                    <span className="mb-1 block">End date</span>
-                    <input
-                      type="date"
-                      required
-                      min={date}
-                      value={endDate}
-                      onChange={(event) => { setEndDate(event.target.value); resetSelection(); }}
-                      className="sd-input"
-                    />
-                  </label>
-                  <label className="text-sm font-semibold text-[var(--color-text)]">
-                    <span className="mb-1 block">End time</span>
-                    <input
-                      type="time"
-                      required
-                      value={venueEndTime}
-                      onChange={(event) => { setVenueEndTime(event.target.value); resetSelection(); }}
-                      className="sd-input"
-                    />
-                  </label>
-                </>
-              ) : (
-                <label className="text-sm font-semibold text-[var(--color-text)]">
-                  <span className="mb-1 block">Duration</span>
-                  <select
-                    value={duration}
-                    onChange={(event) => { setDuration(Number(event.target.value)); resetSelection(); }}
-                    className="sd-input"
-                  >
-                    {DURATION_OPTIONS.map((minutes) => (
-                      <option key={minutes} value={minutes}>{durationLabel(minutes)}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-
-              <label className="text-sm font-semibold text-[var(--color-text)]">
-                <span className="mb-1 flex items-center gap-1.5"><Users className="h-4 w-4" aria-hidden="true" /> Party size</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={1000}
-                  required
-                  value={partySize}
-                  onChange={(event) => { setPartySize(Math.max(1, Number(event.target.value))); resetSelection(); }}
-                  className="sd-input"
-                />
-              </label>
-
-              {category !== "whole_venue" && config && config.areas.length > 0 && (
-                <label className="text-sm font-semibold text-[var(--color-text)] sm:col-span-2">
-                  <span className="mb-1 flex items-center gap-1.5"><MapPin className="h-4 w-4" aria-hidden="true" /> Seating preference (optional)</span>
-                  <select
-                    value={areaId}
-                    onChange={(event) => { setAreaId(event.target.value); resetSelection(); }}
-                    className="sd-input"
-                  >
-                    <option value="">Any area</option>
-                    {config.areas.map((area) => (
-                      <option key={area.id} value={area.id}>{area.name}{area.capacity ? ` · up to ${area.capacity}` : ""}</option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={checkAvailability}
-              disabled={checking}
-              className="sd-btn sd-btn--primary mt-4"
-            >
-              {checking && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              Check availability
-            </button>
-            {categoryConfig && (
-              <p className="mt-3 text-xs text-[var(--color-text-secondary)]">
-                {categoryConfig.requires_approval
-                  ? "This booking is a request: our team reviews it before it is confirmed."
-                  : "Availability is checked again on the server when you submit."}
-                {Number(categoryConfig.deposit_percentage) > 0 && ` A ${Number(categoryConfig.deposit_percentage)}% deposit applies.`}
-              </p>
-            )}
-          </section>
-
-          {availability && (
-            <section aria-labelledby="available-heading" className="sd-panel">
-              <h2 id="available-heading" className="sd-eyebrow">Available options</h2>
-
-              {category === "whole_venue" && (
-                <div className="sd-inset mt-3 p-4 text-sm">
-                  {availability.venue.available ? (
-                    <p className="font-semibold text-[var(--color-success)]">The whole venue is available for the full period.</p>
-                  ) : (
-                    <p className="font-semibold text-[var(--color-danger)]">The venue is not available for part of that period.</p>
-                  )}
-                </div>
-              )}
-
-              {category === "seating_area" && (
-                <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                  {availability.areas.map((area) => (
-                    <button
-                      key={area.id}
-                      type="button"
-                      disabled={!area.available}
-                      aria-pressed={selectedArea === area.id}
-                      onClick={() => setSelectedArea(area.id)}
-                      className={`min-h-16 rounded-xl border p-3 text-left text-sm disabled:opacity-50 ${
-                        selectedArea === area.id
-                          ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10"
-                          : "border-[var(--color-border)] hover:bg-[var(--color-surface-secondary)]"
-                      }`}
-                    >
-                      <span className="block font-bold text-[var(--color-text)]">{area.name}</span>
-                      <span className="text-xs text-[var(--color-text-secondary)]">
-                        {area.available ? `${area.available_table_count} of ${area.table_count} tables free` : "Reserved for that period"}
-                      </span>
-                    </button>
-                  ))}
-                  {availability.areas.length === 0 && <p className="text-sm text-[var(--color-text-secondary)]">No seating areas are configured yet.</p>}
-                </div>
-              )}
-
-              {category === "table" && (
-                <div className="mt-3 space-y-4">
-                  {availability.suggestions.map((suggestion, index) => (
-                    <button
-                      key={index}
-                      type="button"
-                      onClick={() => setSelectedTables(suggestion.table_ids)}
-                      className="w-full rounded-[var(--radius-md)] border border-dashed border-[var(--color-border)] p-3 text-left text-sm transition-colors hover:border-[var(--color-accent)]"
-                    >
-                      <span className="font-bold text-[var(--color-text)]">Suggested: {suggestion.tables.map((table) => table.display_name).join(" + ")}</span>
-                      <span className="ml-2 text-xs text-[var(--color-text-secondary)]">seats {suggestion.capacity}</span>
-                    </button>
-                  ))}
-
-                  <div className="grid gap-2 sm:grid-cols-3">
-                    {availability.tables.map((table) => (
-                      <button
-                        key={table.id}
-                        type="button"
-                        disabled={!table.available || !table.area_bookable}
-                        aria-pressed={selectedTables.includes(table.id)}
-                        onClick={() => toggleTable(table.id)}
-                        className={`min-h-14 rounded-xl border p-3 text-left text-sm disabled:opacity-40 ${
-                          selectedTables.includes(table.id)
-                            ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10"
-                            : "border-[var(--color-border)] hover:bg-[var(--color-surface-secondary)]"
-                        }`}
-                      >
-                        <span className="block font-bold text-[var(--color-text)]">{table.display_name}</span>
-                        <span className="text-xs text-[var(--color-text-secondary)]">
-                          {table.capacity} seats{table.seating_area ? ` · ${table.seating_area}` : ""}
-                          {!table.available ? " · reserved" : ""}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {selectedTables.length > 0 && (
-                    <p aria-live="polite" className={`text-sm font-semibold ${selectedCapacity >= partySize ? "text-[var(--color-success)]" : "text-[var(--color-danger)]"}`}>
-                      Selected seats: {selectedCapacity} of {partySize} required.
-                    </p>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
-        </div>
-
-        <aside className="space-y-4">
-          <section aria-labelledby="contact-heading" className="sd-panel">
-            <h2 id="contact-heading" className="sd-eyebrow">Your details</h2>
-            <div className="mt-3 space-y-3">
-              <label className="block text-sm font-semibold text-[var(--color-text)]">
-                <span className="mb-1 block">Full name</span>
-                <input required value={contactName} onChange={(event) => setContactName(event.target.value)} className="sd-input" />
-              </label>
-              <label className="block text-sm font-semibold text-[var(--color-text)]">
-                <span className="mb-1 block">Phone</span>
-                <input required value={contactPhone} onChange={(event) => setContactPhone(event.target.value)} inputMode="tel" className="sd-input" />
-              </label>
-              <label className="block text-sm font-semibold text-[var(--color-text)]">
-                <span className="mb-1 block">Email (for deposit and updates)</span>
-                <input type="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} className="sd-input" />
-              </label>
-              <label className="block text-sm font-semibold text-[var(--color-text)]">
-                <span className="mb-1 block">Special requests</span>
-                <textarea rows={3} value={specialRequests} onChange={(event) => setSpecialRequests(event.target.value)} className="sd-input" placeholder="Allergies, accessibility, celebration…" />
-              </label>
-            </div>
-          </section>
-
-          <section aria-labelledby="summary-heading" className="sd-panel">
-            <h2 id="summary-heading" className="sd-eyebrow">Summary</h2>
-            <dl className="mt-3 space-y-2 text-sm">
-              <div className="flex justify-between gap-3"><dt className="text-[var(--color-text-secondary)]">Type</dt><dd className="font-semibold text-[var(--color-text)]">{categoryLabels[category]}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-[var(--color-text-secondary)]">Date</dt><dd className="font-semibold text-[var(--color-text)]">{date}{category === "whole_venue" && endDate !== date ? ` → ${endDate}` : ""}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-[var(--color-text-secondary)]">Time</dt><dd className="font-semibold text-[var(--color-text)]">{startTime} – {endTime}</dd></div>
-              <div className="flex justify-between gap-3"><dt className="text-[var(--color-text-secondary)]">Guests</dt><dd className="font-semibold text-[var(--color-text)]">{partySize}</dd></div>
-              {categoryConfig && (
-                <div className="flex justify-between gap-3"><dt className="text-[var(--color-text-secondary)]">Deposit</dt><dd className="font-semibold text-[var(--color-text)]">{Number(categoryConfig.deposit_percentage)}%</dd></div>
-              )}
-            </dl>
-
-            {notice && <p role="status" className="sd-inset mt-3 p-3 text-xs text-[var(--color-warning)]">{notice}</p>}
-            {error && <p role="alert" className="sd-error mt-3">{error}</p>}
-
-            <button
-              type="submit"
-              disabled={!selectionValid || submitting || !contactName.trim() || !contactPhone.trim()}
-              className="sd-btn sd-btn--primary sd-btn--block mt-4"
-            >
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              {category === "whole_venue" ? "Request venue booking" : "Reserve now"}
-            </button>
-            <p className="mt-2 text-center text-[11px] text-[var(--color-text-secondary)]">
-              Submitting does not confirm a booking that needs a deposit or staff approval.
+          <div>
+            <p className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+              Booking Experience
             </p>
-          </section>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {categories.map((cat) => (
+                <button
+                  key={cat.code}
+                  type="button"
+                  onClick={() => setCategoryCode(cat.code)}
+                  className={`rounded-2xl border p-4 text-left transition-all ${
+                    categoryCode === cat.code
+                      ? "border-[var(--color-accent)] bg-[var(--accent-bg)] shadow-xs"
+                      : "border-[var(--color-border)] hover:border-[var(--color-accent)]/40"
+                  }`}
+                >
+                  <p className="font-display text-sm font-extrabold text-[var(--color-text)]">{cat.name}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--color-text-secondary)]">{cat.description}</p>
+                </button>
+              ))}
+            </div>
+          </div>
 
-          <p className="text-xs text-[var(--color-text-secondary)]">
-            <UtensilsCrossed className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
-            Need a large event? Use the whole-venue request and our team will contact you. You can also{" "}
-            <Link to="/catering" className="font-semibold text-[var(--color-accent)]">request catering</Link>.
-          </p>
-        </aside>
-      </form>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Seating Area
+              <select value={seatingAreaId} onChange={(e) => setSeatingAreaId(e.target.value)} className="pub-input mt-1.5">
+                {areas.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name} (up to {a.capacity} guests)</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Party Size *
+              <input type="number" min={1} max={120} required value={partySize} onChange={(e) => setPartySize(Number(e.target.value))} className="pub-input mt-1.5" />
+            </label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Date *
+              <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="pub-input mt-1.5" />
+            </label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Arrival Time *
+              <input type="time" required value={time} onChange={(e) => setTime(e.target.value)} className="pub-input mt-1.5" />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Full Name *
+              <input required value={name} onChange={(e) => setName(e.target.value)} className="pub-input mt-1.5" placeholder="Ama Mensah" />
+            </label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Email *
+              <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="pub-input mt-1.5" placeholder="ama@example.com" />
+            </label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Telephone *
+              <input required value={phone} onChange={(e) => setPhone(e.target.value)} className="pub-input mt-1.5" placeholder="+233 24 400 0001" />
+            </label>
+          </div>
+
+          <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Special Requests
+            <textarea rows={3} value={requests} onChange={(e) => setRequests(e.target.value)} className="pub-input mt-1.5" placeholder="Allergies, celebration notes, high chair..." />
+          </label>
+
+          <button type="submit" disabled={submitting} className="btn-accent w-full sm:w-auto">
+            <CalendarDays size={16} /> {submitting ? "Confirming..." : "Confirm Reservation"}
+          </button>
+        </form>
+
+        <div className="space-y-5">
+          <div className="pub-card overflow-hidden">
+            <img src="/images/hero-dining.jpg" alt="Dining Room" className="h-44 w-full object-cover" />
+            <div className="p-5 space-y-2">
+              <p className="flex items-center gap-2 font-display text-sm font-extrabold text-[var(--color-text)]">
+                <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-400" /> Instant Table Confirmation
+              </p>
+              <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
+                Standard table and seating area bookings confirm immediately. Whole venue events are reviewed by our events manager.
+              </p>
+            </div>
+          </div>
+
+          <div className="pub-card p-6">
+            <h2 className="font-display text-base font-extrabold text-[var(--color-text)]">Check Existing Booking</h2>
+            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Enter your reservation reference (e.g. RES-2026-4081).</p>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (lookupRef.trim()) navigate(`/reservations/${encodeURIComponent(lookupRef.trim())}`);
+              }}
+              className="mt-4 flex gap-2"
+            >
+              <input value={lookupRef} onChange={(e) => setLookupRef(e.target.value)} placeholder="RES-2026-4081" className="pub-input" />
+              <button type="submit" aria-label="Look up reservation" className="btn-accent shrink-0 !px-4"><Search size={16} /></button>
+            </form>
+          </div>
         </div>
-      </section>
+      </div>
     </div>
   );
 }

@@ -1,353 +1,245 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChefHat, Leaf, Star, UtensilsCrossed, ArrowRight } from "lucide-react";
-import { cachedGet } from "@/lib/api";
-import type { ApiResponse, MenuCategory, MenuItem } from "@/types/api";
-import SectionHeading from "@/components/public/SectionHeading";
-import LoadingSpinner from "@/components/public/LoadingSpinner";
-import EmptyState from "@/components/public/EmptyState";
-import ErrorState from "@/components/public/ErrorState";
-import { useRestaurantContent } from "@/hooks/useRestaurantContent";
-import { assetUrl } from "@/lib/assetUrl";
+import {
+  ArrowRight,
+  CalendarDays,
+  ChefHat,
+  Clock,
+  Flame,
+  MapPin,
+  ShieldCheck,
+  Truck,
+  UtensilsCrossed,
+} from "lucide-react";
 import HomepageHeroCarousel from "@/components/public/HomepageHeroCarousel";
-
-function formatPrice(price: string): string {
-  const val = parseFloat(price);
-  return isNaN(val) ? `GH₵${price}` : `GH₵${val.toFixed(2)}`;
-}
+import SectionHeading from "@/components/public/SectionHeading";
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import api from "@/lib/api";
+import { formatCedis, getSpiceTileAccent, resolveDishImage } from "@/lib/hospitality";
+import type { ApiResponse, MenuCategory, MenuItem } from "@/types/api";
 
 export default function HomePage() {
   const { content } = useRestaurantContent();
   const [featuredItems, setFeaturedItems] = useState<MenuItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Special Delicacies | Fine Dining & Takeaway";
+    api
+      .get<ApiResponse<MenuCategory[]>>("/menu")
+      .then((res) => {
+        const categories = res.data?.data ?? [];
+        const all = categories.flatMap((c) => c.available_items ?? []);
+        const featured = all.filter((item) => item.is_featured);
+        setFeaturedItems((featured.length > 0 ? featured : all).slice(0, 6));
+      })
+      .catch(() => setFeaturedItems([]));
   }, []);
 
-  useEffect(() => {
-    let ignore = false;
-
-    async function loadMenu() {
-      try {
-        const response = await cachedGet<ApiResponse<MenuCategory[]>>("/menu");
-        if (ignore) return;
-        if (response.data?.success && Array.isArray(response.data.data)) {
-          const categories = response.data.data;
-          // Collect up to 6 items (first 2 from each of first 3 categories, or first 6 overall)
-          const selected: MenuItem[] = [];
-          for (const cat of categories) {
-            const items = cat.available_items || [];
-            for (const item of items) {
-              if (selected.length < 6 && !selected.some((i) => i.id === item.id)) {
-                selected.push(item);
-              }
-            }
-            if (selected.length >= 6) break;
-          }
-          setFeaturedItems(selected);
-        } else {
-          setFeaturedItems([]);
-        }
-      } catch {
-        if (!ignore) {
-          setError("Unable to load featured menu items. Please check your connection.");
-        }
-      } finally {
-        if (!ignore) {
-          setLoading(false);
-        }
-      }
-    }
-
-    loadMenu();
-
-    return () => {
-      ignore = true;
-    };
-  }, []);
-
-  const handleRetry = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await cachedGet<ApiResponse<MenuCategory[]>>("/menu");
-      if (response.data?.success && Array.isArray(response.data.data)) {
-        const categories = response.data.data;
-        const selected: MenuItem[] = [];
-        for (const cat of categories) {
-          const items = cat.available_items || [];
-          for (const item of items) {
-            if (selected.length < 6 && !selected.some((i) => i.id === item.id)) {
-              selected.push(item);
-            }
-          }
-          if (selected.length >= 6) break;
-        }
-        setFeaturedItems(selected);
-      } else {
-        setFeaturedItems([]);
-      }
-    } catch {
-      setError("Unable to load featured menu items. Please check your connection.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const channels = [
+    {
+      to: "/delivery",
+      icon: Truck,
+      eyebrow: "Hot to your door",
+      title: "Delivery & Takeaway",
+      body: "Freshly prepared Ghanaian & Continental favourites dispatched across Accra zones with live tracking.",
+      cta: "Order now",
+      accentIndex: 0,
+    },
+    {
+      to: "/reservations",
+      icon: CalendarDays,
+      eyebrow: "Dine with us",
+      title: "Table & Venue Booking",
+      body: "Reserve a candlelit dining table, Garden Terrace seating, or private whole-venue hosting.",
+      cta: "Reserve table",
+      accentIndex: 2,
+    },
+    {
+      to: "/catering",
+      icon: ChefHat,
+      eyebrow: "Banquets & Offices",
+      title: "Events & Catering",
+      body: "Bespoke catering quotations for weddings, corporate weekly meal plans, and school nutrition kitchens.",
+      cta: "Request quote",
+      accentIndex: 1,
+    },
+  ];
 
   return (
-    <div className="flex flex-col w-full">
-      {/* 1. DATABASE-DRIVEN HERO CAROUSEL */}
+    <div>
       <HomepageHeroCarousel
-        slides={content.hero_items ?? []}
-        title={content.hero_title || "Special Delicacies"}
-        subtitle={content.hero_subtitle || "Fine dining and takeaway crafted with passion, fresh ingredients, and flavours that bring people together."}
-        announcement={content.hero_announcement || "WELCOME TO"}
+        slides={content.hero_items}
+        title={content.hero_title || content.restaurant_name}
+        subtitle={content.hero_subtitle}
+        announcement={content.hero_announcement}
       />
 
-      {/* 2. FEATURES SECTION */}
-      <section className="sd-section bg-[var(--color-background)]">
-        <div className="sd-container">
-          <SectionHeading
-            eyebrow="OUR COMMITMENT"
-            title="Why Choose Special Delicacies"
-            subtitle="Exceptional food prepared with integrity, warmth, and care."
-            centered
-          />
-          <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
-            <div className="sd-card flex flex-col items-center p-6 text-center transition-shadow hover:shadow-[var(--shadow-md)] md:p-8">
-              <div
-                className="w-14 h-14 rounded-full flex items-center justify-center mb-5 shrink-0"
-                style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
+      {/* Quick Service Channels */}
+      <section className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10 py-12 md:py-16">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-6">
+          {channels.map((ch) => {
+            const Icon = ch.icon;
+            const tile = getSpiceTileAccent(ch.accentIndex);
+            return (
+              <Link
+                key={ch.to}
+                to={ch.to}
+                className="pub-card pub-card-hover group p-6 flex flex-col justify-between no-underline"
               >
-                <ChefHat size={28} />
-              </div>
-              <h3 className="text-xl font-bold mb-3" style={{ color: "var(--color-text)" }}>
-                Crafted With Passion
-              </h3>
-              <p className="text-sm md:text-base leading-relaxed" style={{ color: "var(--color-text-secondary)" }}>
-                Every dish is prepared by our skilled chefs using time-honoured techniques and the finest ingredients.
-              </p>
-            </div>
-
-            <div className="sd-card flex flex-col items-center p-6 text-center transition-shadow hover:shadow-[var(--shadow-md)] md:p-8">
-              <div
-                className="w-14 h-14 rounded-full flex items-center justify-center mb-5 shrink-0"
-                style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
-              >
-                <Leaf size={28} />
-              </div>
-              <h3 className="text-xl font-bold mb-3" style={{ color: "var(--color-text)" }}>
-                Fresh Ingredients
-              </h3>
-              <p className="text-sm md:text-base leading-relaxed" style={{ color: "var(--color-text-secondary)" }}>
-                We source fresh, quality ingredients daily to ensure every meal is as nourishing as it is delicious.
-              </p>
-            </div>
-
-            <div className="sd-card flex flex-col items-center p-6 text-center transition-shadow hover:shadow-[var(--shadow-md)] md:p-8">
-              <div
-                className="w-14 h-14 rounded-full flex items-center justify-center mb-5 shrink-0"
-                style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
-              >
-                <Star size={28} />
-              </div>
-              <h3 className="text-xl font-bold mb-3" style={{ color: "var(--color-text)" }}>
-                Memorable Experiences
-              </h3>
-              <p className="text-sm md:text-base leading-relaxed" style={{ color: "var(--color-text-secondary)" }}>
-                From family meals to special occasions, we create moments worth savouring.
-              </p>
-            </div>
-          </div>
+                <div>
+                  <div className="flex items-center justify-between gap-3 mb-4">
+                    <div className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl border ${tile.bg} ${tile.text} ${tile.border}`}>
+                      <Icon size={22} />
+                    </div>
+                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--color-text-secondary)]">
+                      {ch.eyebrow}
+                    </span>
+                  </div>
+                  <h2 className="font-display text-lg font-extrabold text-[var(--color-text)] group-hover:text-[var(--color-accent)] transition-colors">
+                    {ch.title}
+                  </h2>
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)]">
+                    {ch.body}
+                  </p>
+                </div>
+                <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-[var(--color-accent)]">
+                  {ch.cta} <ArrowRight size={15} className="transition-transform group-hover:translate-x-1" />
+                </span>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
-      {/* 3. FEATURED MENU SECTION */}
-      <section className="sd-section bg-[var(--color-surface)] border-y border-[var(--color-border)]">
-        <div className="sd-container">
-          <SectionHeading
-            eyebrow="OUR MENU"
-            title="Taste the Difference"
-            subtitle="A selection of our most beloved dishes."
-            centered
-          />
-
-          <div className="mt-12">
-            {loading && <LoadingSpinner message="Loading our signature dishes..." />}
-            {error && !loading && <ErrorState message={error} onRetry={handleRetry} />}
-            {!loading && !error && featuredItems.length === 0 && (
-              <EmptyState
-                title="Our menu is coming soon"
-                description="We are currently refreshing our kitchen offerings. Check back shortly."
+      {/* Signature Dishes */}
+      {featuredItems.length > 0 && (
+        <section className="border-y border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 py-14 md:py-18">
+          <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-9">
+              <SectionHeading
+                eyebrow="Chef's Selection"
+                title="Signature Dishes"
+                subtitle="Crafted daily from market-fresh Ghanaian produce and house-roasted spice blends."
               />
-            )}
-            {!loading && !error && featuredItems.length > 0 && (
-              <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                  {featuredItems.map((item) => (
-                    <article
-                      key={item.id}
-                      className="sd-card flex flex-col transition-shadow duration-200 hover:shadow-[var(--shadow-md)]"
-                    >
-                      <div className="relative w-full aspect-[4/3] bg-[var(--color-surface-secondary)] overflow-hidden flex items-center justify-center">
-                        {item.image_path ? (
-                          <img
-                            src={assetUrl(item.image_path) ?? undefined}
-                            alt={item.name}
-                            loading="lazy"
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                              const parent = e.currentTarget.parentElement;
-                              if (parent) {
-                                const fallback = parent.querySelector('.img-fallback');
-                                if (fallback) fallback.classList.remove('hidden');
-                              }
-                            }}
-                          />
-                        ) : null}
-                        <div className={`img-fallback flex flex-col items-center justify-center text-[var(--color-text-secondary)] gap-2 ${item.image_path ? 'hidden' : ''}`}>
-                          <UtensilsCrossed size={36} strokeWidth={1.5} />
-                          <span className="text-xs font-medium uppercase tracking-wider">Delicacy</span>
-                        </div>
-                      </div>
-                      <div className="p-5 flex flex-col flex-1">
-                        <div className="flex items-start justify-between gap-2 mb-2">
-                          <h4 className="text-base font-semibold" style={{ color: "var(--color-text)" }}>
-                            {item.name}
-                          </h4>
-                          <span
-                            className="font-bold text-base shrink-0"
-                            style={{ color: "var(--color-accent)" }}
-                          >
-                            {formatPrice(item.price)}
-                          </span>
-                        </div>
-                        <p
-                          className="text-sm line-clamp-2 mt-auto"
-                          style={{ color: "var(--color-text-secondary)" }}
-                        >
-                          {item.description || "A delicious house specialty prepared fresh to order."}
-                        </p>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-
-                <div className="mt-10 flex justify-center">
-                  <Link to="/menu" className="sd-btn sd-btn--primary">
-                    View Full Menu <ArrowRight size={18} />
-                  </Link>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 4. ABOUT SNIPPET */}
-      <section className="sd-section bg-[var(--color-surface-secondary)]">
-        <div className="sd-container">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 items-center">
-            <div>
-              <span
-                className="block mb-2 text-xs font-bold tracking-widest uppercase"
-                style={{ color: "var(--color-accent)" }}
-              >
-                OUR HERITAGE
-              </span>
-              <h2
-                className="text-3xl md:text-4xl font-bold mb-4"
-                style={{ color: "var(--color-text)", letterSpacing: "-0.5px" }}
-              >
-                About Special Delicacies
-              </h2>
-              <p
-                className="text-base md:text-lg mb-4 leading-relaxed"
-                style={{ color: "var(--color-text-secondary)" }}
-              >
-                [PLACEHOLDER] Established with a passion for authentic culinary experiences, Special Delicacies brings together the rich flavors of traditional recipes with modern gastronomic finesse. We take immense pride in creating heartwarming meals that satisfy your palate and soothe your soul.
-              </p>
-              <p
-                className="text-base md:text-lg mb-6 leading-relaxed"
-                style={{ color: "var(--color-text-secondary)" }}
-              >
-                [PLACEHOLDER] Whether you are joining us for a relaxed dine-in evening or picking up a warm takeaway for your family, our commitment to hospitality and culinary excellence remains unwavering.
-              </p>
-              <Link to="/about" className="sd-btn sd-btn--primary">
-                Our Story <ArrowRight size={18} />
+              <Link to="/menu" className="btn-accent self-start md:self-auto">
+                <UtensilsCrossed size={16} /> View Full Menu
               </Link>
             </div>
 
-            <div className="w-full aspect-[4/3] rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-sm flex flex-col items-center justify-center text-center p-8">
-              <UtensilsCrossed
-                size={48}
-                strokeWidth={1.5}
-                className="mb-3"
-                style={{ color: "var(--color-accent)" }}
-              />
-              <span className="font-semibold text-base" style={{ color: "var(--color-text)" }}>
-                Restaurant Image [Placeholder]
-              </span>
-              <span className="text-xs mt-1" style={{ color: "var(--color-text-secondary)" }}>
-                Authentic atmosphere and culinary excellence
-              </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {featuredItems.map((item) => {
+                const imgSrc = resolveDishImage(item.image_url, item.menu_category_id, item.slug);
+                return (
+                  <article
+                    key={item.id}
+                    className="pub-card pub-card-hover overflow-hidden flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--color-surface-secondary)]">
+                        <img
+                          src={imgSrc}
+                          alt={item.name}
+                          loading="lazy"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = "/images/hero-jollof.jpg";
+                          }}
+                          className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/65 to-transparent" />
+                        <span className="tabular-nums absolute bottom-3 right-3 rounded-full bg-white/95 dark:bg-[#1E1916]/95 px-3 py-1 text-xs font-extrabold text-[var(--color-accent)] shadow-md">
+                          {formatCedis(item.price)}
+                        </span>
+                        {item.preparation_time_minutes && (
+                          <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs">
+                            <Clock size={11} /> ~{item.preparation_time_minutes} min
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-5 pb-3">
+                        <h3 className="font-display text-lg font-extrabold text-[var(--color-text)] leading-snug">
+                          {item.name}
+                        </h3>
+                        <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)] line-clamp-2">
+                          {item.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="px-5 pb-5 pt-3 flex items-center justify-between gap-2 border-t border-[var(--color-border)]/70">
+                      <div className="flex flex-wrap gap-1.5">
+                        {(item.dietary_tags ?? []).slice(0, 2).map((tag) => (
+                          <span
+                            key={tag}
+                            className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-accent)]"
+                          >
+                            <Flame size={10} /> {tag}
+                          </span>
+                        ))}
+                      </div>
+                      <Link
+                        to="/delivery"
+                        className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--color-accent)] hover:underline no-underline shrink-0"
+                      >
+                        Order Dish <ArrowRight size={13} />
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
-      {/* 5. GALLERY TEASER */}
-      <section className="sd-section bg-[var(--color-background)]">
-        <div className="sd-container">
-          <SectionHeading
-            eyebrow="GALLERY"
-            title="Moments & Flavours"
-            subtitle="A glimpse into the Special Delicacies experience."
-            centered
-          />
-          {content.gallery_items.length > 0 ? (
-            <div className="mt-12 grid grid-cols-2 gap-4 md:grid-cols-4">
-              {content.gallery_items.slice(0, 4).map((item) => (
-                <Link key={item.id} to="/gallery" className="group relative aspect-square overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm">
-                  <img src={assetUrl(item.image_url ?? null) ?? undefined} alt={item.title} loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none" />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-3 pt-12 text-left text-white sm:p-4 sm:pt-16">
-                    <span className="block text-xs font-bold sm:text-sm">{item.title}</span>
-                    <span className="mt-1 line-clamp-2 block text-[10px] text-white/80 sm:text-xs">{item.description}</span>
-                  </div>
-                </Link>
-              ))}
+      {/* Hospitality Info & Heritage */}
+      <section className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10 py-14 md:py-16">
+        <div className="pub-card overflow-hidden p-6 sm:p-8 md:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-6">
+            <SectionHeading
+              eyebrow="Our Heritage"
+              title="Warm Hospitality, Every Day"
+              subtitle={content.about_story}
+            />
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link to="/track-order" className="btn-ghost">
+                Track an Order
+              </Link>
+              <Link to="/account" className="btn-accent">
+                Customer Portal
+              </Link>
             </div>
-          ) : (
-            <p className="mt-8 text-center text-sm text-[var(--color-text-secondary)]">New moments from our kitchen will appear here soon.</p>
-          )}
-          <div className="mt-8 flex justify-center">
-            <Link to="/gallery" className="sd-btn sd-btn--secondary">
-              View Full Gallery <ArrowRight size={16} />
-            </Link>
           </div>
-        </div>
-      </section>
 
-      {/* 6. CTA SECTION */}
-      <section className="sd-section bg-[var(--color-primary)] text-center text-[var(--color-on-primary)]">
-        <div className="sd-container flex flex-col items-center">
-          <span className="sd-eyebrow">Visit us</span>
-          <h2 className="sd-headline-lg mt-2 text-[var(--color-on-primary)]">
-            Ready to Experience Special Delicacies?
-          </h2>
-          <p className="sd-body-lg mt-3 max-w-xl text-[var(--color-on-primary)] opacity-80">
-            Visit us today, order your favourite takeaway, or reach out to reserve your table.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link to="/menu" className="sd-btn sd-btn--primary sd-btn--lg">
-              View Menu
-            </Link>
-            <Link to="/contact" className="sd-btn sd-btn--secondary sd-btn--lg">
-              Contact Us
-            </Link>
+          <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] p-5">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300 mb-3">
+                <Clock size={18} />
+              </span>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                Opening Hours
+              </p>
+              <p className="mt-1 text-sm font-bold text-[var(--color-text)]">{content.opening_hours_days}</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] p-5">
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 mb-3">
+                <MapPin size={18} />
+              </span>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                Accra Dining Room
+              </p>
+              <p className="mt-1 text-sm font-bold text-[var(--color-text)]">{content.restaurant_address}</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] p-5 sm:col-span-2 flex items-start gap-4">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+                <ShieldCheck size={20} />
+              </span>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                  Our Promise
+                </p>
+                <p className="mt-1 text-sm font-bold text-[var(--color-text)]">{content.about_mission}</p>
+              </div>
+            </div>
           </div>
         </div>
       </section>

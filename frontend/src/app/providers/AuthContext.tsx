@@ -44,7 +44,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [token]);
 
   const refreshUser = useCallback(async () => {
-    getSessionToken();
+    const existingToken = getSessionToken();
+    if (!existingToken) {
+      localStorage.removeItem("special_delicacies_user");
+      setToken(null);
+      setUser(null);
+      setLoading(false);
+      return;
+    }
 
     try {
       const resp = await api.get<ApiResponse<AuthUser>>("/auth/me");

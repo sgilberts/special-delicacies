@@ -1,14 +1,17 @@
 import { Link } from "react-router-dom";
-import { MapPin, Phone, Mail, Clock, ArrowUpRight } from "lucide-react";
+import { MapPin, Phone, Mail, Clock, Utensils, ArrowUpRight } from "lucide-react";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 
 const quickLinks = [
   { to: "/", label: "Home" },
-  { to: "/menu", label: "Our Menu" },
+  { to: "/menu", label: "Explore Menu" },
+  { to: "/delivery", label: "Delivery & Takeaway" },
+  { to: "/reservations", label: "Reservations" },
+  { to: "/catering", label: "Event Catering" },
+  { to: "/track-order", label: "Track Order" },
   { to: "/gallery", label: "Gallery" },
-  { to: "/about", label: "About Us" },
-  { to: "/contact", label: "Contact" },
+  { to: "/about", label: "About & Contact" },
 ];
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -16,53 +19,73 @@ const CURRENT_YEAR = new Date().getFullYear();
 export default function PublicFooter() {
   const { content } = useRestaurantContent();
   const logoUrl = assetUrl(content.restaurant_logo);
+  const brandName = content.restaurant_name || "Special Delicacies";
 
   return (
-    <footer className="mt-auto border-t border-[var(--color-border)] bg-[var(--color-surface-secondary)]">
-      <div className="sd-container py-12 md:py-16">
-        <div className="grid grid-cols-1 gap-10 md:grid-cols-2 lg:grid-cols-4">
+    <footer
+      className="relative mt-auto border-t text-[#F5EFE6]"
+      style={{
+        background: "#1B1410",
+        borderColor: "var(--color-border)",
+      }}
+    >
+      <div
+        className="h-1 w-full"
+        style={{ background: "var(--gradient-sunset-spice)" }}
+        aria-hidden="true"
+      />
+      <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10 py-12 md:py-16">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-12 gap-10">
           {/* Brand */}
-          <div className="lg:col-span-1">
-            <Link to="/" className="mb-4 flex items-center gap-2.5 no-underline" style={{ color: "inherit" }}>
+          <div className="lg:col-span-5">
+            <div className="flex items-center gap-3 mb-4">
               {logoUrl ? (
-                <img src={logoUrl} alt="" className="h-10 w-10 rounded-[var(--radius-md)] object-contain" />
+                <img src={logoUrl} alt={brandName} className="h-11 w-11 rounded-xl object-cover border border-white/15" />
               ) : (
                 <span
-                  className="grid h-10 w-10 place-items-center rounded-[var(--radius-md)] font-display text-sm font-extrabold"
-                  style={{ backgroundImage: "var(--gradient-sunset-spice)", color: "var(--color-on-accent)" }}
-                  aria-hidden="true"
+                  className="grid h-11 w-11 place-items-center rounded-xl text-white shadow-md"
+                  style={{ background: "var(--gradient-sunset-spice)" }}
                 >
-                  SD
+                  <Utensils size={20} />
                 </span>
               )}
-              <span className="flex flex-col leading-none">
-                <span className="sd-eyebrow" style={{ fontSize: "9px", letterSpacing: "0.22em" }}>Special</span>
-                <span className="font-display text-xl font-extrabold tracking-[-0.4px]" style={{ color: "var(--color-text)" }}>
-                  {content.restaurant_name || "Delicacies"}
+              <div>
+                <span className="block text-[10px] font-bold tracking-[0.22em] uppercase text-[#E3B873]">
+                  Accra · Fine Dining &amp; Delivery
                 </span>
-              </span>
-            </Link>
-            <p className="sd-body max-w-xs text-[var(--color-text-secondary)]">
-              Fine dining and takeaway crafted with passion, fresh ingredients, and flavours that bring people together.
+                <span className="font-display block text-2xl font-extrabold tracking-tight text-white">
+                  {brandName}
+                </span>
+              </div>
+            </div>
+            <p className="text-sm leading-relaxed text-[#C9BEB3] max-w-md">
+              Authentic Ghanaian &amp; Continental cuisine crafted with seasonal ingredients, served in our warm Accra dining room or delivered piping hot to your doorstep.
             </p>
-            <Link
-              to="/delivery"
-              className="sd-btn sd-btn--primary sd-btn--sm mt-5"
-            >
-              Order delivery
-              <ArrowUpRight size={15} aria-hidden="true" />
-            </Link>
+            <div className="mt-6 flex flex-wrap gap-2.5">
+              <Link to="/delivery" className="btn-accent !px-4 !py-2 !text-xs">
+                Order Online
+                <ArrowUpRight size={14} />
+              </Link>
+              <Link
+                to="/reservations"
+                className="inline-flex min-h-10 items-center gap-2 rounded-full border border-white/20 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:bg-white/10 transition-colors no-underline"
+              >
+                Book a Table
+              </Link>
+            </div>
           </div>
 
           {/* Quick Links */}
-          <div>
-            <h3 className="sd-label-sm mb-4 uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">Explore</h3>
-            <ul className="space-y-1">
+          <div className="lg:col-span-3">
+            <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#E3B873] mb-4">
+              Discover
+            </h3>
+            <ul className="grid grid-cols-2 md:grid-cols-1 gap-y-2.5 gap-x-4">
               {quickLinks.map(({ to, label }) => (
                 <li key={to}>
                   <Link
                     to={to}
-                    className="inline-flex min-h-9 items-center text-sm font-medium text-[var(--color-text-secondary)] no-underline transition-colors hover:text-[var(--color-accent)]"
+                    className="text-sm text-[#C9BEB3] hover:text-white transition-colors no-underline"
                   >
                     {label}
                   </Link>
@@ -71,63 +94,53 @@ export default function PublicFooter() {
             </ul>
           </div>
 
-          {/* Visit */}
-          <div>
-            <h3 className="sd-label-sm mb-4 uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">Visit us</h3>
-            <ul className="space-y-3">
+          {/* Contact Info */}
+          <div className="lg:col-span-4">
+            <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#E3B873] mb-4">
+              Visit &amp; Contact
+            </h3>
+            <ul className="space-y-3.5 text-sm text-[#C9BEB3]">
               <li className="flex items-start gap-3">
-                <MapPin size={16} strokeWidth={1.8} className="mt-0.5 flex-shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
-                <span className="sd-body text-[var(--color-text-secondary)]">
-                  {content.restaurant_address || "100 Gourmet Boulevard, Culinary Quarter"}
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[#E3B873]">
+                  <MapPin size={15} />
+                </span>
+                <span className="pt-1">
+                  {content.restaurant_address || "100 Gourmet Boulevard, Culinary Quarter, Accra"}
                 </span>
               </li>
+              <li className="flex items-center gap-3">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[#E3B873]">
+                  <Phone size={15} />
+                </span>
+                <span>{content.restaurant_phone || "+233 30 123 4567"}</span>
+              </li>
+              <li className="flex items-center gap-3">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[#E3B873]">
+                  <Mail size={15} />
+                </span>
+                <span>{content.restaurant_email || "contact@special-delicacies.local"}</span>
+              </li>
               <li className="flex items-start gap-3">
-                <Clock size={16} strokeWidth={1.8} className="mt-0.5 flex-shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
-                <span className="sd-body text-[var(--color-text-secondary)]">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[#E3B873]">
+                  <Clock size={15} />
+                </span>
+                <span className="pt-1">
                   {content.opening_hours_days || "Monday – Sunday: 11:00 AM – 10:00 PM"}
                 </span>
               </li>
             </ul>
           </div>
-
-          {/* Contact */}
-          <div>
-            <h3 className="sd-label-sm mb-4 uppercase tracking-[0.14em] text-[var(--color-text-secondary)]">Talk to us</h3>
-            <ul className="space-y-3">
-              <li className="flex items-center gap-3">
-                <Phone size={16} strokeWidth={1.8} className="flex-shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
-                <a
-                  href={`tel:${(content.restaurant_phone || "+233301234567").replace(/\s/g, "")}`}
-                  className="sd-body text-[var(--color-text-secondary)] no-underline hover:text-[var(--color-accent)]"
-                >
-                  {content.restaurant_phone || "+233 30 123 4567"}
-                </a>
-              </li>
-              <li className="flex items-center gap-3">
-                <Mail size={16} strokeWidth={1.8} className="flex-shrink-0 text-[var(--color-accent)]" aria-hidden="true" />
-                <a
-                  href={`mailto:${content.restaurant_email || "contact@special-delicacies.local"}`}
-                  className="sd-body break-all text-[var(--color-text-secondary)] no-underline hover:text-[var(--color-accent)]"
-                >
-                  {content.restaurant_email || "contact@special-delicacies.local"}
-                </a>
-              </li>
-            </ul>
-          </div>
         </div>
 
-        <div className="mt-10 flex flex-col items-center justify-between gap-4 border-t border-[var(--color-border)] pt-6 md:flex-row">
-          <p className="sd-label-sm text-[var(--color-text-secondary)]">
-            © {CURRENT_YEAR} {content.restaurant_name || "Special Delicacies"}. All rights reserved.
-          </p>
-          <div className="flex items-center gap-4 text-xs text-[var(--color-text-secondary)]">
-            <span>Fine Dining &amp; Takeaway</span>
-            <span aria-hidden="true">•</span>
-            <Link
-              to="/admin"
-              className="inline-flex min-h-9 items-center rounded-full px-2 font-semibold no-underline transition-colors hover:text-[var(--color-accent)]"
-            >
-              Staff Portal
+        <div className="mt-10 pt-6 border-t border-white/10 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#A79B8F]">
+          <p>© {CURRENT_YEAR} {brandName}. Crafted in Accra.</p>
+          <div className="flex items-center gap-4">
+            <Link to="/account" className="hover:text-white transition-colors no-underline">
+              Customer Portal
+            </Link>
+            <span>&bull;</span>
+            <Link to="/admin" className="hover:text-[#E3B873] transition-colors no-underline font-semibold">
+              Staff &amp; Admin Portal
             </Link>
           </div>
         </div>
