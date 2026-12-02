@@ -5,7 +5,7 @@ import { z } from "zod";
 import axios from "axios";
 import { MapPin, Phone, Mail, Clock, CheckCircle2, AlertTriangle, Send } from "lucide-react";
 import api from "@/lib/api";
-import SectionHeading from "@/components/public/SectionHeading";
+import PageHeader from "@/components/public/PageHeader";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 
 const contactSchema = z.object({
@@ -65,27 +65,18 @@ export default function ContactPage() {
   return (
     <div className="flex flex-col w-full min-h-screen">
       {/* 1. PAGE HEADER */}
-      <section className="section-padding-sm bg-[var(--color-surface)] border-b border-[var(--color-border)]">
-        <div className="section-container text-center">
-          <SectionHeading
-            eyebrow="CONNECT WITH US"
-            title="Contact Us"
-            subtitle="Have a question, feedback, or special reservation request? We would love to hear from you."
-            centered
-          />
-          <div
-            className="w-20 h-1 mx-auto mt-5 rounded-full"
-            style={{ background: "var(--color-accent)" }}
-          />
-        </div>
-      </section>
+      <PageHeader
+        eyebrow="Connect with us"
+        title="Contact Us"
+        subtitle="Have a question, feedback, or special reservation request? We would love to hear from you."
+      />
 
       {/* 2. MAIN CONTENT (TWO-COLUMN DESKTOP, STACKED MOBILE) */}
-      <section className="section-padding bg-[var(--color-background)]">
-        <div className="section-container">
+      <section className="sd-section bg-[var(--color-background)]">
+        <div className="sd-container">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             {/* LEFT COLUMN: CONTACT FORM */}
-            <div className="lg:col-span-7 pub-card p-6 md:p-8">
+            <div className="lg:col-span-7 sd-panel">
               {isSuccess ? (
                 <div className="py-12 flex flex-col items-center text-center">
                   <div
@@ -106,7 +97,7 @@ export default function ContactPage() {
                   <button
                     type="button"
                     onClick={() => setIsSuccess(false)}
-                    className="btn-accent min-h-[44px]"
+                    className="sd-btn sd-btn--primary"
                   >
                     Send Another Message
                   </button>
@@ -138,92 +129,92 @@ export default function ContactPage() {
 
                   {/* Name */}
                   <div>
-                    <label htmlFor="name" className="pub-label">
+                    <label htmlFor="name" className="sd-field-label">
                       Full Name <span style={{ color: "var(--color-danger)" }}>*</span>
                     </label>
                     <input
                       id="name"
                       type="text"
                       placeholder="e.g. Ama Mensah"
-                      className={`pub-input ${form.formState.errors.name ? "pub-input--error" : ""}`}
+                      className={`sd-input ${form.formState.errors.name ? "border-[var(--color-danger)]" : ""}`}
                       {...form.register("name")}
                       disabled={isSubmitting}
                     />
                     {form.formState.errors.name && (
-                      <p className="pub-field-error">{form.formState.errors.name.message}</p>
+                      <p className="sd-error">{form.formState.errors.name.message}</p>
                     )}
                   </div>
 
                   {/* Email & Phone Grid */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                     <div>
-                      <label htmlFor="email" className="pub-label">
+                      <label htmlFor="email" className="sd-field-label">
                         Email Address <span style={{ color: "var(--color-danger)" }}>*</span>
                       </label>
                       <input
                         id="email"
                         type="email"
                         placeholder="you@example.com"
-                        className={`pub-input ${form.formState.errors.email ? "pub-input--error" : ""}`}
+                        className={`sd-input ${form.formState.errors.email ? "border-[var(--color-danger)]" : ""}`}
                         {...form.register("email")}
                         disabled={isSubmitting}
                       />
                       {form.formState.errors.email && (
-                        <p className="pub-field-error">{form.formState.errors.email.message}</p>
+                        <p className="sd-error">{form.formState.errors.email.message}</p>
                       )}
                     </div>
 
                     <div>
-                      <label htmlFor="phone" className="pub-label">
+                      <label htmlFor="phone" className="sd-field-label">
                         Phone Number <span className="text-xs font-normal text-[var(--color-text-secondary)]">(Optional)</span>
                       </label>
                       <input
                         id="phone"
                         type="tel"
                         placeholder="e.g. +233 24 000 0000"
-                        className={`pub-input ${form.formState.errors.phone ? "pub-input--error" : ""}`}
+                        className={`sd-input ${form.formState.errors.phone ? "border-[var(--color-danger)]" : ""}`}
                         {...form.register("phone")}
                         disabled={isSubmitting}
                       />
                       {form.formState.errors.phone && (
-                        <p className="pub-field-error">{form.formState.errors.phone.message}</p>
+                        <p className="sd-error">{form.formState.errors.phone.message}</p>
                       )}
                     </div>
                   </div>
 
                   {/* Subject */}
                   <div>
-                    <label htmlFor="subject" className="pub-label">
+                    <label htmlFor="subject" className="sd-field-label">
                       Subject <span style={{ color: "var(--color-danger)" }}>*</span>
                     </label>
                     <input
                       id="subject"
                       type="text"
                       placeholder="e.g. Table Reservation / General Inquiry"
-                      className={`pub-input ${form.formState.errors.subject ? "pub-input--error" : ""}`}
+                      className={`sd-input ${form.formState.errors.subject ? "border-[var(--color-danger)]" : ""}`}
                       {...form.register("subject")}
                       disabled={isSubmitting}
                     />
                     {form.formState.errors.subject && (
-                      <p className="pub-field-error">{form.formState.errors.subject.message}</p>
+                      <p className="sd-error">{form.formState.errors.subject.message}</p>
                     )}
                   </div>
 
                   {/* Message */}
                   <div>
-                    <label htmlFor="message" className="pub-label">
+                    <label htmlFor="message" className="sd-field-label">
                       Message <span style={{ color: "var(--color-danger)" }}>*</span>
                     </label>
                     <textarea
                       id="message"
                       rows={5}
                       placeholder="Write your message or inquiry here..."
-                      className={`pub-input resize-y ${form.formState.errors.message ? "pub-input--error" : ""}`}
+                      className={`sd-input resize-y ${form.formState.errors.message ? "border-[var(--color-danger)]" : ""}`}
                       {...form.register("message")}
                       disabled={isSubmitting}
                     />
                     {form.formState.errors.message && (
-                      <p className="pub-field-error">{form.formState.errors.message.message}</p>
+                      <p className="sd-error">{form.formState.errors.message.message}</p>
                     )}
                   </div>
 
@@ -232,7 +223,7 @@ export default function ContactPage() {
                     <button
                       type="submit"
                       disabled={isSubmitting}
-                      className="btn-accent w-full sm:w-auto min-h-[44px] justify-center"
+                      className="sd-btn sd-btn--primary sd-btn--lg w-full sm:w-auto"
                     >
                       {isSubmitting ? (
                         <>Sending...</>
@@ -260,7 +251,7 @@ export default function ContactPage() {
 
               {/* Info Cards */}
               <div className="space-y-4">
-                <div className="pub-card p-5 flex items-start gap-4">
+                <div className="sd-card flex items-start gap-4 p-5">
                   <div
                     className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
                     style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -280,7 +271,7 @@ export default function ContactPage() {
                   </div>
                 </div>
 
-                <div className="pub-card p-5 flex items-start gap-4">
+                <div className="sd-card flex items-start gap-4 p-5">
                   <div
                     className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
                     style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -300,7 +291,7 @@ export default function ContactPage() {
                   </div>
                 </div>
 
-                <div className="pub-card p-5 flex items-start gap-4">
+                <div className="sd-card flex items-start gap-4 p-5">
                   <div
                     className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
                     style={{ background: "var(--color-surface-secondary)", color: "var(--color-accent)" }}
@@ -321,7 +312,7 @@ export default function ContactPage() {
                 </div>
 
                 {/* Opening Hours */}
-                <div className="pub-card p-5">
+                <div className="sd-card p-5">
                   <div className="flex items-center gap-3 mb-4">
                     <div
                       className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"

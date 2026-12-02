@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { UtensilsCrossed } from "lucide-react";
 import { cachedGet } from "@/lib/api";
 import type { ApiResponse, MenuCategory, MenuItem } from "@/types/api";
-import SectionHeading from "@/components/public/SectionHeading";
+import PageHeader from "@/components/public/PageHeader";
 import LoadingSpinner from "@/components/public/LoadingSpinner";
 import EmptyState from "@/components/public/EmptyState";
 import ErrorState from "@/components/public/ErrorState";
@@ -91,37 +91,28 @@ export default function MenuPage() {
   return (
     <div className="flex flex-col w-full min-h-screen">
       {/* 1. PAGE HEADER */}
-      <section className="section-padding-sm bg-[var(--color-surface)] border-b border-[var(--color-border)]">
-        <div className="section-container text-center">
-          <SectionHeading
-            eyebrow="CULINARY DELIGHTS"
-            title="Our Menu"
-            subtitle="Carefully prepared dishes to satisfy every craving, from authentic local flavors to chef specialties."
-            centered
-          />
-          <Link to="/delivery" className="btn-accent inline-flex items-center justify-center mt-5 px-6 py-3 rounded-xl font-bold text-sm min-h-[46px]">
+      <PageHeader
+        eyebrow="Culinary delights"
+        title="Our Menu"
+        subtitle="Carefully prepared dishes to satisfy every craving, from authentic local flavors to chef specialties."
+        actions={
+          <Link to="/delivery" className="sd-btn sd-btn--primary sd-btn--lg">
             Order for delivery
           </Link>
-          <div
-            className="w-20 h-1 mx-auto mt-5 rounded-full"
-            style={{ background: "var(--color-accent)" }}
-          />
-        </div>
-      </section>
+        }
+      />
 
       {/* 2. CATEGORY NAV (STICKY / HORIZONTAL SCROLL) */}
       {!loading && !error && activeCategories.length > 0 && (
-        <section className="sticky top-0 z-20 bg-[var(--color-background)]/95 backdrop-blur-md border-b border-[var(--color-border)] py-3">
-          <div className="section-container">
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar md:justify-center md:flex-wrap py-1">
+        <section className="sd-glass sticky top-0 z-20 border-b border-[var(--color-border)]">
+          <div className="sd-container py-3">
+            <div className="sd-tabs" role="tablist" aria-label="Menu categories">
               <button
                 type="button"
+                role="tab"
+                aria-selected={selectedCategoryId === null}
                 onClick={() => setSelectedCategoryId(null)}
-                className={`min-h-[44px] px-5 py-2.5 rounded-full text-sm font-semibold transition-all shrink-0 ${
-                  selectedCategoryId === null
-                    ? "bg-[var(--color-accent)] text-white shadow-sm"
-                    : "btn-ghost"
-                }`}
+                className="sd-tab"
               >
                 All
               </button>
@@ -130,12 +121,10 @@ export default function MenuPage() {
                 <button
                   key={cat.id}
                   type="button"
+                  role="tab"
+                  aria-selected={selectedCategoryId === cat.id}
                   onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`min-h-[44px] px-5 py-2.5 rounded-full text-sm font-semibold transition-all shrink-0 ${
-                    selectedCategoryId === cat.id
-                      ? "bg-[var(--color-accent)] text-white shadow-sm"
-                      : "btn-ghost"
-                  }`}
+                  className="sd-tab"
                 >
                   {cat.name}
                 </button>
@@ -146,8 +135,8 @@ export default function MenuPage() {
       )}
 
       {/* 3. MENU CONTENT / GRID */}
-      <section className="section-padding flex-1 bg-[var(--color-background)]">
-        <div className="section-container">
+      <section className="sd-section flex-1 bg-[var(--color-background)]">
+        <div className="sd-container">
           {loading && <LoadingSpinner message="Loading our fresh menu items..." />}
 
           {error && !loading && <ErrorState message={error} onRetry={handleRetry} />}
@@ -168,7 +157,7 @@ export default function MenuPage() {
           )}
 
           {!loading && !error && totalAvailableItemsCount > 0 && (
-            <div className="space-y-12">
+            <div className="space-y-10 md:space-y-12">
               {displayedCategories.map((category) => {
                 const items: MenuItem[] = category.available_items || [];
                 if (items.length === 0) return null;
@@ -179,10 +168,7 @@ export default function MenuPage() {
                     {selectedCategoryId === null && (
                       <div className="flex flex-col md:flex-row md:items-baseline justify-between border-b border-[var(--color-border)] pb-3 gap-2">
                         <div>
-                          <h3
-                            className="text-2xl font-bold tracking-tight"
-                            style={{ color: "var(--color-text)" }}
-                          >
+                          <h3 className="sd-headline-md" style={{ color: "var(--color-text)" }}>
                             {category.name}
                           </h3>
                           {category.description && (
@@ -194,24 +180,18 @@ export default function MenuPage() {
                             </p>
                           )}
                         </div>
-                        <span
-                          className="text-xs font-semibold uppercase tracking-wider px-3 py-1 rounded-full self-start md:self-auto"
-                          style={{
-                            background: "var(--color-surface-secondary)",
-                            color: "var(--color-accent)",
-                          }}
-                        >
+                        <span className="sd-chip self-start md:self-auto">
                           {items.length} {items.length === 1 ? "item" : "items"}
                         </span>
                       </div>
                     )}
 
                     {/* Items Grid */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
                       {items.map((item) => (
                         <article
                           key={item.id}
-                          className="pub-card flex flex-col transition-all duration-200 hover:-translate-y-1 hover:shadow-md"
+                          className="sd-card flex flex-col transition-all duration-200 hover:-translate-y-1 hover:shadow-md"
                         >
                           {/* Image area */}
                           <div className="relative w-full aspect-[4/3] bg-[var(--color-surface-secondary)] overflow-hidden flex items-center justify-center">
