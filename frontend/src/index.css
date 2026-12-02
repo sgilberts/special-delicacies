@@ -1251,6 +1251,9 @@ button[class*="bg-amber-"], a[class*="bg-amber-"] {
   appearance: none;
 }
 .sd-textarea { min-height: 96px; resize: vertical; }
+/* Inputs with a leading/trailing icon keep clear of the icon. */
+.sd-input--icon { padding-left: 44px; }
+.sd-input--icon-end { padding-right: 44px; }
 .sd-input::placeholder,
 .sd-textarea::placeholder { color: var(--color-text-secondary); opacity: 0.75; }
 .sd-input:focus,
@@ -1260,7 +1263,10 @@ button[class*="bg-amber-"], a[class*="bg-amber-"] {
   border-color: var(--color-accent);
   box-shadow: 0 0 0 3px var(--color-focus-ring);
 }
-.sd-input[aria-invalid="true"] { border-color: var(--color-danger); }
+.sd-input[aria-invalid="true"],
+.sd-input--error,
+.sd-textarea--error,
+.sd-select--error { border-color: var(--color-danger); }
 .sd-hint { font-size: 12px; color: var(--color-text-secondary); }
 .sd-error { font-size: 12px; color: var(--color-danger); }
 

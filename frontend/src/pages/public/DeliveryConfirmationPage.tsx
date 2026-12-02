@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import PageHeader from "@/components/public/PageHeader";
 import { useParams, useLocation, Link } from "react-router-dom";
 import {
   CheckCircle2,
@@ -98,33 +99,36 @@ function StatusBadge({ status }: { status: string }) {
 function MinimalConfirmation({ orderNumber }: { orderNumber: string }) {
   const { content } = useRestaurantContent();
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-stone-950 flex flex-col items-center justify-center px-4 py-16">
-      <div className="max-w-md w-full bg-white dark:bg-stone-800 rounded-2xl shadow-md border border-stone-200 dark:border-stone-700 p-8 text-center">
+    <div className="flex min-h-screen flex-col items-center justify-center bg-[var(--color-background)] px-4 py-16">
+      <div className="mb-6 text-center">
+        <span className="sd-eyebrow">Order confirmed</span>
+        <h1 className="sd-display mt-2 text-[var(--color-text)]">Thank you</h1>
+      </div>
+      <div className="sd-card sd-card--raised w-full max-w-md p-6 text-center sm:p-8">
         <div className="flex justify-center mb-5">
-          <div className="w-20 h-20 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-            <CheckCircle2 size={44} className="text-green-500" />
+          <div className="w-20 h-20 rounded-full bg-[var(--color-surface-secondary)] flex items-center justify-center">
+            <CheckCircle2 size={44} className="text-[var(--color-success)]" />
           </div>
         </div>
 
-        <h1 className="text-2xl font-bold text-stone-900 dark:text-stone-100 mb-2">
+        <h1 className="text-2xl font-bold text-[var(--color-text)] mb-2">
           {content.restaurant_name} · Order Placed!
         </h1>
 
         <div
-          className="inline-block px-4 py-1.5 rounded-full text-sm font-bold mb-5"
-          style={{ backgroundColor: "var(--color-primary)", color: "var(--color-highlight)" }}
+          className="mb-5 inline-block rounded-full bg-[var(--color-primary)] px-4 py-1.5 text-sm font-bold text-[var(--color-highlight)]"
         >
           {orderNumber}
         </div>
 
-        <div className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 mb-6">
-          <Banknote size={18} className="text-green-600 dark:text-green-400" />
-          <span className="font-semibold text-green-800 dark:text-green-300 text-sm">
+        <div className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)] mb-6">
+          <Banknote size={18} className="text-[var(--color-success)]" />
+          <span className="font-semibold text-[var(--color-success)] text-sm">
             Pay on Delivery
           </span>
         </div>
 
-        <p className="text-stone-500 dark:text-stone-400 text-sm mb-6 leading-relaxed">
+        <p className="text-[var(--color-text-secondary)] text-sm mb-6 leading-relaxed">
           Your order has been received. Our team will contact you to confirm your order
           and arrange delivery. Please have your phone available.
         </p>
@@ -132,13 +136,13 @@ function MinimalConfirmation({ orderNumber }: { orderNumber: string }) {
         <div className="flex flex-col sm:flex-row gap-3">
           <Link
             to="/"
-            className="flex-1 py-2.5 px-4 rounded-xl font-semibold text-sm border border-stone-300 dark:border-stone-600 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-700 transition-colors text-center"
+            className="sd-btn sd-btn--secondary flex-1"
           >
             Back to Home
           </Link>
           <Link
             to="/delivery"
-            className="flex-1 py-2.5 px-4 rounded-xl font-semibold text-sm text-white transition-opacity hover:opacity-90 text-center"
+            className="sd-btn sd-btn--primary flex-1"
             style={{ backgroundColor: "var(--color-primary)" }}
           >
             Order More Food
@@ -158,49 +162,45 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
   const total = parseFloat(order.total);
 
   return (
-    <div className="min-h-screen bg-stone-50 dark:bg-stone-950 pb-16">
+    <div className="flex min-h-screen flex-col bg-[var(--color-background)]">
       {/* Header */}
-      <header
-        className="shadow-md"
-        style={{ backgroundColor: "var(--color-primary)" }}
-      >
-        <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between">
-          <Link
-            to="/"
-            className="flex items-center gap-2 text-sm text-stone-300 hover:text-white transition-colors"
-          >
-            <ArrowLeft size={16} />
+      <header className="sd-glass sticky top-0 z-40 border-b border-[var(--color-border)]">
+        <div className="sd-container flex h-16 items-center justify-between gap-3">
+          <Link to="/" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={16} aria-hidden="true" />
             Home
           </Link>
           <div className="flex items-center gap-2">
-            <UtensilsCrossed size={18} className="text-amber-400" />
+            <UtensilsCrossed size={18} className="text-[var(--color-accent)]" />
             {content.restaurant_logo && <img src={assetUrl(content.restaurant_logo) ?? undefined} alt={content.restaurant_name} className="h-8 w-8 rounded-lg object-contain" />}
             <span className="text-white font-semibold text-sm hidden sm:block">{content.restaurant_name}</span>
           </div>
-          <Link
-            to="/delivery"
-            className="flex items-center gap-1.5 text-sm text-stone-300 hover:text-white transition-colors"
-          >
-            <ShoppingBag size={16} />
-            <span className="hidden sm:inline">Order Again</span>
+          <Link to="/delivery" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ShoppingBag size={16} aria-hidden="true" />
+            <span className="hidden sm:inline">Order again</span>
           </Link>
         </div>
       </header>
 
-      <div className="max-w-2xl mx-auto px-4 py-8 space-y-5">
+      <PageHeader
+        eyebrow="Order confirmed"
+        title="Order placed successfully"
+        subtitle={`Thank you, ${order.customer_name}! Your delivery is on its way.`}
+      />
+
+      <section className="sd-section-tight flex-1">
+        <div className="sd-container">
+          <div className="mx-auto w-full max-w-2xl space-y-5">
         {/* Success hero */}
-        <div className="bg-white dark:bg-stone-800 rounded-2xl shadow-sm border border-stone-200 dark:border-stone-700 p-8 text-center">
+        <div className="sd-card p-6 text-center sm:p-8">
           <div className="flex justify-center mb-5">
-            <div className="w-20 h-20 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-              <CheckCircle2 size={44} className="text-green-500" />
+            <div className="w-20 h-20 rounded-full bg-[var(--color-surface-secondary)] flex items-center justify-center">
+              <CheckCircle2 size={44} className="text-[var(--color-success)]" />
             </div>
           </div>
 
-          <h1 className="text-2xl font-bold text-stone-900 dark:text-stone-100 mb-1">
-            Order Placed Successfully!
-          </h1>
-          <p className="text-sm text-stone-500 dark:text-stone-400 mb-5">
-            Thank you, {order.customer_name}! Your delivery is on its way.
+          <p className="sd-label-lg mb-5 text-[var(--color-text-secondary)]">
+            {order.customer_name} · {order.customer_phone}
           </p>
 
           {/* Order number badge */}
@@ -212,13 +212,13 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
           </div>
 
           {/* Pay on delivery */}
-          <div className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 mb-5">
-            <Banknote size={20} className="text-green-600 dark:text-green-400" />
+          <div className="flex items-center justify-center gap-2 px-4 py-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)] mb-5">
+            <Banknote size={20} className="text-[var(--color-success)]" />
             <div className="text-left">
-              <p className="font-semibold text-green-800 dark:text-green-300 text-sm">
+              <p className="font-semibold text-[var(--color-success)] text-sm">
                 Pay on Delivery
               </p>
-              <p className="text-xs text-green-600 dark:text-green-500">
+              <p className="text-xs text-green-600 dark:text-[var(--color-success)]">
                 Cash payment when your order arrives
               </p>
             </div>
@@ -227,12 +227,12 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
           {/* Status + contact note */}
           <div className="flex flex-col items-center gap-3">
             <StatusBadge status={order.status} />
-            <div className="flex items-center gap-2 text-xs text-stone-500 dark:text-stone-400 bg-stone-50 dark:bg-stone-700/50 px-4 py-2 rounded-lg">
+            <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)] bg-[var(--color-surface-secondary)] px-4 py-2 rounded-lg">
               <Clock size={13} />
               Our team will contact you to confirm your order
             </div>
             {order.created_at && (
-              <p className="text-xs text-stone-400 dark:text-stone-500">
+              <p className="text-xs text-[var(--color-text-secondary)]">
                 Ordered on {formatDate(order.created_at)}
               </p>
             )}
@@ -241,55 +241,55 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
 
         {/* Order Items */}
         {order.items && order.items.length > 0 && (
-          <div className="bg-white dark:bg-stone-800 rounded-2xl shadow-sm border border-stone-200 dark:border-stone-700 overflow-hidden">
+          <div className="sd-card">
             <div
-              className="px-5 py-3 border-b border-stone-200 dark:border-stone-700 flex items-center gap-2"
+              className="flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-5 py-3"
               style={{ backgroundColor: "var(--color-primary)" }}
             >
-              <Receipt size={15} className="text-amber-400" />
-              <h2 className="sd-on-dark font-semibold text-white text-sm">Order Items</h2>
+              <Receipt size={15} className="text-[var(--color-accent)]" />
+              <h2 className="sd-label-lg">Order Items</h2>
             </div>
 
             {/* Table header */}
-            <div className="hidden sm:grid grid-cols-12 gap-2 px-5 py-2 text-xs font-semibold text-stone-500 dark:text-stone-400 uppercase tracking-wide border-b border-stone-100 dark:border-stone-700 bg-stone-50 dark:bg-stone-900">
+            <div className="hidden sm:grid grid-cols-12 gap-2 px-5 py-2 text-xs font-semibold text-[var(--color-text-secondary)] uppercase tracking-wide border-b border-[var(--color-border)] bg-[var(--color-background)]">
               <div className="col-span-5">Item</div>
               <div className="col-span-2 text-center">Qty</div>
               <div className="col-span-2 text-right">Unit Price</div>
               <div className="col-span-3 text-right">Line Total</div>
             </div>
 
-            <div className="divide-y divide-stone-100 dark:divide-stone-700">
+            <div className="divide-y divide-[var(--color-border)]">
               {order.items.map((item) => (
                 <div
                   key={item.id}
                   className="px-5 py-3 flex flex-col sm:grid sm:grid-cols-12 sm:gap-2 sm:items-center"
                 >
                   <div className="sm:col-span-5">
-                    <p className="text-sm font-medium text-stone-900 dark:text-stone-100">
+                    <p className="text-sm font-medium text-[var(--color-text)]">
                       {item.item_name}
                     </p>
                     {item.special_instructions && (
-                      <p className="text-xs text-stone-400 dark:text-stone-500 italic mt-0.5">
+                      <p className="text-xs text-[var(--color-text-secondary)] italic mt-0.5">
                         {item.special_instructions}
                       </p>
                     )}
                     {/* Mobile: qty + prices inline */}
-                    <div className="sm:hidden flex items-center justify-between mt-1 text-xs text-stone-500 dark:text-stone-400">
+                    <div className="sm:hidden flex items-center justify-between mt-1 text-xs text-[var(--color-text-secondary)]">
                       <span>
                         {item.quantity} × {formatCurrency(item.unit_price)}
                       </span>
-                      <span className="font-semibold text-stone-900 dark:text-stone-100">
+                      <span className="font-semibold text-[var(--color-text)]">
                         {formatCurrency(item.line_total)}
                       </span>
                     </div>
                   </div>
-                  <div className="hidden sm:block sm:col-span-2 text-center text-sm text-stone-700 dark:text-stone-300">
+                  <div className="hidden sm:block sm:col-span-2 text-center text-sm text-[var(--color-text)]">
                     {item.quantity}
                   </div>
-                  <div className="hidden sm:block sm:col-span-2 text-right text-sm text-stone-700 dark:text-stone-300">
+                  <div className="hidden sm:block sm:col-span-2 text-right text-sm text-[var(--color-text)]">
                     {formatCurrency(item.unit_price)}
                   </div>
-                  <div className="hidden sm:block sm:col-span-3 text-right text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  <div className="hidden sm:block sm:col-span-3 text-right text-sm font-semibold text-[var(--color-text)]">
                     {formatCurrency(item.line_total)}
                   </div>
                 </div>
@@ -297,21 +297,21 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
             </div>
 
             {/* Totals */}
-            <div className="border-t border-stone-200 dark:border-stone-700 px-5 py-4 bg-stone-50 dark:bg-stone-900 space-y-2">
+            <div className="border-t border-[var(--color-border)] px-5 py-4 bg-[var(--color-background)] space-y-2">
               <div className="flex justify-between text-sm">
-                <span className="text-stone-500 dark:text-stone-400">Subtotal</span>
-                <span className="font-medium text-stone-900 dark:text-stone-100">
+                <span className="text-[var(--color-text-secondary)]">Subtotal</span>
+                <span className="font-medium text-[var(--color-text)]">
                   {formatCurrency(subtotal)}
                 </span>
               </div>
               <div className="flex justify-between text-sm">
-                <span className="text-stone-500 dark:text-stone-400">Delivery Fee</span>
-                <span className="font-medium text-stone-900 dark:text-stone-100">
+                <span className="text-[var(--color-text-secondary)]">Delivery Fee</span>
+                <span className="font-medium text-[var(--color-text)]">
                   {formatCurrency(deliveryFee)}
                 </span>
               </div>
-              <div className="flex justify-between text-base font-bold border-t border-stone-200 dark:border-stone-700 pt-2 mt-1">
-                <span className="text-stone-900 dark:text-stone-100">Total</span>
+              <div className="flex justify-between text-base font-bold border-t border-[var(--color-border)] pt-2 mt-1">
+                <span className="text-[var(--color-text)]">Total</span>
                 <span style={{ color: "var(--color-accent)" }}>{formatCurrency(total)}</span>
               </div>
             </div>
@@ -319,25 +319,25 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
         )}
 
         {/* Delivery Details */}
-        <div className="bg-white dark:bg-stone-800 rounded-2xl shadow-sm border border-stone-200 dark:border-stone-700 overflow-hidden">
+        <div className="sd-card">
           <div
-            className="px-5 py-3 border-b border-stone-200 dark:border-stone-700 flex items-center gap-2"
+            className="flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-5 py-3"
             style={{ backgroundColor: "var(--color-primary)" }}
           >
-            <MapPin size={15} className="text-amber-400" />
-            <h2 className="sd-on-dark font-semibold text-white text-sm">Delivery Details</h2>
+            <MapPin size={15} className="text-[var(--color-accent)]" />
+            <h2 className="sd-label-lg">Delivery Details</h2>
           </div>
           <div className="px-5 py-4 space-y-3">
             {order.delivery_zone && (
               <div>
-                <p className="text-xs font-semibold text-stone-500 dark:text-stone-400 uppercase tracking-wide mb-0.5">
+                <p className="sd-label-sm text-[var(--color-text-secondary)] mb-0.5">
                   Delivery Zone
                 </p>
-                <p className="text-sm font-medium text-stone-900 dark:text-stone-100">
+                <p className="text-sm font-medium text-[var(--color-text)]">
                   {order.delivery_zone.name}
                 </p>
                 {order.delivery_zone.description && (
-                  <p className="text-xs text-stone-400 dark:text-stone-500 mt-0.5">
+                  <p className="text-xs text-[var(--color-text-secondary)] mt-0.5">
                     {order.delivery_zone.description}
                   </p>
                 )}
@@ -345,21 +345,21 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
             )}
             {order.delivery_address && (
               <div>
-                <p className="text-xs font-semibold text-stone-500 dark:text-stone-400 uppercase tracking-wide mb-0.5">
+                <p className="sd-label-sm text-[var(--color-text-secondary)] mb-0.5">
                   Delivery Address
                 </p>
-                <p className="text-sm text-stone-900 dark:text-stone-100 leading-relaxed">
+                <p className="text-sm text-[var(--color-text)] leading-relaxed">
                   {order.delivery_address}
                 </p>
               </div>
             )}
             <div className="flex items-center gap-2">
-              <Phone size={14} className="text-stone-400 flex-shrink-0" />
+              <Phone size={14} className="text-[var(--color-text-secondary)] flex-shrink-0" />
               <div>
-                <p className="text-xs font-semibold text-stone-500 dark:text-stone-400 uppercase tracking-wide mb-0.5">
+                <p className="sd-label-sm text-[var(--color-text-secondary)] mb-0.5">
                   Contact Phone
                 </p>
-                <p className="text-sm text-stone-900 dark:text-stone-100">
+                <p className="text-sm text-[var(--color-text)]">
                   {order.customer_phone}
                 </p>
               </div>
@@ -371,21 +371,19 @@ function FullConfirmation({ order }: { order: PlacedOrder }) {
         <div className="flex flex-col sm:flex-row gap-3 pt-2">
           <Link
             to="/"
-            className="flex-1 flex items-center justify-center gap-2 py-3 px-6 rounded-xl font-semibold text-sm border border-stone-300 dark:border-stone-600 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+            className="sd-btn sd-btn--secondary flex-1"
           >
             <ArrowLeft size={16} />
             Back to Home
           </Link>
-          <Link
-            to="/delivery"
-            className="flex-1 flex items-center justify-center gap-2 py-3 px-6 rounded-xl font-semibold text-sm text-white transition-opacity hover:opacity-90"
-            style={{ backgroundColor: "var(--color-primary)" }}
-          >
-            <ShoppingBag size={16} />
+          <Link to="/delivery" className="sd-btn sd-btn--solid flex-1">
+            <ShoppingBag size={16} aria-hidden="true" />
             Order More Food
           </Link>
         </div>
-      </div>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
