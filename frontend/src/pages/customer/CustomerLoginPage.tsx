@@ -84,7 +84,7 @@ export default function CustomerLoginPage() {
                 type="text"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="ama@example.com or +233244112233"
+                placeholder="you@example.com or +233XXXXXXXXX"
                 className="pub-input"
               />
             </div>
