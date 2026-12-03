@@ -1,17 +1,15 @@
 export function hasAnyPermission(
-  userPermissions: string[] = [],
-  requiredPermissions: string[] = [],
-  roles: string[] = [],
+  grantedPermissions: readonly string[] | null | undefined,
+  requiredPermissions: readonly string[],
+  roles: readonly string[] | null | undefined = [],
 ): boolean {
-  if (roles.includes("super-admin")) return true;
-  if (requiredPermissions.length === 0) return true;
-  return requiredPermissions.some((permission) => userPermissions.includes(permission));
+  if (roles?.includes("super-admin")) return true;
+  return requiredPermissions.some((permission) => grantedPermissions?.includes(permission));
 }
 
-export function getStaffSecurityVisibility(userPermissions: string[] = []) {
+export function getStaffSecurityVisibility(grantedPermissions: readonly string[] | null | undefined) {
   return {
-    staffAccounts:
-      userPermissions.includes("staff.view") || userPermissions.includes("staff.manage"),
-    rolesAndPermissions: userPermissions.includes("roles.manage"),
+    staffAccounts: hasAnyPermission(grantedPermissions, ["staff.view", "staff.manage"]),
+    rolesAndPermissions: hasAnyPermission(grantedPermissions, ["roles.manage"]),
   };
 }

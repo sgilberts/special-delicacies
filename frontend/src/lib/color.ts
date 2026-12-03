@@ -1,58 +1,173 @@
-import type { ResolvedTheme } from "@/app/providers/ThemeContext";
+/**
+ * Colour helpers behind the admin appearance customiser.
+ *
+ * A single accent colour is turned into the full set of theme tokens the app
+ * already consumes (`--color-primary`, `--color-accent`, …). Every derived
+ * value is clamped so text keeps its contrast in both light and dark mode.
+ */
 
+export interface Hsl {
+  h: number;
+  s: number;
+  l: number;
+}
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, value));
+
+/** Accepts `#abc`, `abc`, `#aabbcc` and returns a lower-case `#aabbcc`, or null. */
 export function normalizeHex(input: string): string | null {
   const raw = input.trim().replace(/^#/, "");
-  if (/^[0-9a-fA-F]{3}$/.test(raw)) {
+
+  if (/^[0-9a-f]{3}$/i.test(raw)) {
     return `#${raw
       .split("")
-      .map((c) => c + c)
-      .join("")
-      .toLowerCase()}`;
+      .map((char) => char + char)
+      .join("")}`.toLowerCase();
   }
-  if (/^[0-9a-fA-F]{6}$/.test(raw)) {
+
+  if (/^[0-9a-f]{6}$/i.test(raw)) {
     return `#${raw.toLowerCase()}`;
   }
+
   return null;
 }
 
-function hexToRgb(hex: string): [number, number, number] {
-  const clean = hex.replace("#", "");
-  const n = parseInt(clean, 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+export function hexToHsl(hex: string): Hsl {
+  const value = normalizeHex(hex) ?? "#000000";
+  const r = parseInt(value.slice(1, 3), 16) / 255;
+  const g = parseInt(value.slice(3, 5), 16) / 255;
+  const b = parseInt(value.slice(5, 7), 16) / 255;
+
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const delta = max - min;
+  const l = (max + min) / 2;
+
+  let h = 0;
+  let s = 0;
+
+  if (delta !== 0) {
+    s = delta / (1 - Math.abs(2 * l - 1));
+
+    if (max === r) h = ((g - b) / delta) % 6;
+    else if (max === g) h = (b - r) / delta + 2;
+    else h = (r - g) / delta + 4;
+
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+
+  return { h: Math.round(h), s: Math.round(s * 100), l: Math.round(l * 100) };
 }
 
-function rgbToHex(r: number, g: number, b: number): string {
-  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  return `#${[clamp(r), clamp(g), clamp(b)]
-    .map((v) => v.toString(16).padStart(2, "0"))
-    .join("")}`;
+export function hslToHex({ h, s, l }: Hsl): string {
+  const hue = ((h % 360) + 360) % 360;
+  const saturation = clamp(s, 0, 100) / 100;
+  const lightness = clamp(l, 0, 100) / 100;
+
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const secondary = chroma * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const offset = lightness - chroma / 2;
+
+  let rgb: [number, number, number];
+
+  if (hue < 60) rgb = [chroma, secondary, 0];
+  else if (hue < 120) rgb = [secondary, chroma, 0];
+  else if (hue < 180) rgb = [0, chroma, secondary];
+  else if (hue < 240) rgb = [0, secondary, chroma];
+  else if (hue < 300) rgb = [secondary, 0, chroma];
+  else rgb = [chroma, 0, secondary];
+
+  const toHex = (channel: number) =>
+    Math.round((channel + offset) * 255)
+      .toString(16)
+      .padStart(2, "0");
+
+  return `#${toHex(rgb[0])}${toHex(rgb[1])}${toHex(rgb[2])}`;
 }
 
-function mix(hexA: string, hexB: string, weightB: number): string {
-  const [r1, g1, b1] = hexToRgb(hexA);
-  const [r2, g2, b2] = hexToRgb(hexB);
-  const w = Math.max(0, Math.min(1, weightB));
-  return rgbToHex(r1 + (r2 - r1) * w, g1 + (g2 - g1) * w, b1 + (b2 - b1) * w);
+/** WCAG relative luminance, used to pick readable text on a coloured surface. */
+export function relativeLuminance(hex: string): number {
+  const value = normalizeHex(hex) ?? "#000000";
+
+  const channel = (start: number) => {
+    const srgb = parseInt(value.slice(start, start + 2), 16) / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  };
+
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
 }
 
+/** Black or white — whichever reads better on top of `hex`. */
 export function readableInk(hex: string): string {
-  const normalized = normalizeHex(hex) ?? "#bd7048";
-  const [r, g, b] = hexToRgb(normalized);
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.62 ? "#14110f" : "#ffffff";
+  return relativeLuminance(hex) > 0.42 ? "#191512" : "#ffffff";
 }
 
-export function buildAccentTokens(hex: string, resolvedTheme: ResolvedTheme) {
-  const base = normalizeHex(hex) ?? "#bd7048";
-  const [r, g, b] = hexToRgb(base);
-  const isDark = resolvedTheme === "dark";
+function toRgba(hex: string, alpha: number): string {
+  const value = normalizeHex(hex) ?? "#000000";
+  const r = parseInt(value.slice(1, 3), 16);
+  const g = parseInt(value.slice(3, 5), 16);
+  const b = parseInt(value.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export interface AccentTokens {
+  primary: string;
+  primaryHover: string;
+  accent: string;
+  accentHover: string;
+  highlight: string;
+  focusRing: string;
+  onAccent: string;
+}
+
+/**
+ * Derives the app's theme tokens from one accent colour.
+ *
+ * Light mode keeps the filled surfaces dark so light text stays readable;
+ * dark mode inverts that relationship, mirroring the shipped brand palette.
+ */
+export function buildAccentTokens(
+  hex: string,
+  mode: "light" | "dark",
+): AccentTokens {
+  const base = hexToHsl(hex);
+  const hue = base.h;
+
+  if (mode === "light") {
+    const accentLightness = clamp(base.l, 36, 54);
+    const accent = hslToHex({ h: hue, s: clamp(base.s, 28, 88), l: accentLightness });
+
+    return {
+      primary: hslToHex({ h: hue, s: clamp(base.s, 26, 68), l: clamp(base.l, 16, 28) }),
+      primaryHover: hslToHex({ h: hue, s: clamp(base.s, 26, 68), l: clamp(base.l, 16, 28) + 9 }),
+      accent,
+      accentHover: hslToHex({
+        h: hue,
+        s: clamp(base.s, 28, 88),
+        l: Math.max(28, accentLightness - 8),
+      }),
+      highlight: hslToHex({ h: hue, s: clamp(base.s, 30, 80), l: clamp(accentLightness + 20, 58, 74) }),
+      focusRing: toRgba(accent, 0.28),
+      onAccent: readableInk(accent),
+    };
+  }
+
+  const accentLightness = clamp(base.l, 60, 74);
+  const accent = hslToHex({ h: hue, s: clamp(base.s, 30, 88), l: accentLightness });
+
   return {
-    primary: isDark ? mix(base, "#ffffff", 0.72) : mix(base, "#14110f", 0.58),
-    primaryHover: isDark ? mix(base, "#ffffff", 0.82) : mix(base, "#14110f", 0.45),
-    accent: base,
-    accentHover: isDark ? mix(base, "#ffffff", 0.14) : mix(base, "#000000", 0.14),
-    highlight: mix(base, "#f5d799", 0.35),
-    focusRing: `rgba(${r}, ${g}, ${b}, 0.35)`,
-    onAccent: readableInk(base),
+    primary: hslToHex({ h: hue, s: clamp(base.s, 20, 60), l: clamp(base.l, 82, 90) }),
+    primaryHover: hslToHex({ h: hue, s: clamp(base.s, 20, 60), l: clamp(base.l, 82, 90) + 5 }),
+    accent,
+    accentHover: hslToHex({
+      h: hue,
+      s: clamp(base.s, 30, 88),
+      l: Math.min(84, accentLightness + 7),
+    }),
+    highlight: hslToHex({ h: hue, s: clamp(base.s, 30, 80), l: clamp(accentLightness + 6, 66, 82) }),
+    focusRing: toRgba(accent, 0.32),
+    onAccent: readableInk(accent),
   };
 }

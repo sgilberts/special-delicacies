@@ -1,4 +1,4 @@
-import axios, { type AxiosRequestConfig } from "axios";
+import axios from "axios";
 
 const rawBase = import.meta.env.VITE_API_BASE_URL;
 const baseURL = rawBase && !rawBase.includes("example.com") ? rawBase : "/api/v1";
@@ -11,19 +11,24 @@ const api = axios.create({
   },
 });
 
-api.interceptors.request.use((config) => {
-  const token =
-    typeof window !== "undefined"
-      ? sessionStorage.getItem("special_delicacies_token") ||
-        localStorage.getItem("special_delicacies_token")
-      : null;
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
-  }
-  return config;
-});
+const getCache = new Map<string, { expiresAt: number; request: Promise<import("axios").AxiosResponse<unknown>> }>();
 
-const getCache = new Map<string, { expiresAt: number; promise: Promise<unknown> }>();
+/** Reuse fresh public reads across routes and collapse concurrent identical requests. */
+export function cachedGet<T>(url: string, ttlMs = 30_000, config?: import("axios").AxiosRequestConfig): Promise<import("axios").AxiosResponse<T>> {
+  const token = sessionStorage.getItem("special_delicacies_token") || "cookie";
+  const identity = localStorage.getItem("special_delicacies_user") || "";
+  const params = config?.params ? JSON.stringify(config.params, Object.keys(config.params).sort()) : "";
+  const key = `${token}:${identity}:${url}:${params}`;
+  const cached = getCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.request as Promise<import("axios").AxiosResponse<T>>;
+
+  const request = api.get<T>(url, config);
+  getCache.set(key, { expiresAt: Date.now() + ttlMs, request: request as Promise<import("axios").AxiosResponse<unknown>> });
+  request.catch(() => {
+    if (getCache.get(key)?.request === request) getCache.delete(key);
+  });
+  return request;
+}
 
 export function invalidateCachedGets(prefix?: string): void {
   if (!prefix) {
@@ -31,27 +36,30 @@ export function invalidateCachedGets(prefix?: string): void {
     return;
   }
   for (const key of getCache.keys()) {
-    if (key.startsWith(prefix)) getCache.delete(key);
+    if (key.includes(prefix)) getCache.delete(key);
   }
 }
 
-export async function cachedGet<T = unknown>(
-  url: string,
-  ttlMs = 15_000,
-  config?: AxiosRequestConfig,
-): Promise<T> {
-  const cacheKey = `${url}:${JSON.stringify(config?.params ?? {})}`;
-  const now = Date.now();
-  const existing = getCache.get(cacheKey);
-  if (existing && existing.expiresAt > now) {
-    return existing.promise as Promise<T>;
+api.interceptors.request.use((config) => {
+  const staffToken = sessionStorage.getItem("special_delicacies_token");
+  const isOrderSubmission = config.method?.toLowerCase() === "post" && /\/orders\/?$/.test(config.url ?? "");
+  const customerToken = isOrderSubmission ? sessionStorage.getItem("special_delicacies_customer_token") : null;
+  const token = customerToken || staffToken;
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
-  const promise = api.get<T>(url, config).then((res) => res.data).catch((err) => {
-    getCache.delete(cacheKey);
-    throw err;
-  });
-  getCache.set(cacheKey, { expiresAt: now + ttlMs, promise });
-  return promise;
-}
+
+  // If not FormData, default Content-Type to application/json
+  if (!(config.data instanceof FormData) && !config.headers["Content-Type"]) {
+    config.headers["Content-Type"] = "application/json";
+  }
+
+  return config;
+});
+
+api.interceptors.response.use((response) => {
+  if (response.config.method && response.config.method.toLowerCase() !== "get") invalidateCachedGets();
+  return response;
+});
 
 export default api;

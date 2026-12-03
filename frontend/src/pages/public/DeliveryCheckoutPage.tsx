@@ -24,7 +24,11 @@ export default function DeliveryCheckoutPage() {
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("pay_on_delivery");
+  // Home delivery is settled online for the food order (the backend requires
+  // it); the delivery fee can either be added to that payment or paid to the
+  // rider in cash.
+  const [deliveryFeeMethod, setDeliveryFeeMethod] = useState<"online" | "cash_on_delivery">("online");
+  const [onlineEnabled, setOnlineEnabled] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -34,6 +38,10 @@ export default function DeliveryCheckoutPage() {
       setZones(list);
       if (list[0]) setZoneId(String(list[0].id));
     }).catch(() => undefined);
+    api
+      .get<ApiResponse<{ online_payment_enabled: boolean }>>("/payment-options")
+      .then((res) => setOnlineEnabled(Boolean(res.data.data?.online_payment_enabled)))
+      .catch(() => undefined);
   }, []);
 
   const selectedZone = zones.find((z) => String(z.id) === zoneId);
@@ -46,22 +54,40 @@ export default function DeliveryCheckoutPage() {
       setError("Your order bag is empty.");
       return;
     }
+    if (!onlineEnabled) {
+      setError("Online payment is not configured yet, so home delivery cannot be completed right now.");
+      return;
+    }
+    if (!email.trim()) {
+      setError("Enter an email address for your payment receipt.");
+      return;
+    }
     setSubmitting(true);
     setError("");
     try {
-      const res = await api.post<{ data: { order: { order_number: string } } }>("/orders", {
-        order_type: "delivery",
-        delivery_zone_id: Number(zoneId),
-        customer_name: name,
-        customer_phone: phone,
-        customer_email: email,
-        delivery_address: address,
-        notes,
-        payment_method: paymentMethod,
-        items: cart.map((l) => ({ menu_item_id: l.item.id, quantity: l.quantity })),
-      });
+      const res = await api.post<ApiResponse<{ order: { order_number: string }; payment_checkout_url?: string | null }>>(
+        "/orders",
+        {
+          order_type: "delivery",
+          delivery_zone_id: Number(zoneId),
+          customer_name: name,
+          customer_phone: phone,
+          customer_email: email.trim(),
+          delivery_address: address,
+          customer_notes: notes.trim() || undefined,
+          payment_method: "gateway",
+          delivery_fee_payment_method: deliveryFeeMethod,
+          include_delivery_fee: deliveryFeeMethod === "online",
+          items: cart.map((l) => ({ menu_item_id: l.item.id, quantity: l.quantity })),
+        },
+      );
       sessionStorage.removeItem("sd_delivery_cart");
-      navigate(`/delivery/confirmation/${encodeURIComponent(res.data.data.order.order_number)}`);
+      const order = res.data.data;
+      if (order.payment_checkout_url) {
+        window.location.assign(order.payment_checkout_url);
+        return;
+      }
+      navigate(`/delivery/confirmation/${encodeURIComponent(order.order.order_number)}`);
     } catch {
       setError("Order could not be placed. Please check your delivery details.");
     } finally {
@@ -109,8 +135,8 @@ export default function DeliveryCheckoutPage() {
             </label>
           </div>
 
-          <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Email
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="pub-input mt-1.5" placeholder="ama@example.com" />
+          <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Email *
+            <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="pub-input mt-1.5" placeholder="ama@example.com" />
           </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -126,10 +152,10 @@ export default function DeliveryCheckoutPage() {
             </label>
 
             <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-              <span className="inline-flex items-center gap-1"><CreditCard size={12} /> Payment Method</span>
-              <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="pub-input mt-1.5">
-                <option value="pay_on_delivery">Pay on Delivery (Cash / MoMo)</option>
-                <option value="online">Pay Online (Paystack / Hubtel)</option>
+              <span className="inline-flex items-center gap-1"><CreditCard size={12} /> Delivery Fee</span>
+              <select value={deliveryFeeMethod} onChange={(e) => setDeliveryFeeMethod(e.target.value as "online" | "cash_on_delivery")} className="pub-input mt-1.5">
+                <option value="online">Add to online payment</option>
+                <option value="cash_on_delivery">Pay rider in cash</option>
               </select>
             </label>
           </div>

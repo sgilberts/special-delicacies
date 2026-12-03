@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
+import { applyFavicon } from "@/lib/assetUrl";
 import type { ApiResponse, PublicContentResponse } from "@/types/api";
 
 const DEFAULT_CONTENT: PublicContentResponse = {
@@ -46,10 +47,11 @@ export function useRestaurantContent() {
 
     if (!inflight) {
       inflight = api
-        .get<ApiResponse<PublicContentResponse>>("/public/content")
+        .get<ApiResponse<PublicContentResponse>>("/content")
         .then((res) => {
           const data = res.data?.data ?? DEFAULT_CONTENT;
           cachedContent = data;
+          applyFavicon(data.favicon_url);
           return data;
         })
         .catch(() => DEFAULT_CONTENT)

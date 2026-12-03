@@ -1,17 +1,10 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, KeyRound, LoaderCircle, Lock, ShieldCheck, UtensilsCrossed } from "lucide-react";
+import { ArrowLeft, LoaderCircle, Lock, ShieldCheck, UtensilsCrossed } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import type { ApiResponse, AuthUser } from "@/types/api";
 import PasswordInput from "@/components/ui/PasswordInput";
-
-const DEMO_ACCOUNTS = [
-  { label: "Super Admin", role: "Full Ops", email: "super-admin@special-delicacies.local" },
-  { label: "Waiter", role: "Floor", email: "waiter@special-delicacies.local" },
-  { label: "Kitchen", role: "KDS Pass", email: "kitchen@special-delicacies.local" },
-  { label: "Driver", role: "Dispatch", email: "delivery@special-delicacies.local" },
-];
 
 export default function AdminLoginPage() {
   const { login } = useAuth();
@@ -149,35 +142,6 @@ export default function AdminLoginPage() {
               {busy ? "Signing in..." : "Sign In to Console"}
             </button>
           </form>
-
-          <div className="mt-6 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-4">
-            <p className="mb-2.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-              <KeyRound className="h-3.5 w-3.5 text-[var(--color-accent)]" /> Quick Fill Demo Role (password: password)
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => {
-                const selected = email === acc.email;
-                return (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => {
-                      setEmail(acc.email);
-                      setPassword("password");
-                    }}
-                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-left transition-all ${
-                      selected
-                        ? "border-[var(--color-accent)] bg-[var(--accent-bg)] text-[var(--color-accent)]"
-                        : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] hover:border-[var(--color-accent)]"
-                    }`}
-                  >
-                    <span className="text-xs font-bold">{acc.label}</span>
-                    <span className="text-[10px] font-semibold uppercase tracking-wider opacity-75">{acc.role}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
 
           <div className="mt-5 flex items-center justify-between">
             <Link

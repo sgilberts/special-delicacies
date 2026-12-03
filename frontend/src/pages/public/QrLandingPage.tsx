@@ -1,23 +1,51 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
-import { Minus, Plus, Utensils } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { AlertTriangle, CreditCard, Minus, Plus, Utensils } from "lucide-react";
 import api from "@/lib/api";
 import ThemeToggle from "@/components/public/ThemeToggle";
 import { calculateBagSummary, formatCedis, resolveDishImage } from "@/lib/hospitality";
 import type { ApiResponse, MenuCategory, MenuItem } from "@/types/api";
 
+interface TableDetails {
+  table_number: string;
+  seating_area_name?: string | null;
+}
+
 export default function QrLandingPage() {
-  const { token = "tbl-t1-demo" } = useParams();
+  const { token: routeToken } = useParams();
+  const [searchParams] = useSearchParams();
+  // QR printouts point at /table/?token=<64-char token>; the path form is kept
+  // for older links.
+  const qrToken = routeToken || searchParams.get("token") || "";
+
   const navigate = useNavigate();
-  const [table, setTable] = useState<{ table_number: string; seating_area_name: string } | null>(null);
+  const [table, setTable] = useState<TableDetails | null>(null);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [bag, setBag] = useState<Array<{ item: MenuItem; qty: number }>>([]);
   const [placing, setPlacing] = useState(false);
+  const [error, setError] = useState("");
+  const [onlineEnabled, setOnlineEnabled] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "gateway">("cash");
+  const [email, setEmail] = useState("");
 
   useEffect(() => {
-    api.get(`/table-lookup/${encodeURIComponent(token)}`).then((res) => setTable(res.data.data)).catch(() => setTable({ table_number: "T1", seating_area_name: "Main Dining Hall" }));
-    api.get<ApiResponse<MenuCategory[]>>("/menu").then((res) => setCategories(res.data.data ?? [])).catch(() => undefined);
-  }, [token]);
+    if (!qrToken) {
+      setError("No QR code token was provided. Please scan the code on your table again.");
+      return;
+    }
+    api
+      .get<ApiResponse<TableDetails>>(`/table-lookup/${encodeURIComponent(qrToken)}`)
+      .then((res) => setTable(res.data.data))
+      .catch(() => setError("This table QR code is invalid or has been revoked. Please ask a member of staff for help."));
+    api
+      .get<ApiResponse<MenuCategory[]>>("/menu")
+      .then((res) => setCategories(res.data.data ?? []))
+      .catch(() => undefined);
+    api
+      .get<ApiResponse<{ online_payment_enabled: boolean }>>("/payment-options")
+      .then((res) => setOnlineEnabled(Boolean(res.data.data?.online_payment_enabled)))
+      .catch(() => undefined);
+  }, [qrToken]);
 
   const adjust = (item: MenuItem, delta: number) => {
     setBag((prev) => {
@@ -30,17 +58,32 @@ export default function QrLandingPage() {
   };
 
   async function placeDineInOrder() {
-    if (bag.length === 0) return;
+    if (bag.length === 0 || !qrToken) return;
+    if (paymentMethod === "gateway" && !email.trim()) {
+      setError("Enter an email address so the payment receipt can be sent to you.");
+      return;
+    }
     setPlacing(true);
+    setError("");
     try {
-      const res = await api.post<{ data: { order: { order_number: string } } }>("/orders", {
-        order_type: "dine_in",
-        table_number: table?.table_number ?? "T1",
-        customer_name: `Table ${table?.table_number ?? "T1"} Guest`,
-        payment_method: "pay_at_table",
-        items: bag.map((l) => ({ menu_item_id: l.item.id, quantity: l.qty })),
-      });
-      navigate(`/track-order?order=${encodeURIComponent(res.data.data.order.order_number)}`);
+      const res = await api.post<ApiResponse<{ order: { order_number: string }; payment_checkout_url?: string | null }>>(
+        "/orders",
+        {
+          order_type: "dine_in",
+          qr_token: qrToken,
+          payment_method: paymentMethod,
+          customer_email: paymentMethod === "gateway" ? email.trim() : undefined,
+          items: bag.map((l) => ({ menu_item_id: l.item.id, quantity: l.qty })),
+        },
+      );
+      const order = res.data.data;
+      if (order.payment_checkout_url) {
+        window.location.assign(order.payment_checkout_url);
+        return;
+      }
+      navigate(`/track-order?order=${encodeURIComponent(order.order.order_number)}`);
+    } catch {
+      setError("We could not send your order to the kitchen. Please check the menu and try again.");
     } finally {
       setPlacing(false);
     }
@@ -75,6 +118,13 @@ export default function QrLandingPage() {
       </header>
 
       <div className="max-w-3xl mx-auto px-4 py-6 space-y-7">
+        {error && (
+          <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--color-danger)]/40 bg-[var(--color-danger)]/10 p-3.5 text-sm font-semibold text-[var(--color-danger)]">
+            <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
         {categories.map((cat) => (
           <section key={cat.id} className="space-y-3">
             <h2 className="font-display text-lg font-extrabold border-b border-[var(--color-border)] pb-2">{cat.name}</h2>
@@ -93,9 +143,9 @@ export default function QrLandingPage() {
                   </div>
                   {found ? (
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button type="button" onClick={() => adjust(item, -1)} className="grid h-8 w-8 place-items-center rounded-full border border-[var(--color-border)]"><Minus size={13} /></button>
+                      <button type="button" onClick={() => adjust(item, -1)} aria-label={`Remove one ${item.name}`} className="grid h-8 w-8 place-items-center rounded-full border border-[var(--color-border)]"><Minus size={13} /></button>
                       <span className="tabular-nums w-5 text-center text-sm font-extrabold">{found.qty}</span>
-                      <button type="button" onClick={() => adjust(item, 1)} className="grid h-8 w-8 place-items-center rounded-full bg-[var(--color-accent)] text-white"><Plus size={13} /></button>
+                      <button type="button" onClick={() => adjust(item, 1)} aria-label={`Add one ${item.name}`} className="grid h-8 w-8 place-items-center rounded-full bg-[var(--color-accent)] text-white"><Plus size={13} /></button>
                     </div>
                   ) : (
                     <button type="button" onClick={() => adjust(item, 1)} className="btn-accent !min-h-9 !px-3.5 !py-1.5 !text-xs shrink-0">
@@ -107,6 +157,30 @@ export default function QrLandingPage() {
             })}
           </section>
         ))}
+
+        {bag.length > 0 && onlineEnabled && (
+          <section className="pub-card p-4 space-y-3">
+            <p className="font-display text-sm font-extrabold flex items-center gap-2"><CreditCard size={15} /> How would you like to pay?</p>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="radio" name="qr-payment" checked={paymentMethod === "cash"} onChange={() => setPaymentMethod("cash")} />
+              Pay at the table
+            </label>
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="radio" name="qr-payment" checked={paymentMethod === "gateway"} onChange={() => setPaymentMethod("gateway")} />
+              Pay online now
+            </label>
+            {paymentMethod === "gateway" && (
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Email for your payment receipt"
+                className="pub-input"
+              />
+            )}
+          </section>
+        )}
       </div>
 
       {summary.itemCount > 0 && (
@@ -114,7 +188,7 @@ export default function QrLandingPage() {
           className="fixed bottom-4 left-4 right-4 max-w-md mx-auto z-40"
           style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         >
-          <button type="button" onClick={placeDineInOrder} disabled={placing} className="btn-accent w-full shadow-2xl justify-between px-5">
+          <button type="button" onClick={placeDineInOrder} disabled={placing || !qrToken} className="btn-accent w-full shadow-2xl justify-between px-5">
             <span>{placing ? "Sending to kitchen..." : `Send Table Order (${summary.itemCount})`}</span>
             <span className="tabular-nums font-extrabold">{formatCedis(summary.subtotal)}</span>
           </button>
