@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { KeyRound, LoaderCircle, LogIn, Utensils } from "lucide-react";
+import { LoaderCircle, LogIn, Utensils } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PasswordInput from "@/components/ui/PasswordInput";
 
@@ -20,8 +20,10 @@ export default function CustomerLoginPage() {
     setBusy(true);
     setError("");
     try {
+      const trimmed = identifier.trim();
+      const credential = trimmed.includes("@") ? { email: trimmed } : { phone: trimmed };
       const res = await customerApi.post<{ data: { token: string; customer: unknown } }>("/customers/login", {
-        identifier,
+        ...credential,
         password,
       });
       const { token, customer } = res.data.data;
@@ -82,7 +84,7 @@ export default function CustomerLoginPage() {
                 type="text"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="ama@example.com or +233244112233"
+                placeholder="you@example.com or +233XXXXXXXXX"
                 className="pub-input"
               />
             </div>
@@ -119,26 +121,6 @@ export default function CustomerLoginPage() {
               {busy ? "Signing in..." : "Sign In"}
             </button>
           </form>
-
-          <div className="mt-5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="font-bold text-[var(--color-text)]">Demo Guest Account</p>
-                <p className="text-[var(--color-text-secondary)]">ama@example.com / password</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIdentifier("ama@example.com");
-                  setPassword("password");
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-1.5 font-bold text-[var(--color-accent)] hover:border-[var(--color-accent)]"
-              >
-                <KeyRound className="h-3.5 w-3.5" />
-                Fill Demo
-              </button>
-            </div>
-          </div>
 
           <p className="mt-6 text-center text-sm text-[var(--color-text-secondary)]">
             New to Special Delicacies?{" "}
