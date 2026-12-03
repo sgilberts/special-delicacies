@@ -13,6 +13,7 @@ import api, { cachedGet } from "@/lib/api";
 import type { ApiResponse } from "@/types/api";
 import { applyFavicon, assetUrl } from "@/lib/assetUrl";
 import PaymentGatewayManagement from "@/components/admin/PaymentGatewayManagement";
+import CommunicationSettingsManagement from "@/components/admin/CommunicationSettingsManagement";
 
 interface SettingItem {
   id: number;
@@ -419,6 +420,7 @@ export default function AdminSettingsPage() {
         </form>
       )}
       {!loading && <PaymentGatewayManagement />}
+      {!loading && <CommunicationSettingsManagement />}
     </div>
   );
 }

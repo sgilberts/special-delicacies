@@ -41,22 +41,47 @@ class PasswordRecoveryController extends Controller
 
     public function resetCustomerEmail(Request $request): JsonResponse
     {
-        $values = $request->validate([
-            'challenge_id' => ['required', 'string', 'size:48'], 'token' => ['required', 'string', 'size:64'],
-            'password' => ['required', 'string', 'min:10', 'confirmed'],
-        ]);
+        $values = $this->validateEmailReset($request);
         $this->security->resetWithEmailToken('customer', $values['challenge_id'], $values['token'], $values['password'], $request);
         return response()->json(['success' => true, 'message' => 'Password reset successfully. Please sign in again.']);
     }
 
     public function resetStaffEmail(Request $request): JsonResponse
     {
-        $values = $request->validate([
+        $values = $this->validateEmailReset($request);
+        $this->security->resetWithEmailToken('staff', $values['challenge_id'], $values['token'], $values['password'], $request);
+        return response()->json(['success' => true, 'message' => 'Password reset successfully. Please sign in again.']);
+    }
+
+    /** Reset with the emailed link token, or with the six-digit code. */
+    public function resetCustomerEmailCode(Request $request): JsonResponse
+    {
+        $values = $this->validateEmailCode($request);
+        $this->security->resetWithEmailCode('customer', $values['challenge_id'], $values['code'], $values['password'], $request);
+        return response()->json(['success' => true, 'message' => 'Password reset successfully. Please sign in again.']);
+    }
+
+    public function resetStaffEmailCode(Request $request): JsonResponse
+    {
+        $values = $this->validateEmailCode($request);
+        $this->security->resetWithEmailCode('staff', $values['challenge_id'], $values['code'], $values['password'], $request);
+        return response()->json(['success' => true, 'message' => 'Password reset successfully. Please sign in again.']);
+    }
+
+    private function validateEmailReset(Request $request): array
+    {
+        return $request->validate([
             'challenge_id' => ['required', 'string', 'size:48'], 'token' => ['required', 'string', 'size:64'],
             'password' => ['required', 'string', 'min:10', 'confirmed'],
         ]);
-        $this->security->resetWithEmailToken('staff', $values['challenge_id'], $values['token'], $values['password'], $request);
-        return response()->json(['success' => true, 'message' => 'Password reset successfully. Please sign in again.']);
+    }
+
+    private function validateEmailCode(Request $request): array
+    {
+        return $request->validate([
+            'challenge_id' => ['required', 'string', 'size:48'], 'code' => ['required', 'digits:6'],
+            'password' => ['required', 'string', 'min:10', 'confirmed'],
+        ]);
     }
 
     public function resetCustomerPhone(Request $request): JsonResponse

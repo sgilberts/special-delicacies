@@ -41,7 +41,8 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
   const [busy, setBusy] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [phoneRequestSent, setPhoneRequestSent] = useState(false);
-  const isReset = Boolean(params.get("token") || challengeId || phoneRequestSent);
+  const [codeEntry, setCodeEntry] = useState(params.get("method") === "code");
+  const isReset = Boolean(params.get("token") || challengeId || phoneRequestSent || codeEntry);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -68,7 +69,7 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
       if (channel === "phone") setPhoneRequestSent(true);
       setCooldown(60);
       setMessage(channel === "email"
-        ? "If the account can use email recovery, a reset link will be sent. Check your inbox."
+        ? "If the account can use email recovery, a message with a reset link and a six-digit code will be sent. Check your inbox."
         : "If the account can use phone recovery and SMS delivery is configured, an SMS will be sent. Enter the reference and code from that message below.");
     } catch (err) {
       setError(errorMessage(err, "We could not process the request. Please wait a moment and try again."));
@@ -93,10 +94,12 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
     try {
       const url = channel === "phone"
         ? (isStaff ? "/auth/password/phone/reset" : "/customers/password/phone/reset")
-        : (isStaff ? "/auth/password/reset" : "/customers/password/reset");
+        : token
+          ? (isStaff ? "/auth/password/reset" : "/customers/password/reset")
+          : (isStaff ? "/auth/password/email-code/reset" : "/customers/password/email-code/reset");
       await client.post(url, {
         challenge_id: challengeId,
-        ...(channel === "phone" ? { code } : { token }),
+        ...(channel === "phone" ? { code } : token ? { token } : { code }),
         password,
         password_confirmation: confirmation,
       });
@@ -109,6 +112,7 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
 
   function startOver() {
     setPhoneRequestSent(false);
+    setCodeEntry(false);
     setChallengeId("");
     setToken("");
     setCode("");
@@ -246,6 +250,18 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
                 </button>
               </form>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setCodeEntry(true);
+                  navigate(`${isStaff ? "/admin/password/reset" : "/account/password/reset"}?method=code`, { replace: true });
+                }}
+                className="mt-3 flex w-full min-h-11 items-center justify-center gap-2 rounded-full border border-[var(--color-border)] text-sm font-semibold text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-secondary)]"
+              >
+                <KeyRound size={18} aria-hidden="true" />
+                I already have a recovery code
+              </button>
+
               <Link
                 to={loginPath}
                 className="mt-2 flex min-h-11 items-center justify-center gap-2 rounded-full text-sm font-semibold text-[var(--color-primary)] transition-colors hover:bg-[var(--color-surface-secondary)]"
@@ -289,7 +305,7 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
                       </span>
                     </label>
                   </>
-                ) : (
+                ) : token ? (
                   <>
                     <label className="block">
                       <span className="mb-1.5 block text-sm font-semibold text-[var(--color-text)]">Reset token</span>
@@ -303,6 +319,37 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
                       />
                     </label>
                     <input type="hidden" value={challengeId} readOnly />
+                  </>
+                ) : (
+                  <>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-semibold text-[var(--color-text)]">Request reference</span>
+                      <span className="relative flex items-center">
+                        <KeyRound size={20} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--color-text-secondary)]" />
+                        <input
+                          required
+                          value={challengeId}
+                          onChange={event => setChallengeId(event.target.value)}
+                          placeholder="Reference from your recovery email"
+                          className="pub-input pl-11"
+                        />
+                      </span>
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-semibold text-[var(--color-text)]">Six-digit code</span>
+                      <span className="relative flex items-center">
+                        <Mail size={20} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--color-text-secondary)]" />
+                        <input
+                          required
+                          inputMode="numeric"
+                          pattern="[0-9]{6}"
+                          maxLength={6}
+                          value={code}
+                          onChange={event => setCode(event.target.value)}
+                          className="pub-input pl-11 tracking-[0.2em]"
+                        />
+                      </span>
+                    </label>
                   </>
                 )}
 

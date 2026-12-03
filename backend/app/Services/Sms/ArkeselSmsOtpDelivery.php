@@ -2,6 +2,7 @@
 
 namespace App\Services\Sms;
 
+use App\Contracts\ReportsProviderReference;
 use App\Contracts\SmsOtpDelivery;
 use App\Exceptions\OtpDeliveryUnavailable;
 use Illuminate\Support\Facades\Http;
@@ -20,8 +21,10 @@ use Throwable;
  * send can never be treated as a delivered verification code, and neither the
  * OTP nor the API key is ever written to the logs.
  */
-class ArkeselSmsOtpDelivery implements SmsOtpDelivery
+class ArkeselSmsOtpDelivery implements SmsOtpDelivery, ReportsProviderReference
 {
+    private ?string $reference = null;
+
     public function __construct(
         private readonly string $apiKey,
         private readonly string $senderId,
@@ -33,6 +36,7 @@ class ArkeselSmsOtpDelivery implements SmsOtpDelivery
 
     public function send(string $phone, string $message): void
     {
+        $this->reference = null;
         $recipient = $this->recipient($phone);
 
         try {
@@ -72,12 +76,20 @@ class ArkeselSmsOtpDelivery implements SmsOtpDelivery
             throw new OtpDeliveryUnavailable('SMS delivery is unavailable.');
         }
 
+        $reference = data_get($payload, 'data.0.id');
+        $this->reference = filled($reference) ? (string) $reference : null;
+
         Log::info('SMS OTP accepted by provider.', [
             'provider' => 'arkesel',
             'http_status' => $response->status(),
-            'message_id' => data_get($payload, 'data.0.id'),
+            'message_id' => $this->reference,
             'sandbox' => $this->sandbox,
         ]);
+    }
+
+    public function providerReference(): ?string
+    {
+        return $this->reference;
     }
 
     /**

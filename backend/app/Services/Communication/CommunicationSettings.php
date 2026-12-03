@@ -1,0 +1,306 @@
+<?php
+
+namespace App\Services\Communication;
+
+use App\Contracts\SmsOtpDelivery;
+use App\Models\Customer;
+use App\Models\RestaurantSetting;
+use App\Models\User;
+use App\Services\Sms\ArkeselSmsOtpDelivery;
+use App\Services\Sms\HubtelSmsOtpDelivery;
+use App\Services\UnavailableSmsOtpDelivery;
+use Throwable;
+
+/**
+ * Administrator-controlled email/SMS delivery settings.
+ *
+ * Values live in the existing restaurant_settings table (group
+ * "communication"), so the application keeps a single settings system.
+ * Credentials are encrypted at rest by RestaurantSetting and are never
+ * returned to the browser.
+ */
+class CommunicationSettings
+{
+    public const GROUP = 'communication';
+
+    public const MODES = ['email', 'sms', 'both', 'auto'];
+
+    public const SMS_PROVIDERS = ['arkesel', 'hubtel'];
+
+    public const DEFAULTS = [
+        'recovery_mode' => 'email',
+        'sms_provider' => 'arkesel',
+        'recovery_otp_expiry_minutes' => '15',
+        'email_enabled' => 'false',
+        'smtp_host' => '',
+        'smtp_port' => '587',
+        'smtp_encryption' => 'tls',
+        'smtp_username' => '',
+        'mail_from_address' => '',
+        'mail_from_name' => 'Special Delicacies',
+        'arkesel_enabled' => 'false',
+        'arkesel_sender_id' => '',
+        'arkesel_sandbox' => 'false',
+        'hubtel_enabled' => 'false',
+        'hubtel_sender_id' => '',
+    ];
+
+    /** @var array<string, string|null>|null */
+    private ?array $values = null;
+
+    private ?bool $stored = null;
+
+    /** Whether an administrator has saved any communication settings yet. */
+    public function hasStoredSettings(): bool
+    {
+        if ($this->stored !== null) {
+            return $this->stored;
+        }
+
+        try {
+            return $this->stored = RestaurantSetting::query()->where('group', self::GROUP)->exists();
+        } catch (Throwable) {
+            return $this->stored = false;
+        }
+    }
+
+    /** @return array<string, string|null> */
+    public function all(): array
+    {
+        if ($this->values !== null) {
+            return $this->values;
+        }
+
+        $values = self::DEFAULTS;
+        try {
+            $rows = RestaurantSetting::query()->where('group', self::GROUP)->get();
+            foreach ($rows as $row) {
+                $values[$row->key] = RestaurantSetting::isSecret($row->key)
+                    ? RestaurantSetting::getValue($row->key)
+                    : $row->value;
+            }
+        } catch (Throwable) {
+            // Settings are unavailable before the table exists; defaults apply.
+        }
+
+        return $this->values = $values;
+    }
+
+    public function get(string $key, ?string $default = null): ?string
+    {
+        $value = $this->all()[$key] ?? null;
+
+        return $value !== null && $value !== '' ? $value : ($default ?? self::DEFAULTS[$key] ?? null);
+    }
+
+    public function bool(string $key): bool
+    {
+        return filter_var($this->get($key, 'false'), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    public function mode(): string
+    {
+        $mode = strtolower((string) $this->get('recovery_mode', 'email'));
+
+        return in_array($mode, self::MODES, true) ? $mode : 'email';
+    }
+
+    public function otpExpiryMinutes(): int
+    {
+        $minutes = (int) $this->get('recovery_otp_expiry_minutes', '15');
+
+        return max(1, min(60, $minutes));
+    }
+
+    public function emailEnabled(): bool
+    {
+        return $this->bool('email_enabled');
+    }
+
+    public function smsEnabled(): bool
+    {
+        return $this->bool('arkesel_enabled') || $this->bool('hubtel_enabled');
+    }
+
+    public function smtpConfigured(): bool
+    {
+        return $this->emailEnabled() && filled($this->get('smtp_host'));
+    }
+
+    public function providerConfigured(string $provider): bool
+    {
+        return match ($provider) {
+            'arkesel' => $this->bool('arkesel_enabled')
+                && filled($this->get('arkesel_api_key'))
+                && filled($this->get('arkesel_sender_id')),
+            'hubtel' => $this->bool('hubtel_enabled')
+                && filled($this->get('hubtel_client_id'))
+                && filled($this->get('hubtel_client_secret'))
+                && filled($this->get('hubtel_sender_id')),
+            default => false,
+        };
+    }
+
+    /** The administrator's preferred provider, when it is enabled and complete. */
+    public function preferredSmsProvider(): ?string
+    {
+        $provider = strtolower((string) $this->get('sms_provider', 'arkesel'));
+        if (! in_array($provider, self::SMS_PROVIDERS, true)) {
+            return null;
+        }
+
+        return $this->providerConfigured($provider) ? $provider : null;
+    }
+
+    /**
+     * Which delivery channels a recovery request should use for one account.
+     *
+     * Until an administrator saves communication settings the legacy behaviour
+     * is preserved: only the channel the customer used to request recovery is
+     * attempted. Once settings exist, the configured mode decides.
+     *
+     * @return array{email: bool, sms: bool, mode: string, reason: ?string}
+     */
+    public function recoveryChannels(Customer|User $account, ?string $requestedChannel = null): array
+    {
+        $email = mb_strtolower(trim((string) $account->email));
+        $phone = trim((string) $account->phone);
+        $emailUsable = filter_var($email, FILTER_VALIDATE_EMAIL) !== false;
+        $phoneUsable = $phone !== '';
+
+        if (! $this->hasStoredSettings()) {
+            $channel = $requestedChannel === 'phone' ? 'sms' : 'email';
+
+            return [
+                'email' => $channel === 'email' && $emailUsable,
+                'sms' => $channel === 'sms' && $phoneUsable,
+                'mode' => 'legacy',
+                'reason' => null,
+            ];
+        }
+
+        $mode = $this->mode();
+        $emailVerified = $account->email_verified_at !== null;
+        $phoneVerified = $account->phone_verified_at !== null;
+
+        $wantsEmail = in_array($mode, ['email', 'both'], true);
+        $wantsSms = in_array($mode, ['sms', 'both'], true);
+
+        if ($mode === 'auto') {
+            $wantsEmail = $emailUsable && $emailVerified;
+            $wantsSms = ! $wantsEmail && $phoneUsable && $phoneVerified;
+        }
+
+        $sendEmail = $wantsEmail && $emailUsable && $this->emailEnabled();
+        $sendSms = $wantsSms && $phoneUsable && $this->smsEnabled();
+
+        $reason = null;
+        if (! $sendEmail && ! $sendSms) {
+            $reason = $mode === 'auto' ? 'no_verified_channel' : 'channel_not_configured';
+        }
+
+        return ['email' => $sendEmail, 'sms' => $sendSms, 'mode' => $mode, 'reason' => $reason];
+    }
+
+    public function put(string $key, ?string $value): void
+    {
+        RestaurantSetting::setValue($key, $value, self::GROUP);
+        $this->values = null;
+        $this->stored = true;
+    }
+
+    /**
+     * Apply the administrator's SMTP configuration to Laravel's mail config.
+     * Called at the start of API requests so no restart is needed after a save.
+     */
+    public function applyMailConfiguration(): void
+    {
+        if (! $this->smtpConfigured()) {
+            return;
+        }
+
+        $encryption = strtolower((string) $this->get('smtp_encryption', 'tls'));
+        $scheme = $encryption === 'ssl' ? 'smtps' : 'smtp';
+
+        config([
+            'mail.default' => 'smtp',
+            'mail.mailers.smtp.host' => (string) $this->get('smtp_host'),
+            'mail.mailers.smtp.port' => (int) $this->get('smtp_port', '587'),
+            'mail.mailers.smtp.username' => $this->get('smtp_username') ?: null,
+            'mail.mailers.smtp.password' => $this->get('smtp_password') ?: null,
+            'mail.mailers.smtp.scheme' => $scheme,
+            'mail.from.address' => $this->get('mail_from_address') ?: config('mail.from.address'),
+            'mail.from.name' => $this->get('mail_from_name') ?: config('mail.from.name'),
+        ]);
+    }
+
+    /**
+     * Build the adapter for the administrator's preferred provider. Returns an
+     * UnavailableSmsOtpDelivery (which refuses to send) when nothing is
+     * configured — delivery is never faked.
+     */
+    public function smsAdapter(?string $provider = null): SmsOtpDelivery
+    {
+        $provider = $provider ?? $this->preferredSmsProvider();
+
+        if ($provider === 'arkesel' && $this->providerConfigured('arkesel')) {
+            return new ArkeselSmsOtpDelivery(
+                (string) $this->get('arkesel_api_key'),
+                (string) $this->get('arkesel_sender_id'),
+                (string) config('services.sms.endpoint'),
+                $this->bool('arkesel_sandbox'),
+                (int) config('services.sms.timeout', 10),
+                (int) config('services.sms.connect_timeout', 5),
+            );
+        }
+
+        if ($provider === 'hubtel' && $this->providerConfigured('hubtel')) {
+            return new HubtelSmsOtpDelivery(
+                (string) $this->get('hubtel_client_id'),
+                (string) $this->get('hubtel_client_secret'),
+                (string) $this->get('hubtel_sender_id'),
+                (string) config('services.sms.hubtel.endpoint', 'https://sms.hubtel.com/v1/messages/send'),
+                (int) config('services.sms.timeout', 10),
+                (int) config('services.sms.connect_timeout', 5),
+            );
+        }
+
+        return new UnavailableSmsOtpDelivery();
+    }
+
+    /**
+     * Safe, masked view for the administration page. Secret values are never
+     * included — only whether each one is configured.
+     *
+     * @return array<string, mixed>
+     */
+    public function summary(): array
+    {
+        $values = $this->all();
+
+        return [
+            'recovery_mode' => $this->mode(),
+            'sms_provider' => strtolower((string) $this->get('sms_provider', 'arkesel')),
+            'recovery_otp_expiry_minutes' => $this->otpExpiryMinutes(),
+            'email_enabled' => $this->bool('email_enabled'),
+            'smtp_host' => $values['smtp_host'] ?? '',
+            'smtp_port' => (int) ($values['smtp_port'] ?? 587),
+            'smtp_encryption' => $values['smtp_encryption'] ?? 'tls',
+            'smtp_username' => $values['smtp_username'] ?? '',
+            'smtp_password_configured' => filled($this->get('smtp_password')),
+            'mail_from_address' => $values['mail_from_address'] ?? '',
+            'mail_from_name' => $values['mail_from_name'] ?? 'Special Delicacies',
+            'arkesel_enabled' => $this->bool('arkesel_enabled'),
+            'arkesel_api_key_configured' => filled($this->get('arkesel_api_key')),
+            'arkesel_sender_id' => $values['arkesel_sender_id'] ?? '',
+            'arkesel_sandbox' => $this->bool('arkesel_sandbox'),
+            'hubtel_enabled' => $this->bool('hubtel_enabled'),
+            'hubtel_client_id_configured' => filled($this->get('hubtel_client_id')),
+            'hubtel_client_secret_configured' => filled($this->get('hubtel_client_secret')),
+            'hubtel_sender_id' => $values['hubtel_sender_id'] ?? '',
+            'smtp_configured' => $this->smtpConfigured(),
+            'arkesel_configured' => $this->providerConfigured('arkesel'),
+            'hubtel_configured' => $this->providerConfigured('hubtel'),
+        ];
+    }
+}
