@@ -27,7 +27,9 @@ export default function AdminMenuItemsPage() {
       api.get<{ data: MenuItem[] }>("/admin/menu/items", { params: { per_page: 100 } }),
       api.get<{ data: MenuCategory[] }>("/admin/menu/categories"),
     ]);
-    setItems(iRes.data.data || []);
+    // Admin endpoints expose the raw `category_id` column; the rest of the UI
+    // reads `menu_category_id`, so normalise once here.
+    setItems((iRes.data.data || []).map((item) => ({ ...item, menu_category_id: item.category_id ?? item.menu_category_id })));
     const cats = cRes.data.data || [];
     setCategories(cats);
     if (cats[0]) setCategoryId((prev) => prev || cats[0].id);
@@ -43,7 +45,7 @@ export default function AdminMenuItemsPage() {
     setError("");
     try {
       await api.post("/admin/menu/items", {
-        menu_category_id: categoryId,
+        category_id: categoryId,
         name,
         price: Number(price),
         description,

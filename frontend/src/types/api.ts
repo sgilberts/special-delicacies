@@ -70,6 +70,8 @@ export interface PublicContentResponse {
 
 export interface MenuItem {
   id: number;
+  /** Admin endpoints return the raw column; normalised into menu_category_id on load. */
+  category_id?: number;
   menu_category_id: number;
   name: string;
   slug: string;
