@@ -125,6 +125,8 @@ export interface OrderRecord {
   updated_at: string;
 }
 
+export type DineInOrder = OrderRecord;
+
 export interface ReservationRecord {
   id: number;
   reference: string;

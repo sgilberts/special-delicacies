@@ -3,9 +3,9 @@ type ListenerCallback = (payload: Record<string, unknown>) => void;
 class NoopChannel {
   private listeners = new Map<string, ListenerCallback[]>();
 
-  listen(event: string, callback: ListenerCallback) {
+  listen<T = Record<string, unknown>>(event: string, callback: (payload: T) => void) {
     const list = this.listeners.get(event) ?? [];
-    list.push(callback);
+    list.push(callback as ListenerCallback);
     this.listeners.set(event, list);
     return this;
   }
