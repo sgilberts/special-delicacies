@@ -621,6 +621,8 @@ Route::prefix('v1')->group(function () {
         // Phase 9: Central Administration Dashboard
         Route::get('/admin/dashboard/stats', [AdminDashboardController::class, 'stats'])
             ->middleware('permission:orders.view,staff.view,settings.view');
+        Route::get('/admin/dashboard/analytics', [AdminDashboardController::class, 'analytics'])
+            ->middleware('permission:orders.view,staff.view,settings.view');
 
         // Phase 10A: financial management with explicit financial permissions.
         Route::prefix('admin/financials')->group(function () {

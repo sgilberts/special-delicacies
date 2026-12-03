@@ -51,6 +51,19 @@ export interface PublicContentResponse {
   hero_announcement: string;
   about_story: string;
   about_mission: string;
+  social_facebook?: string | null;
+  social_instagram?: string | null;
+  social_tiktok?: string | null;
+  social_x?: string | null;
+  footer_description?: string | null;
+  footer_copyright?: string | null;
+  catering_intro?: string | null;
+  reservations_intro?: string | null;
+  location_description?: string | null;
+  location_map_url?: string | null;
+  location_latitude?: string | null;
+  location_longitude?: string | null;
+  location_directions_url?: string | null;
   gallery_items: WebsiteGalleryItem[];
   hero_items: WebsiteGalleryItem[];
 }
@@ -66,6 +79,7 @@ export interface MenuItem {
   image_url?: string | null;
   is_available: boolean;
   is_featured?: boolean;
+  sort_order?: number;
   dietary_tags?: string[];
   preparation_time_minutes?: number;
 }
@@ -476,7 +490,24 @@ export interface WebsiteContentData {
   about_story: string | null;
   about_mission: string | null;
   opening_hours_days: string | null;
+  restaurant_name: string | null;
+  restaurant_phone: string | null;
+  restaurant_email: string | null;
+  restaurant_address: string | null;
   restaurant_logo: string | null;
   favicon_url: string | null;
+  social_facebook: string | null;
+  social_instagram: string | null;
+  social_tiktok: string | null;
+  social_x: string | null;
+  footer_description: string | null;
+  footer_copyright: string | null;
+  catering_intro: string | null;
+  reservations_intro: string | null;
+  location_description: string | null;
+  location_map_url: string | null;
+  location_latitude: string | null;
+  location_longitude: string | null;
+  location_directions_url: string | null;
   gallery_items: WebsiteGalleryItem[];
 }

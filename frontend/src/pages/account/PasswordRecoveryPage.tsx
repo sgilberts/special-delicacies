@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   ArrowLeft,
@@ -24,6 +24,7 @@ type Channel = "email" | "phone";
 
 export default function PasswordRecoveryPage({ accountType }: Props) {
   const [params] = useSearchParams();
+  const navigate = useNavigate();
   const { content } = useRestaurantContent();
   const isStaff = accountType === "staff";
   const client = isStaff ? api : customerApi;
@@ -38,22 +39,52 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [cooldown, setCooldown] = useState(0);
   const [phoneRequestSent, setPhoneRequestSent] = useState(false);
   const isReset = Boolean(params.get("token") || challengeId || phoneRequestSent);
 
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const timer = window.setInterval(() => setCooldown((seconds) => Math.max(0, seconds - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldown]);
+
+  function errorMessage(err: unknown, fallback: string): string {
+    const response = (err as { response?: { status?: number; data?: { message?: string; errors?: Record<string, string[]> } } }).response;
+    if (response?.status === 429) return "Too many attempts. Please wait a minute before trying again.";
+    const first = Object.values(response?.data?.errors ?? {})[0]?.[0];
+    return first || response?.data?.message || fallback;
+  }
+
   async function requestRecovery(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(""); setMessage("");
+    event.preventDefault();
+    if (cooldown > 0) return;
+    setBusy(true); setError(""); setMessage("");
     try {
       const url = channel === "email"
         ? (isStaff ? "/auth/password/forgot" : "/customers/password/forgot")
         : (isStaff ? "/auth/password/phone/forgot" : "/customers/password/phone/forgot");
       await client.post(url, channel === "email" ? { email } : { phone });
       if (channel === "phone") setPhoneRequestSent(true);
+      setCooldown(60);
       setMessage(channel === "email"
         ? "If the account can use email recovery, a reset link will be sent. Check your inbox."
         : "If the account can use phone recovery and SMS delivery is configured, an SMS will be sent. Enter the reference and code from that message below.");
-    } catch {
-      setError("We could not process the request. Please wait a moment and try again.");
+    } catch (err) {
+      setError(errorMessage(err, "We could not process the request. Please wait a moment and try again."));
+    } finally { setBusy(false); }
+  }
+
+  async function resendPhoneCode() {
+    if (cooldown > 0 || !phone.trim()) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const url = isStaff ? "/auth/password/phone/forgot" : "/customers/password/phone/forgot";
+      await client.post(url, { phone });
+      setCooldown(60);
+      setMessage("A new recovery message has been requested. Use the newest reference and code.");
+    } catch (err) {
+      setError(errorMessage(err, "We could not resend the recovery message yet."));
     } finally { setBusy(false); }
   }
 
@@ -71,9 +102,22 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
       });
       setMessage("Password reset successfully. Sign in with your new password.");
       setPassword(""); setConfirmation(""); setToken(""); setCode("");
-    } catch {
-      setError("The reset details may be invalid or expired. Request a new reset and try again.");
+    } catch (err) {
+      setError(errorMessage(err, "The reset details may be invalid or expired. Request a new reset and try again."));
     } finally { setBusy(false); }
+  }
+
+  function startOver() {
+    setPhoneRequestSent(false);
+    setChallengeId("");
+    setToken("");
+    setCode("");
+    setPassword("");
+    setConfirmation("");
+    setMessage("");
+    setError("");
+    setCooldown(0);
+    navigate(isStaff ? "/admin/password/forgot" : "/account/password/forgot", { replace: true });
   }
 
   const loginPath = isStaff ? "/admin/login" : "/account/login";
@@ -196,8 +240,8 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
                   </label>
                 )}
 
-                <button disabled={busy} className="auth-gradient-btn">
-                  {busy ? "Sending…" : "Send recovery instructions"}
+                <button disabled={busy || cooldown > 0} className="auth-gradient-btn">
+                  {busy ? "Sending…" : cooldown > 0 ? `Resend available in ${cooldown}s` : "Send recovery instructions"}
                   {!busy && <ArrowRight size={18} aria-hidden="true" />}
                 </button>
               </form>
@@ -297,6 +341,26 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
                   {!busy && <ArrowRight size={18} aria-hidden="true" />}
                 </button>
               </form>
+
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+                {channel === "phone" ? (
+                  <button
+                    type="button"
+                    onClick={() => void resendPhoneCode()}
+                    disabled={busy || cooldown > 0 || !phone.trim()}
+                    className="font-semibold text-[var(--color-primary)] disabled:opacity-50"
+                  >
+                    {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
+                  </button>
+                ) : (
+                  <button type="button" onClick={startOver} className="font-semibold text-[var(--color-primary)]">
+                    Request a new link
+                  </button>
+                )}
+                <button type="button" onClick={startOver} className="font-semibold text-[var(--color-text-secondary)]">
+                  Start over
+                </button>
+              </div>
             </div>
           )}
 

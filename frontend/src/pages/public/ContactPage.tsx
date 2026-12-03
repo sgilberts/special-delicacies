@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Clock, Mail, MapPin, Phone, Send } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
+import RestaurantLocationMap from "@/components/public/RestaurantLocationMap";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import api from "@/lib/api";
 import { getSpiceTileAccent } from "@/lib/hospitality";
@@ -97,6 +98,10 @@ export default function ContactPage() {
             <Send size={16} /> {submitting ? "Sending..." : "Send Message"}
           </button>
         </form>
+      </div>
+
+      <div className="mt-7">
+        <RestaurantLocationMap />
       </div>
     </div>
   );

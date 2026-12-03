@@ -2,9 +2,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ChefHat, CheckCircle2 } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import api from "@/lib/api";
 
 export default function CateringRequestPage() {
+  const { content } = useRestaurantContent();
   const [eventTypes, setEventTypes] = useState<string[]>([]);
   const [serviceStyles, setServiceStyles] = useState<string[]>([]);
   const [contactName, setContactName] = useState("");
@@ -57,7 +59,7 @@ export default function CateringRequestPage() {
         <SectionHeading
           eyebrow="Events & Banquets"
           title="Catering & Bulk Orders"
-          subtitle="Request a tailored menu proposal for weddings, corporate functions, or private celebrations."
+          subtitle={content.catering_intro || "Request a tailored menu proposal for weddings, corporate functions, or private celebrations."}
         />
         <Link to="/catering/track" className="btn-ghost self-start md:self-auto">
           Track Catering Enquiry

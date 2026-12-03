@@ -32,8 +32,25 @@ export default function AdminContentPage() {
     about_story: "",
     about_mission: "",
     opening_hours_days: "Monday - Sunday: 11:00 AM - 10:00 PM",
+    restaurant_name: "Special Delicacies",
+    restaurant_phone: "",
+    restaurant_email: "",
+    restaurant_address: "",
     restaurant_logo: null,
     favicon_url: null,
+    social_facebook: null,
+    social_instagram: null,
+    social_tiktok: null,
+    social_x: null,
+    footer_description: null,
+    footer_copyright: null,
+    catering_intro: null,
+    reservations_intro: null,
+    location_description: null,
+    location_map_url: null,
+    location_latitude: null,
+    location_longitude: null,
+    location_directions_url: null,
     gallery_items: [],
   });
 
@@ -287,7 +304,111 @@ export default function AdminContentPage() {
             </div>
           </div>
 
-          {/* 3. Showcase Gallery Management */}
+          {/* 3. Contact Information */}
+          <div className="p-5 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-xs space-y-4">
+            <h2 className="text-base font-bold text-[var(--color-text)] flex items-center gap-2">
+              <FileText size={18} className="text-[var(--brand-copper)]" />
+              Contact Information
+            </h2>
+            <p className="text-xs text-[var(--color-text-secondary)]">
+              These values appear on the public Contact page, the footer, and the website header.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-[var(--color-text)]">
+                Restaurant name
+                <input value={content.restaurant_name || ""} onChange={(e) => setContent({ ...content, restaurant_name: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)]">
+                Telephone
+                <input value={content.restaurant_phone || ""} onChange={(e) => setContent({ ...content, restaurant_phone: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)]">
+                Email address
+                <input type="email" value={content.restaurant_email || ""} onChange={(e) => setContent({ ...content, restaurant_email: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)]">
+                Opening hours
+                <input value={content.opening_hours_days || ""} onChange={(e) => setContent({ ...content, opening_hours_days: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)] sm:col-span-2">
+                Street address
+                <input value={content.restaurant_address || ""} onChange={(e) => setContent({ ...content, restaurant_address: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+            </div>
+          </div>
+
+          {/* 4. Location and map */}
+          <div className="p-5 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-xs space-y-4">
+            <h2 className="text-base font-bold text-[var(--color-text)] flex items-center gap-2">
+              <ImageIcon size={18} className="text-[var(--brand-sage)]" />
+              Location &amp; Google Map
+            </h2>
+            <p className="text-xs text-[var(--color-text-secondary)]">
+              Enter the restaurant's coordinates to show the pinned map on the public Contact page.
+              A Google Maps place link can be used instead of coordinates.
+            </p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-[var(--color-text)]">
+                Latitude
+                <input type="number" step="any" min={-90} max={90} value={content.location_latitude ?? ""} onChange={(e) => setContent({ ...content, location_latitude: e.target.value || null })} placeholder="5.6037" className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)]">
+                Longitude
+                <input type="number" step="any" min={-180} max={180} value={content.location_longitude ?? ""} onChange={(e) => setContent({ ...content, location_longitude: e.target.value || null })} placeholder="-0.1870" className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)] sm:col-span-2">
+                Google Maps link (optional)
+                <input type="url" value={content.location_map_url || ""} onChange={(e) => setContent({ ...content, location_map_url: e.target.value || null })} placeholder="https://maps.google.com/?q=5.6037,-0.1870" className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)] sm:col-span-2">
+                Directions link (optional)
+                <input type="url" value={content.location_directions_url || ""} onChange={(e) => setContent({ ...content, location_directions_url: e.target.value || null })} placeholder="https://www.google.com/maps/dir/?api=1&destination=5.6037,-0.1870" className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)] sm:col-span-2">
+                Location description
+                <textarea rows={2} value={content.location_description || ""} onChange={(e) => setContent({ ...content, location_description: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+            </div>
+          </div>
+
+          {/* 5. Services and footer */}
+          <div className="p-5 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-xs space-y-4">
+            <h2 className="text-base font-bold text-[var(--color-text)] flex items-center gap-2">
+              <Sparkles size={18} className="text-[var(--brand-gold)]" />
+              Services, Footer &amp; Social Media
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-semibold text-[var(--color-text)] sm:col-span-2">
+                Catering page introduction
+                <textarea rows={2} value={content.catering_intro || ""} onChange={(e) => setContent({ ...content, catering_intro: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)] sm:col-span-2">
+                Reservations page introduction
+                <textarea rows={2} value={content.reservations_intro || ""} onChange={(e) => setContent({ ...content, reservations_intro: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)] sm:col-span-2">
+                Footer description
+                <textarea rows={2} value={content.footer_description || ""} onChange={(e) => setContent({ ...content, footer_description: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              <label className="block text-xs font-semibold text-[var(--color-text)] sm:col-span-2">
+                Footer copyright line
+                <input value={content.footer_copyright || ""} onChange={(e) => setContent({ ...content, footer_copyright: e.target.value || null })} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+              </label>
+              {([
+                ["social_facebook", "Facebook URL"],
+                ["social_instagram", "Instagram URL"],
+                ["social_tiktok", "TikTok URL"],
+                ["social_x", "X / Twitter URL"],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="block text-xs font-semibold text-[var(--color-text)]">
+                  {label}
+                  <input type="url" value={content[key] || ""} onChange={(e) => setContent({ ...content, [key]: e.target.value || null })} placeholder="https://…" className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3.5 py-2 text-sm text-[var(--color-text)]" />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          {/* 6. Showcase Gallery Management */}
           <div className="p-5 rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-xs space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-[var(--color-text)] flex items-center gap-2">

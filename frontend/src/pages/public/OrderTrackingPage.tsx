@@ -7,42 +7,57 @@ import api from "@/lib/api";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import type { TrackingTimelineEvent } from "@/types/tracking";
 
+/**
+ * The public tracking endpoint returns a flat, privacy-safe projection of one
+ * order: no internal id, customer contact details, address or staff identity.
+ */
 interface TrackPayload {
-  order: {
-    order_number: string;
-    order_type: string;
-    status: string;
-    total_amount: number;
-    customer_name: string;
-    items: Array<{ id: number; name: string; quantity: number; line_total: number }>;
-  };
+  order_number: string;
+  order_type: string;
+  status: string;
+  total: number | string;
+  grand_total?: number | string | null;
+  created_at?: string | null;
+  items: Array<{ item_name: string; quantity: number }>;
   timeline: TrackingTimelineEvent[];
+  next_step?: string | null;
+  table?: { table_number?: string | null } | null;
+  delivery_zone?: { name?: string | null } | null;
 }
 
 export default function OrderTrackingPage() {
   const [params] = useSearchParams();
-  const [orderNumber, setOrderNumber] = useState(params.get("order") || "SD-20261201-101");
+  const [orderNumber, setOrderNumber] = useState(params.get("order") ?? "");
   const [data, setData] = useState<TrackPayload | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   async function lookup(num: string) {
-    if (!num.trim()) return;
+    const reference = num.trim();
+    if (!reference) return;
     setLoading(true);
     setError("");
     try {
-      const res = await api.get<{ data: TrackPayload }>(`/orders/track/${encodeURIComponent(num.trim())}`);
+      const res = await api.get<{ data: TrackPayload }>(`/orders/track/${encodeURIComponent(reference)}`);
       setData(res.data.data);
-    } catch {
+    } catch (err) {
       setData(null);
-      setError("Order number not found. Try SD-20261201-101.");
+      const status = (err as { response?: { status?: number } }).response?.status;
+      setError(
+        status === 404
+          ? "We could not find an order with that reference. Check the order number on your receipt or confirmation message and try again."
+          : "We could not reach order tracking just now. Please check your connection and try again.",
+      );
     } finally {
       setLoading(false);
     }
   }
 
+  // Only look up a reference the visitor actually supplied in the URL. The old
+  // page auto-searched a hardcoded example number and showed a false "not found".
   useEffect(() => {
-    void lookup(orderNumber);
+    const initial = params.get("order");
+    if (initial?.trim()) void lookup(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -51,7 +66,12 @@ export default function OrderTrackingPage() {
     void lookup(orderNumber);
   }
 
-  const statusMeta = getOrderStatusMeta(data?.order.status);
+  const statusMeta = getOrderStatusMeta(data?.status);
+  const context = data?.table?.table_number
+    ? `Table ${data.table.table_number}`
+    : data?.delivery_zone?.name
+      ? `Delivery · ${data.delivery_zone.name}`
+      : null;
 
   return (
     <div className="min-h-screen bg-[var(--color-background)] px-4 py-8 md:py-12">
@@ -70,21 +90,39 @@ export default function OrderTrackingPage() {
         </div>
 
         <form onSubmit={submit} className="flex flex-col sm:flex-row gap-2.5">
-          <input value={orderNumber} onChange={(e) => setOrderNumber(e.target.value)} placeholder="SD-20261201-101" className="pub-input" />
-          <button type="submit" disabled={loading} className="btn-accent shrink-0">
+          <label className="sr-only" htmlFor="order-tracking-reference">Order number</label>
+          <input
+            id="order-tracking-reference"
+            value={orderNumber}
+            onChange={(e) => setOrderNumber(e.target.value)}
+            placeholder="Enter your order number"
+            autoComplete="off"
+            className="pub-input"
+          />
+          <button type="submit" disabled={loading || !orderNumber.trim()} className="btn-accent shrink-0">
             <Search size={16} /> {loading ? "Checking..." : "Track Order"}
           </button>
         </form>
 
         {error && <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300">{error}</p>}
 
+        {!data && !error && !loading && (
+          <div className="pub-card p-8 text-center">
+            <p className="font-display text-lg font-extrabold text-[var(--color-text)]">Enter your order number</p>
+            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+              Your order number appears on the confirmation page and on the receipt from your order.
+            </p>
+          </div>
+        )}
+
         {data && (
           <div className="pub-card p-6 md:p-7 shadow-[var(--shadow-sm)] space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] pb-4">
               <div>
-                <h2 className="font-display tabular-nums text-xl font-extrabold">{data.order.order_number}</h2>
+                <h2 className="font-display tabular-nums text-xl font-extrabold">{data.order_number}</h2>
                 <p className="text-xs text-[var(--color-text-secondary)]">
-                  {data.order.customer_name} · {data.order.order_type.replace("_", " ")}
+                  {data.order_type.replace("_", " ")}
+                  {context ? ` · ${context}` : ""}
                 </p>
               </div>
               <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase ${statusMeta.badgeClass}`}>
@@ -93,21 +131,30 @@ export default function OrderTrackingPage() {
               </span>
             </div>
 
-            <TrackingTimeline events={data.timeline} label="Order progress" />
+            <TrackingTimeline events={data.timeline ?? []} label="Order progress" />
+
+            {data.next_step && (
+              <p className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-3.5 text-sm text-[var(--color-text)]">
+                Next: {data.next_step}
+              </p>
+            )}
 
             <div className="border-t border-[var(--color-border)] pt-4">
               <p className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)] mb-3">Order Items</p>
-              <ul className="space-y-2 text-sm">
-                {data.order.items.map((item) => (
-                  <li key={item.id} className="flex justify-between">
-                    <span className="font-medium">{item.quantity}× {item.name}</span>
-                    <span className="tabular-nums font-semibold">{formatCedis(item.line_total)}</span>
-                  </li>
-                ))}
-              </ul>
+              {data.items?.length ? (
+                <ul className="space-y-2 text-sm">
+                  {data.items.map((item, index) => (
+                    <li key={`${item.item_name}-${index}`} className="flex justify-between gap-3">
+                      <span className="font-medium">{item.quantity}× {item.item_name}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[var(--color-text-secondary)]">No item lines are available for this order.</p>
+              )}
               <div className="mt-4 flex justify-between font-extrabold text-base border-t border-[var(--color-border)] pt-3">
                 <span>Total</span>
-                <span className="tabular-nums text-[var(--color-accent)]">{formatCedis(data.order.total_amount)}</span>
+                <span className="tabular-nums text-[var(--color-accent)]">{formatCedis(data.grand_total ?? data.total)}</span>
               </div>
             </div>
           </div>
