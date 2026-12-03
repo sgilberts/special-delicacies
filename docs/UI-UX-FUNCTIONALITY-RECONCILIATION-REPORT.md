@@ -1,295 +1,490 @@
-# UI/UX Functionality Reconciliation Report
+# UI/UX Functionality Reconciliation — Final Verification and Acceptance Gate
 
 **Application:** Special Delicacies — Laravel 13 API + React 19 / TypeScript / Vite SPA
-**Branch:** `functional-reconciliation` (HEAD `45be07a` at the start of this work)
-**Date:** 3 December 2026
-**Scope:** documentation-driven audit of the Google AI Studio UI/UX modification, restoration of
-disconnected functionality, no business-logic or backend change.
+**Branch:** `functional-reconciliation`
+**Verification date:** 3 December 2026
+**Environment:** sandbox compose stack (`web` :3000, `backend` :8000, `reverb` :8080, `queue`, `db`), dev servers from the cloned source
+**Scope of this document:** verification and acceptance only. No business-logic, backend, API-contract, schema,
+authentication, permission-definition or design change. No merge, deploy, reset, rebase or force-push.
+
+Status vocabulary used throughout:
+
+- **Browser verified** — driven in the running application (real gesture + DOM/state assertion, plus a capture where the outcome is visual).
+- **Automated verified** — proven by a script, compiler, linter or test run whose exact result is quoted.
+- **Static/contract verified** — every API path the page reaches was matched against the live Laravel route table; no runtime proof of that page's own data.
+- **Not automatically verified** — could not be exercised safely in this environment; the limitation is named.
 
 ---
 
-## 1. Documentation reviewed
+## 0. What was preserved
 
-All 116 files in `docs/` were surveyed; the following were read in full and used as requirements
-sources (grouped):
-
-- **Operating documentation:** `README.md` (index), `PROJECT-OVERVIEW.md`, `ARCHITECTURE.md`,
-  `FEATURES-AND-OPERATIONS.md`, `API-DOCUMENTATION.md`, `DATABASE-SCHEMA.md`,
-  `INSTALLATION-GUIDE.md`, `PAYMENT-GATEWAY-SETUP.md`, `PAYMENT-RESULT-AND-ORDER-TRACKING.md`,
-  `broadcasting-deployment.md`, `CUSTOMER-MANAGEMENT.md`, `IMPLEMENTATION-LOG.md`.
-- **Owner-decision registers (highest authority):** Stage 4C, Stage 4D, Phase 15, Phase 20,
-  Phase 22, Phase 24, Phase 25, Phase 26, Phase 27.
-- **Phase designs / plans:** Phase 4, 5, 6, 9, 10A, 11A, 12, 14, 15, 16, 17, 19, 20, 21, 22, 24,
-  25, 26, 27.
-- **Acceptance / implementation reports:** Stage 4B (deposits & credit, authenticated browser),
-  Stage 4B/4C integration, Stage 4C (implementation & acceptance, initial), Stage 4D (initial
-  discovery, implementation breakdown, testing strategy), Phase 12 (implementation, verification),
-  Phase 15 completion, Phase 16 completion, Phase 18, Phase 19, Phase 20, Phase 21, Phase 22,
-  Phase 23, Phase 25 (implementation, test & acceptance), Phase 26 (implementation, test &
-  acceptance), Phase 27 (implementation, test & acceptance), Phase 28 (baseline, database,
-  end-to-end, financial integrity, integration evidence, performance & accessibility, backup,
-  implementation).
-- **Reference registers:** `STAGE-4D-FINANCIAL-METRICS-REGISTER.md`,
-  `STAGE-4D-PERMISSIONS-MATRIX.md`, `PHASE-20-LOYALTY-RULES.md`, `PHASE-27-METRIC-DEFINITIONS`,
-  `PHASE-27-PERMISSIONS-AND-SECURITY.md`, `PHASE-22-DEPENDENCY-REGISTER.md`,
-  `PHASE-24-DEPENDENCY-REGISTER.md`, `PHASE-25-DEPENDENCY-REGISTER.md`,
-  `PHASE-26-DEPENDENCY-REGISTER.md`, `PHASE-27-FORECAST-RELIABILITY.md`,
-  `PHASE-27-FORECASTING-METHODS.md`.
-- **Module guides:** `PHASE-24-DISPATCH-OPERATIONS-GUIDE.md`, `-DRIVER-GUIDE.md`,
-  `-FLEET-MANAGEMENT-GUIDE.md`, `-DELIVERY-TRACKING-GUIDE.md`,
-  `PHASE-25-FINANCIAL-MANAGEMENT-GUIDE.md`, `-RECEIVABLES-AND-PAYABLES-GUIDE.md`,
-  `-RECONCILIATION-GUIDE.md`, `-CREDIT-LIMITS-AND-APPROVALS-GUIDE.md`,
-  `PHASE-26-CONTRACT-MANAGEMENT-GUIDE.md`, `-RECURRING-MEALS-GUIDE.md`, `-SCHOOL-MEALS-GUIDE.md`,
-  `-CORPORATE-MEALS-GUIDE.md`, `-BILLING-AND-INTEGRATION-GUIDE.md`,
-  `PHASE-27-OPERATIONS-GUIDE.md`, `PHASE-2-CACHING-TRACKING-CHAT.md`,
-  `PHASE-28-END-TO-END-TEST-PLAN.md`.
-- **Historical:** `Special_Delicacies_Master_Expansion_Roadmap.md`,
-  `PHASE-10A-IMPLEMENTATION-MAP.md`, `STAGE-4C-REFUNDS-CREDIT-NOTES-AND-REVERSALS-DESIGN.md`,
-  `STAGE-4C-INITIAL-REPORT.md`, `STAGE-4B-OUTSTANDING-SCOPE-RECONCILIATION.md`,
-  `PHASE-11A-ARCHITECTURE-AND-READINESS.md`,
-  `PHASE-11A-ARCHITECTURE-AUDIT-FINAL-CONTINUATION-REPORT.md`,
-  `FRONTEND-ROUTE-404-REPAIR-REPORT.md`.
-
-### Approved vs superseded specifications
-
-- **Approved and current:** the owner-decision registers, the accepted phase completion /
-  test-and-acceptance reports, and the operating guides listed in `docs/README.md`.
-- **Superseded for status purposes:** `docs/ARCHITECTURE.md` §4 still lists Phases 5–11 as
-  "Planned" and says broadcasting is "not yet implemented"; the route list and the Phase 23/24
-  reports show those modules implemented. Treated as historical.
-- **Historical only:** the `*-DESIGN.md` / `*-INITIAL-REPORT.md` files, which predate the
-  decisions they later informed. Not used as requirements where an owner register exists.
-
-Requirements extracted into `docs/UI-UX-FUNCTIONALITY-REQUIREMENTS-INVENTORY.md`: **10 domains,
-~70 documented feature rows**, each with user type, permissions, API dependency, validation,
-business constraint, acceptance criteria and source document.
+The implementation under review is commit `416cc71` (88 page files touched: 84 restored pages plus
+`QrLandingPage`, `DeliveryCheckoutPage`, `PaymentResultPage`, `AdminLoginPage` corrected in place) on top of
+the Google AI Studio redesign (`0a6b26b`, `45be07a`). Nothing in that work was reverted, redesigned or
+rewritten during this gate. The only source change made by this gate is a single frontend presentation fix
+(§2.3). Backend, database, contracts and the visual system are untouched.
 
 ---
 
-## 2. Architecture established
+## 1. Verification of the 84 restored pages
 
-Verified, not assumed:
+### 1.1 Method
 
-| Layer | Finding |
-|---|---|
-| Frontend | React 19, TypeScript, Vite 8, Tailwind v4, React Router v7, Axios, React Hook Form + Zod, Laravel Echo + pusher-js, lucide-react |
-| Backend | Laravel 13 / PHP 8.4, Sanctum, `permission:` / `role:` middleware, Form Requests, API Resources, Reverb |
-| Database | MySQL 8.4 (`special_delicacies_db`) via compose |
-| API | `/api/v1/*`, 300+ routes (read with `php artisan route:list --path=api`, read-only) |
-| Auth | Sanctum bearer token in `sessionStorage`, customer token used for guest order submission |
-| Real-time | Reverb on 8080, proxied at `/app`, channel auth at `/api/v1/broadcasting/auth` |
+A verification script (run inside the `web` container against the checked-out source) resolved, for each of
+the 84 restored page files, every API call the page makes **plus every call in the shared service/component
+modules it imports (two levels deep)** — `lib/api`, `lib/customerApi`, `lib/inventory`, `lib/finance`,
+`lib/intelligence`, `lib/contracts`, `lib/crm`, `components/*/…Ui`, `hooks/*`. Each `METHOD /path` was
+normalised (`${id}` / `{id}` / `:id` → `{p}`) and matched against the live route table produced by
+`php artisan route:list --json` (read-only).
 
-Backend contracts inspected (read-only): `routes/api.php`, `CreateOrderRequest.php`,
-`UpdateOrderStatusRequest.php`, `UpdateMenuPriceRequest.php`, `OrderController.php`,
-`OrderService.php`, finance / inventory / procurement / intelligence controllers and the
-permission middleware. No backend file was modified.
+The same pass checked each page for: a loading state, an error state/`catch`, an empty state, use of the
+permission helper, imports of the generic `CustomerPortalModulePage` stub, literal currency amounts
+(`GH₵ …`), and literal record arrays seeded into state.
 
----
-
-## 3. Baseline and change preservation
-
-- Branch and HEAD inspected; working tree clean before changes.
-- The Google AI Studio work is commit `0a6b26b` (193 files, +9,862 / −47,977) plus `45be07a`.
-- No reset, clean, stash, rebase, force-push, merge or deploy was performed.
-- No unrelated file was modified; no user work was overwritten.
-- Baseline `tsc -b` passed (the stubs compile — they simply never call the API).
-
----
-
-## 4. Traceability results
-
-Full matrix: `docs/UI-UX-FUNCTIONALITY-TRACEABILITY-MATRIX.md`. Summary:
-
-| Status | Count |
-|---|---|
-| COMPLIANT before this work | ~18 module rows |
-| **UI MISMATCH — corrected** | **12 mismatch classes covering 84 pages + 17 shared modules** |
-| COMPLIANT after correction but reduced vs. original (recorded, not changed) | 8 pages |
-| DOCUMENTED LIMITATION | 3 |
-| NOT VERIFIED in this environment | 5 (listed in §11) |
-
----
-
-## 5. Confirmed mismatches and exact corrections
-
-Detail in `docs/UI-UX-FUNCTIONALITY-MISMATCH-REGISTER.md`. In brief:
-
-1. **84 pages replaced by hardcoded demo data** (53 admin/operational + 17 customer portal + 14
-   further admin modules) → restored the last functional implementation of each. Those
-   implementations import the shared `InventoryUi` / `FinanceUi` / `IntelligenceUi` /
-   `ProductionUi` primitives, so they adopt the redesigned visual language automatically.
-2. **Real-time dead:** `lib/echo.ts` exported a no-op channel → restored the real
-   `laravel-echo`/`pusher-js` client with Sanctum channel authorisation.
-3. **Public content 404:** hook requested `/public/content` → `/content`; `applyFavicon` restored.
-4. **QR ordering impossible:** token read from the wrong place, demo table fabricated, payload
-   (`table_number`, `pay_at_table`) invalid → query-token support, real error states,
-   `qr_token` payload, cash/gateway choice, checkout redirect.
-5. **Delivery checkout rejected:** `pay_on_delivery`, `notes`, missing fee fields → correct
-   gateway payload, email required, fee-method choice, `customer_notes`, checkout redirect.
-6. **Payment result lied:** default `SD-PAY-DEMO` reference and "succeeded" on error → real
-   verification with paid/pending/cancelled/unknown states, tracking and retry.
-7. **API client regressions:** lost customer order token, lost mutation cache invalidation,
-   changed `cachedGet` contract → restored.
-8. **Permission helper widened access:** empty requirement list returned `true` → restored stricter
-   semantics.
-9. **Demo credentials on staff login:** hardcoded "password: password" quick-fill → removed.
-10. **Domain types/services deleted:** restored and merged with the five new record types.
-11. **Global stylesheet gutted:** 1,637 → 160 lines → shared component layer restored on the
-    current tokens (no new colours).
-12. **Password recovery unwired:** restored.
-
-### Preserved redesign
-
-Kept intact: public storefront layout and hero carousel, navigation (header, drawer, mobile dock),
-footer, gallery, menu and delivery pages, chat widget, theme selector and accent system,
-`AdminLayout` with its appearance customiser and fullscreen toggle, all `InventoryUi`/`FinanceUi`/
-`IntelligenceUi`/`ProductionUi` primitives, typography (DM Sans / Plus Jakarta Sans), spacing,
-radii, shadows, and the universal `--color-*` palette in light, dark and system modes.
-
----
-
-## 6. Files modified
-
-`git diff HEAD --shortstat` → **105 files changed, 32,084 insertions(+), 1,663 deletions(−)**
-
-| Area | Files | Notes |
-|---|---|---|
-| `frontend/src/pages/**` | 88 | 84 restored pages + `QrLandingPage`, `DeliveryCheckoutPage`, `PaymentResultPage`, `AdminLoginPage` corrected in place |
-| `frontend/src/lib/**`, `types/**`, `hooks/**`, `index.css` | 17 | `api`, `assetUrl`, `color`, `crm`, `customers`, `echo`, `intelligence`, `inventory`, `permissionAccess`, `reports`, `sectionLoad`, `types/api`, `types/crm`, `types/customers`, `types/tracking`, `useRestaurantContent`, `index.css` |
-| `docs/**` | 4 new | this report and its three companions |
-| `backend/**` | **0** | confirmed by `git status` |
-
-### Restored buttons, handlers, forms, tables, modals, routes, subscriptions
-
-- **Buttons/handlers restored:** staff create/edit/delete/deactivate; role and permission editing;
-  QR generate/revoke/delete with confirmation; table create/edit/delete; menu category and item
-  create/edit/price/availability/image; stock item create/edit, movement posting, count
-  approve/reject, transfer; requisition submit/approve; purchase-order submit/approve/receive;
-  supplier CRUD; recipe and version editing; production job advance; packaging labels; dispatch
-  assign/advance; fleet CRUD; driver accept/collect/complete; reservation status changes; catering
-  clarify/cancel/production; contract create/approve/activate; recurring occurrence confirmation;
-  school and corporate ordering; deposit record/verify; payment allocation; refund and credit-note
-  workflows; credit-limit approval; finance category/cost-centre CRUD; loyalty and voucher
-  management; campaign send; feedback review; intelligence forecasts and exports.
-- **Forms and fields restored:** all required fields and payload mappings for the above, plus the
-  QR (`qr_token`) and delivery (`delivery_fee_payment_method`, `include_delivery_fee`,
-  `customer_notes`) contracts and the online-payment e-mail requirement.
-- **Tables, search, filters, pagination:** restored across inventory, procurement, finance,
-  customers, orders, reservations, catering, contracts, schools, corporate, loyalty, marketing,
-  audit and intelligence screens.
-- **Modals/drawers/tabs:** restored detail/edit modals, confirm dialogs, tab switching and
-  modal state resets on the above pages.
-- **Routes:** no route was removed; `/table` and `/table/:token` both work, `/payment/result`,
-  `/delivery/checkout`, `/delivery/confirmation/:orderNumber`, `/track-order` unchanged.
-- **Real-time subscriptions:** restored order, kitchen, delivery and chat channel subscriptions.
-
----
-
-## 7. Authentication, permissions and real-time verification
+### 1.2 Aggregate result
 
 | Check | Result |
 |---|---|
-| Staff login through the real form (seeded super-admin) | **Pass** — redirected to `/admin`, dashboard renders |
-| Demo-credential panel removed | **Pass** — not present in the DOM |
-| Permission-aware rendering | Restored stricter helper; RBAC unit suite passes (12 tests) |
-| Role-gated routes | Protected routes unchanged; every restored page keeps its `ProtectedRoute` permission set |
-| Customer-portal signed-in screens | **Not automatically verified** — no customer session; creating one writes to the protected database |
-| Real-time socket connection | **Not automatically verified** — needs two concurrent participants; the real client is restored and compiles |
+| Restored pages audited | **84 / 84** |
+| Distinct API endpoint references resolved (own + imported modules) | **625** |
+| Endpoints matched exactly against the route table | **606** |
+| Endpoints built dynamically (path assembled at runtime) | **19**, in 3 builders, each inspected and resolved to existing routes |
+| Dangling endpoints (path/method with no backend route) | **0** |
+| Pages importing the `CustomerPortalModulePage` stub | **0** |
+| Pages with a hardcoded literal currency amount | **0** |
+| Pages with a literal record array seeded into state | **0** (one blank *draft* row in commercial documents is a form default, not a record) |
+| Pages with a loading state | 82 / 84 (the two exceptions are a navigation hub and a tabbed list that renders its own empty/error text) |
+| Pages with error handling | 83 / 84 (the exception is the same static navigation hub) |
+| Pages calling the permission helper directly | 54 / 84 (the other 30 are gated at the route level or are authenticated customer screens — see §7.3) |
+
+The three dynamic builders and their resolution:
+
+| Builder | Dynamic expression | Resolves to |
+|---|---|---|
+| `lib/intelligence.ts` export | `api.get(\`${path}${suffix}\`)` | `/admin/intelligence/ingredient-forecast/export`, `/production-forecast/export`, `/purchasing-suggestions/export` — all present, callers pass literals |
+| `CustomerDocumentDetailPage` | `/customer/${resource}/${documentId}` (+ `/history`) | `resource` is `quotations` or `invoices`; all four routes present |
+| `SchoolStudentsPage` | `${base}/students`, `${base}/meal-groups`, `${base}/dietary/…` | `base = /customer/organisations/{id}/school`; every POST/DELETE route present |
+
+Record identifiers are passed from state (`${detail.id}`, `${refund.id}`, `${payment.id}`, `${organisationId}`,
+`${documentId}`) rather than hardcoded, and no unmatched route was produced by an identifier that does not
+exist in the backend. Payload shapes were compared against the backend's own validation for the three
+public flows (§4–§6) and spot-checked for representative admin writes — e.g. staff creation
+(`name, email, phone, role, password`) matches `AdminStaffController` validation exactly; stock-item
+creation matches the stock-item request fields.
+
+### 1.3 Per-page record
+
+`browser` = the page was additionally loaded in the running app during this gate (§1.4). `static` = contract
+and code audit only; not opened in a browser in this gate.
+
+| Page | Endpoints reached | Contract | Verified by |
+|---|---|---|---|
+| `account/PasswordRecoveryPage` | 4 (recovery URLs) | resolved by inspection | static |
+| `admin/AdminAnomaliesPage` | 3 | resolved by inspection | static |
+| `admin/AdminAuditLogsPage` | 1 | exact | browser |
+| `admin/AdminCateringProductionPage` | 4 | exact | static |
+| `admin/AdminChatSettingsPage` | 2 | exact | static |
+| `admin/AdminCommercialDocumentsPage` | 7 | exact | static |
+| `admin/AdminContentPage` | 3 | exact | static |
+| `admin/AdminContractsPage` | 38 | exact | browser |
+| `admin/AdminCorporateOrdersPage` | 9 | exact | static |
+| `admin/AdminCostCentresPage` | 24 | exact | static |
+| `admin/AdminCreditLimitsPage` | 26 | exact | static |
+| `admin/AdminCreditNotesPage` | 6 | exact | static |
+| `admin/AdminCreditReversalsPage` | 5 | exact | static |
+| `admin/AdminCustomerCreditPage` | 8 | exact | static |
+| `admin/AdminDeliveryOperationsPage` | 1 | exact | static |
+| `admin/AdminDispatchCentrePage` | 5 | exact | static |
+| `admin/AdminDispatchPage` | 5 | exact | static |
+| `admin/AdminFeedbackPage` | 2 | exact | static |
+| `admin/AdminFinancialCategoriesPage` | 24 | exact | static |
+| `admin/AdminFinancialManagementPage` | 0 | exact (permission-filtered navigation hub, by design) | browser |
+| `admin/AdminFleetPage` | 9 | exact | static |
+| `admin/AdminIngredientForecastPage` | 2 | resolved by inspection | static |
+| `admin/AdminIngredientRequirementsPage` | 4 | exact | static |
+| `admin/AdminIntelligenceAssistantPage` | 4 | resolved by inspection | static |
+| `admin/AdminIntelligenceDashboardPage` | 2 | resolved by inspection | browser |
+| `admin/AdminInventoryPage` | 3 | exact | static |
+| `admin/AdminInventoryReportsPage` | 3 | exact | static |
+| `admin/AdminKitchenDisplayPage` | 22 | exact | static |
+| `admin/AdminLoyaltyPage` | 5 | exact | browser |
+| `admin/AdminMarketingPage` | 5 | exact | static |
+| `admin/AdminMenuPlanningPage` | 2 | resolved by inspection | static |
+| `admin/AdminOperationalSummaryPage` | 24 | exact | static |
+| `admin/AdminPackagingPage` | 8 | exact | static |
+| `admin/AdminPayablesPage` | 24 | exact | browser |
+| `admin/AdminPaymentAllocationsPage` | 6 | exact | static |
+| `admin/AdminProcurementReportsPage` | 3 | exact | static |
+| `admin/AdminProductionForecastPage` | 2 | resolved by inspection | static |
+| `admin/AdminProductionIssuesPage` | 4 | exact | static |
+| `admin/AdminProductionPage` | 10 | exact | static |
+| `admin/AdminPurchaseOrdersPage` | 9 | exact | browser |
+| `admin/AdminPurchaseRequisitionsPage` | 8 | exact | static |
+| `admin/AdminPurchasingSuggestionsPage` | 2 | resolved by inspection | static |
+| `admin/AdminQrCodesPage` | 4 | exact | static |
+| `admin/AdminReceivablesPage` | 24 | exact | static |
+| `admin/AdminRecipeDetailPage` | 9 | exact | static |
+| `admin/AdminRecipesPage` | 4 | exact | static |
+| `admin/AdminRecurringMealsPage` | 38 | exact | static |
+| `admin/AdminRefundsPage` | 6 | exact | static |
+| `admin/AdminReservationTrendsPage` | 3 | resolved by inspection | static |
+| `admin/AdminReverbPage` | 5 | exact | browser |
+| `admin/AdminRolesPage` | 6 | exact | browser |
+| `admin/AdminSalesInsightPage` | 3 | resolved by inspection | static |
+| `admin/AdminSchoolOrdersPage` | 8 | exact | static |
+| `admin/AdminSchoolProductionPage` | 1 | exact | static |
+| `admin/AdminSchoolsPage` | 11 | exact | browser |
+| `admin/AdminSettingsPage` | 9 | exact | static |
+| `admin/AdminStaffPage` | 6 | exact | browser |
+| `admin/AdminStockCountsPage` | 7 | exact | static |
+| `admin/AdminStockItemsPage` | 12 | exact | browser |
+| `admin/AdminStockOperationsPage` | 7 | exact | static |
+| `admin/AdminSuppliersPage` | 6 | exact | static |
+| `admin/AdminVouchersPage` | 5 | exact | static |
+| `admin/AdminWeeklyMenusPage` | 6 | exact | static |
+| `admin/DeliveryDashboard` | 4 | exact | static |
+| `admin/DriverWorkspacePage` | 2 | exact | static |
+| `admin/KitchenDashboard` | 2 | exact | static |
+| `admin/WaiterDashboard` | 2 | exact | static |
+| `customer/CorporateDashboardPage` | 1 | exact | static |
+| `customer/CorporateNewOrderPage` | 5 | exact | static |
+| `customer/CorporateOrderDetailPage` | 3 | exact | static |
+| `customer/CorporateOrdersPage` | 1 | exact | static |
+| `customer/CorporateWeeklyMenuPage` | 1 | exact | static |
+| `customer/CustomerDocumentDetailPage` | 5 | resolved by inspection | static |
+| `customer/CustomerDocumentsPage` | 1 | exact | static |
+| `customer/CustomerPaymentsPage` | 2 | exact | static |
+| `customer/OrganisationContractsPage` | 38 | exact | static |
+| `customer/OrganisationDetailPage` | 10 | exact | static |
+| `customer/SchoolAccountPage` | 8 | exact | static |
+| `customer/SchoolDashboardPage` | 1 | exact | static |
+| `customer/SchoolNewOrderPage` | 6 | exact | static |
+| `customer/SchoolOrderDetailPage` | 3 | exact | static |
+| `customer/SchoolOrdersPage` | 2 | exact | static |
+| `customer/SchoolStudentsPage` | 12 | resolved by inspection | static |
+| `customer/SchoolWeeklyMenuPage` | 1 | exact | static |
+
+**Status of this section:** all 84 pages are *static/contract verified* (correct API-backed implementation,
+no stub import, no demo record, no fake total). 12 of them are additionally *browser verified* below. The
+remaining pages are **not** claimed as browser-verified for their own data.
+
+### 1.4 Browser checks on restored pages and the shared admin shell
+
+Signed in as the seeded super-administrator through the real staff login form. Each route was navigated in
+the running SPA and asserted: expected `<h1>`, no "could not be found in this application" (404 scaffold),
+no "403 — Access denied", and none of the known demo artefacts (`PO-2026-312`, `SUP-INV-118`,
+`45,200.00`, `SD-PAY-DEMO`, `tbl-t1-demo`, `Table T1`).
+
+| Route | Rendered heading | Demo artefacts | Result |
+|---|---|---|---|
+| `/admin` (dashboard) | Welcome back, Restaurant Super Admin | none | **Browser verified** — live figures (Orders Today 0, Revenue Today GH₵ 0.00, Upcoming Reservations 0, Catering & Menu 0 open) |
+| `/admin/inventory/items` | Stock items | none | **Browser verified** — Items / Categories tabs, search + category + status filters, "No stock item matches these filters." empty state |
+| `/admin/procurement/orders` | Purchase orders | none | **Browser verified** |
+| `/admin/financials/payables` | Accounts Payable | none | **Browser verified** |
+| `/admin/financials/management` | Financial Management | none | **Browser verified** — six permission-filtered finance areas, no invented totals |
+| `/admin/staff` | Staff Management | none | **Browser verified** |
+| `/admin/roles` | Roles & Permissions | none | **Browser verified** |
+| `/admin/audit-logs` | Administrative Audit Trail | none | **Browser verified** |
+| `/admin/loyalty` | Loyalty programme | none | **Browser verified** |
+| `/admin/contracts` | Service Contracts | none | **Browser verified** |
+| `/admin/schools` | Schools | none | **Browser verified** |
+| `/admin/intelligence` | Business intelligence | none | **Browser verified** |
+| `/admin/reverb` | Laravel Reverb & WebSocket Monitor | none | **Browser verified** — see §3 |
+| `/admin/orders` (waiter session) | Order Oversight | none | **Browser verified** — filter tabs render, data area shows its loading state |
+
+Console errors during these navigations: **none**. Failed requests (`status ≥ 400` or network error):
+**none**.
 
 ---
 
-## 8. Automated test results
+## 2. Customer portal verification
+
+### 2.1 Gate and signed-out behaviour — browser verified
+
+- `/account/payments` navigated as an anonymous visitor → redirected to `/account/login`
+  (`CustomerProtectedRoute`), login form rendered with the email/phone field, password field, sign-in
+  button and "Create an account" link.
+- No demo credentials panel is present after the fix in §2.3.
+
+### 2.2 Signed-in customer screens — NOT automatically verified
+
+There is **no customer account in the seed data** (`database/seeders` seeds staff, roles/permissions,
+delivery zones, reservations and settings only) and no customer session exists in the preview browser.
+Producing one would require registering a customer, i.e. writing to `special_delicacies_db`, which this
+task forbids (§8). Therefore the following remain unverified end-to-end:
+
+customer login/session restoration · dashboard data · profile and verification · orders and history ·
+payment history · deposits and credit · quotations/invoices · organisation and membership · contracts and
+recurring meals · reservations/catering · notifications and support.
+
+What *is* established for them: every one of the 18 customer pages resolves to real
+`/customer/*` endpoints with the customer token client (`lib/customerApi`, token from
+`special_delicacies_customer_token`), the pages are auth-gated, and the API paths match the route table
+(§1). **Customer-specific data separation between accounts is not verified** — it needs two real customer
+sessions.
+
+### 2.3 Frontend defect found and corrected (presentation only)
+
+`CustomerLoginPage` still carried a redesign-era **"Demo Guest Account — ama@example.com / password"** panel
+with a "Fill Demo" button. The equivalent panel on the staff login was removed during the earlier
+reconciliation; this guest-side copy survived and advertises credentials that are not seeded. Removed the
+panel and its now-unused icon import (1 file, −21/+1). No auth logic changed — the form still posts to the
+same endpoint with the same payload.
+
+Verified after the edit: typecheck 0 errors, oxlint 0 errors, and the running login page renders without the
+panel (capture: guest portal showing heading, fields, sign-in button, "Create an account", no demo block).
+
+---
+
+## 3. Real-time verification (Echo / Reverb)
+
+### 3.1 What was verified — browser + server, single participant
+
+1. Signed in as super-administrator, opened `/admin/reverb`.
+2. The restored `lib/echo.ts` client connected: **CLIENT ECHO STATE = Connected**.
+3. Channel subscription and authentication succeeded against the real endpoint:
+   **Channel: `private-reverb.monitor`, "Private channel: authorized"**, no `auth_failed`.
+4. Server → client delivery: `App\Events\ReverbPing` events were dispatched server-side with
+   `event(new App\Events\ReverbPing([...]))` inside the `backend` container (read-only: it touches no
+   database; the monitor's own ping button is disabled here, §3.3) and broadcast through the running
+   Reverb service; the subscribed page received them and **updated its state** — the Live Broadcast Event Stream
+   went from **0 captured → 6 captured**, with rows showing `reverb.ping` on
+   `channel: private-reverb.monitor` and the JSON payload.
+5. No console errors during the session.
+
+This proves: correct channel name, correct `/broadcasting/auth` authorisation with the staff token, correct
+event reception, and correct frontend state update for a real broadcast.
+
+### 3.2 What was NOT verified
+
+- **Two-participant order / kitchen / delivery workflows.** There is no second authenticated participant
+  (and no safe way to create one without writing to the protected database), so "an order update becomes
+  visible to another authorised participant", kitchen status propagation, delivery status propagation and
+  customer/organisation updates are **not verified**. The user's rule applies: no claim of real-time
+  workflow verification without two participants.
+- **Duplicate suppression** (duplicate records/notifications) and **cleanup on leaving a page** were not
+  observed under real event traffic; only the subscription teardown code path exists in the source.
+- **Reconnection / state reconciliation** was not exercised.
+
+### 3.3 Environment observation (not changed)
+
+The monitor's "Server Process" card shows **STOPPED / Process inactive** although the Reverb container is
+running and the client is connected. The backend's `isPortOpen()` probes `config('reverb.servers.reverb.host')`
+(falling back to `127.0.0.1` when `0.0.0.0`), i.e. inside the `backend` container, while Reverb runs in its
+own container. Consequence: the monitor's "Send Test Broadcast Ping" control is disabled in this sandbox
+even though broadcasting works. This is a backend/environment detection quirk outside the frontend
+reconciliation scope and was **not modified**.
+
+---
+
+## 4. QR ordering verification
+
+| Requirement | Evidence | Status |
+|---|---|---|
+| Read the actual `token` query parameter | `qrToken = routeToken || searchParams.get("token") || ""`; `/table/?token=…` handled, path form kept for old links | Static verified |
+| Validate context through the existing API | `GET /table-lookup/{token}` on mount | Static verified |
+| Submit the correct `qr_token` payload | `POST /orders` with `order_type: "dine_in"`, `qr_token`, `payment_method` (`cash`\|`gateway`), `customer_email` when gateway, `items[{menu_item_id, quantity}]` — matches `CreateOrderRequest` (`qr_token` size 64, `payment_method in:cash,gateway`, dine-in table resolved server-side from the token, name/phone defaulted server-side) | Static verified |
+| Display the actual backend response | Renders returned order; redirects to `payment_checkout_url` when the gateway returns one, otherwise to `/track-order?order=<order_number>` | Static verified |
+| Invalid token handled | Browser: `/table?token=<64 invalid chars>` → "This table QR code is invalid or has been revoked. Please ask a member of staff for help."; **no fabricated table** (`Table T1` / `Main Dining Hall` absent) | **Browser verified** |
+| Missing token handled | Source sets "No QR code token was provided…" and renders the error block; the automated assertion on `/table` returned no usable value, so this specific state is **not automatically verified** | Not automatically verified |
+| Expired token | Requires a real expired/revoked QR row in the database | Not verified |
+| Order submission | Would create an order in `special_delicacies_db` | Not executed (forbidden) |
+
+---
+
+## 5. Delivery checkout verification
+
+| Requirement | Evidence | Status |
+|---|---|---|
+| Correct gateway payload | `POST /orders` with `order_type: "delivery"`, `delivery_zone_id`, `customer_name`, `customer_phone`, `customer_email`, `delivery_address`, `customer_notes`, `payment_method: "gateway"`, `delivery_fee_payment_method`, `include_delivery_fee`, `items[]` | Static verified against `CreateOrderRequest` |
+| Delivery-fee payment method preserved | `<select>` bound to `deliveryFeeMethod` (`online` \| `cash_on_delivery`), submitted unchanged; `include_delivery_fee = (method === "online")` | **Browser verified** (control renders with "Add to online payment"); payload mapping static verified |
+| Customer notes submitted correctly | Textarea bound to `notes`, sent as `customer_notes` (trimmed, omitted when empty) | **Browser verified** (field renders); mapping static verified |
+| Online payment precondition | Requires email; blocks when `/payment-options` reports online payment disabled | Static verified |
+| Checkout response and redirect | Uses returned `payment_checkout_url`, clears the cart, otherwise navigates to `/delivery/confirmation/:orderNumber` | Static verified |
+| Validation/error states | Empty-bag guard, missing-email guard, gateway-disabled guard, generic failure message | Static verified; submit button is disabled with an empty bag |
+| Actual order placement | Would create an order and start a real provider checkout | Not executed (forbidden / no provider credentials) |
+
+Form rendering captured: Delivery Details (name, phone, email, zone with fee, fee method, address, notes) and
+Order Summary with the zone fee.
+
+---
+
+## 6. Payment result verification
+
+| Requirement | Evidence | Status |
+|---|---|---|
+| Existing server-side verification | `GET /payments/verify/{reference}` (throttled 20/min); result drives the page | Static verified |
+| No fabricated success | Paid state requires `payment_status === "paid"` from the API (or the tracked order's payment details) | **Browser verified** |
+| Query parameter cannot fake success | Opened `/payment/result?reference=DOES-NOT-EXIST&status=paid` → heading **"Payment status unavailable"**, `showsSuccess: false`, retry + track controls shown | **Browser verified** |
+| Pending / cancelled / failed / verified states | `paid`, cancelled (`cancelled`, `canceled`, `failed`, `failure`, `abandoned`, `declined`, `?cancelled=true`), "not completed yet" for a known unpaid reference, "unavailable" for unknown | Static verified (only the unknown state driven live) |
+| No real payments | No checkout initiated, no provider credentials used | Confirmed |
+
+A known-reference pending state requires an existing unpaid order reference; none was driven, so only the
+unknown/unavailable path is browser-verified.
+
+---
+
+## 7. Permission helper verification
+
+### 7.1 Helper semantics
+
+`lib/permissionAccess.ts`:
+
+```ts
+export function hasAnyPermission(granted, required, roles = []): boolean {
+  if (roles?.includes("super-admin")) return true;
+  return required.some((p) => granted?.includes(p));
+}
+```
+
+- Empty `required` list → `false` (the stricter prior semantics; the redesign had returned `true`, widening
+  rendering). Matches "deny by default".
+- `super-admin` short-circuit preserved, matching the backend's Gate::before behaviour.
+- Separate namespaces preserved: `financials.*` (incl. `financials.customer_credit.*`,
+  `financials.credit_limits.*`) never overlap profile/staff permissions; `customers.view` is distinct from
+  `customers.view_financials`; customer screens use `CustomerProtectedRoute` (customer token), never staff
+  permissions.
+
+### 7.2 Browser verification (role separation)
+
+Signed in as the seeded **waiter** (non-super-admin):
+
+| Check | Result |
+|---|---|
+| Sidebar hides "Staff Directory/Management" | **Pass** — link absent |
+| Sidebar hides "Roles & Permissions" | **Pass** — link absent |
+| `/admin/staff` | **Pass** — "403 — Access denied" |
+| `/admin/roles` | **Pass** — "403 — Access denied" |
+| `/admin/orders` (no permission requirement on the route) | **Pass** — Order Oversight renders for the waiter |
+| Super-administrator sees staff/roles pages | **Pass** — both rendered in the super-admin sweep (§1.4) |
+| Customer and staff sessions separate | **Pass** (by construction: two tokens, two guards); cross-account data separation **not verified** |
+
+### 7.3 Route-level gating inventory (corrects an earlier overstatement)
+
+The previous report stated that every restored page keeps its `ProtectedRoute` permission set. That is
+accurate for 15 admin pages gated by `ProtectedRoute requiredPermissions` and for the customer pages gated
+by `CustomerProtectedRoute`, but **7 admin routes carry no route-level permission gate** (pre-existing
+route definitions, not introduced by the reconciliation):
+
+`/admin/settings`, `/admin/content`, `/admin/qr-codes`, `/admin/reverb`, `/admin/chat/settings`,
+`/admin/kitchen`, `/admin/waiter`.
+
+For these, the backend still enforces permissions on every data call (e.g. chat settings shows
+"You do not have permission to manage chat settings." on a 403; settings/QR writes require
+`settings.manage`/`menu.tables.manage`). No restricted action was observed to succeed for an unauthorised
+role. No change was made: adding gates would alter which staff roles can reach these screens, which is a
+permission-presentation decision outside a verification gate.
+
+---
+
+## 8. Frontend regression results
+
+Run inside the `web` container against the working tree.
 
 | Check | Command | Result |
 |---|---|---|
-| TypeScript | `tsc -b` (frontend) | **Pass** — 0 errors |
-| Lint | `oxlint src` (frontend) | **Pass** — 0 errors, 149 warnings (React-compiler "setState in effect" advisories in long-standing pages; pre-existing pattern, not errors) |
-| Production build | `npm run build` | **Pass** — built in ~0.8 s, SPA fallback written |
-| RBAC tests | `npm run test:rbac` | **Pass** — 12/12 |
-| Customer tests | `npm run test:customers` | **Pass** — 19/19 |
-| Reporting tests | `npm run test:reports` | **Pass** — 14/14 |
-| Notification tests | `npm run test:notifications` | **Pass** — 11/11 |
-| Backend regression suite | `php artisan test` | **Not run deliberately** — it resets `special_delicacies_db`, which this task forbids. Zero backend files changed (`git status`), so regression risk is nil |
+| TypeScript build | `tsc -b` | **Pass** — exit 0, 0 errors (also re-run after this gate's edit) |
+| Lint | `oxlint src` | **Pass** — **0 errors**, 149 warnings (unchanged count; all React-compiler "impure render"/"setState in effect" advisories in long-standing pages) |
+| RBAC tests | `node --test tests/rbac-access.test.mjs` | **Pass** — 12 pass / 0 fail |
+| Customer tests | `tests/customer-management.test.mjs` | **Pass** — 19 pass / 0 fail |
+| Notification tests | `tests/notification-filters.test.mjs` | **Pass** — 11 pass / 0 fail |
+| Reporting tests | `tests/reporting.test.mjs` | **Pass** — 14 pass / 0 fail |
+| Frontend test total | four suites | **56 pass / 0 fail** (identical to the original reconciliation run) |
+| Production build | `npm run build` (`tsc -b` + vite build + postbuild) | **Pass** — built in 795 ms; SPA fallback `.htaccess` written |
+| Laravel backend suite | `php artisan test` | **Not run** — it resets `special_delicacies_db`, which this task forbids; zero backend files changed |
+
+No test was removed, no assertion weakened, no mock success response introduced.
 
 ---
 
-## 9. Browser acceptance results
+## 9. Responsive and theme verification
 
-Environment: sandbox preview (`http://localhost:3000`), signed in as the seeded super-admin through
-the real login form.
-
-| Screen / behaviour | Result |
+| Check | Result |
 |---|---|
-| Staff login → `/admin` | **Pass** — dashboard "Welcome back" with live figures (Orders Today, Revenue Today, Upcoming Reservations, Catering & Menu) |
-| Inventory → Stock Items (`/admin/inventory/items`) | **Pass** — real module with Items/Categories tabs, search, category and status filters, "No stock item matches these filters" empty state; demo SKUs gone |
-| Procurement → Purchase Orders (`/admin/procurement/orders`) | **Pass** — real page; demo `PO-2026-312` gone |
-| Roles & Permissions (`/admin/roles`) | **Pass** — real page renders |
-| Financials → Payables (`/admin/financials/payables`) | **Pass** — real page; demo `SUP-INV-118` gone |
-| Financial Overview (`/admin/financials/management`) | **Pass** — renders; invented "GH₵ 45,200.00" totals gone |
-| Staff Directory (`/admin/staff`) | **Pass** — renders |
-| Kitchen Display (`/admin/kitchen-display`) | **Pass** — renders (not a 404, no mock queue) |
-| Public menu (`/menu`) and delivery (`/delivery`) | **Pass** — render |
-| QR page with invalid token | **Pass** — "This table QR code is invalid or has been revoked. Please ask a member of staff for help."; no fabricated table |
-| Dark theme on a restored admin screen | **Pass** — `data-resolved-theme="dark"` background `rgb(20,17,15)`, tokens applied |
-| Responsive widths (inventory module) | **Pass** — no horizontal overflow at 1280 px, 768 px and 375 px; mobile bottom dock renders |
-| Console errors / failed requests during the above | **None** |
+| Public menu at 768 px (tablet) | **Pass** — `scrollWidth 758` vs `clientWidth 758`, no horizontal overflow |
+| Public menu at 375 px (mobile) | **Pass** — `scrollWidth 375` = `clientWidth 375`; bottom dock renders |
+| Public menu at 1280 px (desktop) | **Pass** — `scrollWidth 1270` = `clientWidth 1270` |
+| Admin screens at the tablet preview width (771 px) | **Pass** — dashboard, stock items, financial management, reverb, order oversight captured without overflow |
+| Dark theme | **Pass** — theme control switched the document to `data-resolved-theme="dark"`; tokens applied (screenshots of admin dashboard and stock items) |
+| System theme | **Pass** — third state of the toggle resolves through the OS preference (`data-resolved-theme` returns to the light resolution) |
+| Light theme | **Pass** — default state and return state |
 
-Screenshots captured this session: admin dashboard (light), stock items (light), stock items
-(dark), stock items (mobile).
+The sweep covered representative public and admin surfaces, not every one of the 84 pages at every
+breakpoint.
 
 ---
 
-## 10. Backend defects discovered but not changed
+## 10. Outstanding limitations
 
-**None.** Every mismatch was a frontend integration or presentation defect. Backend routes,
-Form Requests, policies, calculations, ledgers and gateway code behaved as documented and were
-left untouched.
-
----
-
-## 11. Outstanding, unverified items
-
-| Item | Why | Owner action |
+| Item | Why | What would close it |
 |---|---|---|
-| Live order placement (QR dine-in, delivery, pickup) | Writes to `special_delicacies_db`, which this task forbids | Place a test order in a staging environment |
-| Provider checkout, webhook and refunds | Needs Paystack/Hubtel/Kora test credentials | Sandbox provider run |
-| Real-time event delivery | Needs two concurrent participants | Two-browser session |
-| Customer-portal signed-in screens (school, corporate, organisations, documents, payments) | No customer session; creating one writes to the protected database | Sign in as a school/corporate representative |
-| Full responsive sweep of all 84 restored pages | Time-boxed to one module at three breakpoints | Manual pass per breakpoint |
-| Reduced-but-working pages (menu categories/tables/delivery zones/catering/reservations/CRM/financial dashboard) | Primary operations still work; secondary actions are fewer than before | Decide whether to restore the full action set |
+| Signed-in customer portal (all 18 screens, data separation) | No seeded customer account; creating one writes to the protected DB | Owner signs in with a real customer account in staging |
+| Live order placement (QR dine-in, delivery, pickup) | Creates orders in `special_delicacies_db` | Manual order in a staging environment |
+| Provider checkout, webhook, refunds, verified/pending payment states | No provider credentials; no real transactions permitted | Provider sandbox run with a test reference |
+| Two-participant real-time workflows (order/kitchen/delivery/customer) | Needs two authenticated participants and status changes that write to the DB | Two-browser session in staging |
+| Real-time duplicate suppression, teardown, reconnection | Needs sustained real event traffic | Staging soak test |
+| Expired/revoked QR token | Needs an expired QR row | Staging fixture |
+| Reverb monitor "Server Process" status and test-ping control | Backend probes `127.0.0.1:8080` inside its own container; Reverb is a separate container | Environment/backend adjustment, outside this gate |
+| 7 admin routes without route-level permission gates | Pre-existing; server enforces permissions | Owner decision on route gating |
+| Reduced-but-working pages (menu categories/tables/delivery zones/catering/reservations/CRM/financial dashboard) | Primary operations work; secondary actions are fewer than before | Owner decision |
+| Browser sweep of all 84 pages | This gate browser-checked 14 admin routes; the rest are contract-verified | Manual pass in staging |
 
 ---
 
-## 12. Confirmations
+## 11. Backend logic not modified
 
-- **No business logic changed.** No controller, service, model, Form Request, policy, middleware,
-  route, migration, seeder, ledger, calculation, gateway integration, queue, scheduler or
-  broadcasting configuration was modified.
-- **No API contract changed.** Request and response shapes are as implemented; the frontend was
-  corrected to match them.
-- **No database was accessed.** No connection, query, migration, seed, reset or truncate was run
-  against `special_delicacies_db` or `erm_db`. The Laravel regression suite was deliberately not
-  executed because it resets the database.
-- **No authentication or permission rule was relaxed.** The only permission change tightened the
-  frontend helper to its previous semantics.
-- **No redesign was reverted.** The public storefront, admin shell, theme system and shared
-  primitives keep the redesigned appearance; the restored screens render through those primitives
-  and tokens.
-- **No git history was rewritten.** Changes are additive on the current branch.
+- `git status --porcelain backend` → **empty**. Zero backend files created, edited or deleted.
+- No controller, service, model, Form Request, policy, middleware, route, migration, seeder, ledger,
+  calculation, gateway integration, queue, scheduler or broadcasting configuration was changed.
+- No API contract was changed; the frontend was matched to the contracts that exist.
+- No authentication or authorisation rule was relaxed. The only permission-related code is the frontend
+  helper, which keeps its stricter deny-by-default semantics.
+
+## 12. Protected databases not accessed
+
+- No SQL was executed against `special_delicacies_db` or `erm_db`; no migration, seed, reset, truncate,
+  dump or direct connection.
+- Read-only diagnostics only: `php artisan route:list --json` and source inspection.
+- The running stack's own app-level reads (page loads, `/auth/me`, `/payment-verify` of a non-existent
+  reference) went through the application's HTTP API, as any browser visit would.
+- No test record, order, customer, payment or status change was created. The one write-shaped action
+  performed was the staff login used for the verification session (Sanctum token), as in the original
+  reconciliation.
+- No live payment transaction was initiated and no provider credentials were used.
+
+## 13. Final Git diff summary
+
+| Scope | Result |
+|---|---|
+| This gate | `frontend/src/pages/customer/CustomerLoginPage.tsx` — **+1 / −21** (demo guest credentials removed); `docs/UI-UX-FUNCTIONALITY-RECONCILIATION-REPORT.md` — this report |
+| Reconciliation work under verification | `45be07a..HEAD` (before this gate) — **109 files, +32,869 / −1,663**; 88 page files + 17 shared modules + 4 docs; **0 backend files** |
+| Branch history | forward-only; no reset, clean, stash, discard, rebase, force-push, merge or deploy |
+| Working tree after this gate | the two files above (one frontend page, this report); backend untouched |
 
 ---
 
-## 13. Final acceptance classification
+## 14. Final classification
 
 ### FUNCTIONALITY CONDITIONALLY RECONCILED
 
-The requirements inventory, traceability matrix, mismatch register and the evidence above support
-the conclusion:
+Rationale, stated against the evidence above:
 
-- All documented modules were traced from documentation to backend to frontend.
-- All confirmed UI mismatches were corrected (84 pages, 17 shared modules, 4 in-place screens).
-- TypeScript, lint, production build and the four frontend test suites pass.
-- The corrected admin modules were verified in the running application (light, dark and mobile).
-- Full reconciliation is conditional on: live order and payment execution (protected database and
-  provider credentials), real-time delivery (two participants), customer-portal signed-in screens
-  (customer session), and the owner's decision on the reduced-but-working pages listed in §11.
+- All 84 restored pages are API-backed, free of demo records, fake totals, placeholder customers and stub
+  imports; all 625 endpoint references resolve to existing backend routes (606 exact, 19 dynamic and
+  inspected); representative admin payloads match backend validation.
+- The three corrected public flows match their contracts: QR (`?token` read, `qr_token` payload, real error
+  on an invalid token), delivery (`delivery_fee_payment_method`, `include_delivery_fee`, `customer_notes`,
+  gateway redirect), payment result (server verification, no success from a query parameter).
+- The permission helper keeps deny-by-default, super-admin and role separation; a non-privileged role is
+  blocked from staff/roles pages and does not see their navigation.
+- Real-time: the restored Echo client connects, authorises the private channel, receives broadcasts and
+  updates state.
+- TypeScript, oxlint, the four frontend suites (56/56) and the production build pass.
+
+Full reconciliation is **not** claimed, because these remain unverified: signed-in customer-portal screens
+and cross-account data separation, live order placement, provider checkout/webhook/refund and
+pending/verified payment states, and the two-participant real-time order/kitchen/delivery workflows. Each
+needs either a database write, provider credentials or a second authenticated participant, all excluded by
+this task's safety rules.
+
+Stop point reached: report written, nothing merged or deployed.
