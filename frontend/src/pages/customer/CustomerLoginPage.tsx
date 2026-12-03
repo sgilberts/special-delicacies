@@ -20,8 +20,10 @@ export default function CustomerLoginPage() {
     setBusy(true);
     setError("");
     try {
+      const trimmed = identifier.trim();
+      const credential = trimmed.includes("@") ? { email: trimmed } : { phone: trimmed };
       const res = await customerApi.post<{ data: { token: string; customer: unknown } }>("/customers/login", {
-        identifier,
+        ...credential,
         password,
       });
       const { token, customer } = res.data.data;
