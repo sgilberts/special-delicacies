@@ -18,6 +18,7 @@ class ChatConversation extends Model
     }
 
     public function messages(): HasMany { return $this->hasMany(ChatMessage::class, 'conversation_id'); }
+    public function latestMessage(): \Illuminate\Database\Eloquent\Relations\HasOne { return $this->hasOne(ChatMessage::class, 'conversation_id')->latestOfMany(); }
     public function assignee(): BelongsTo { return $this->belongsTo(User::class, 'assigned_to'); }
     public function auditLogs(): HasMany { return $this->hasMany(ChatAuditLog::class, 'conversation_id'); }
 }

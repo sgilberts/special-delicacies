@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
+use App\Http\Controllers\Api\V1\Admin\AdminCommunicationSettingsController;
 use App\Http\Controllers\Api\V1\Admin\Finance\CostCentreController;
 use App\Http\Controllers\Api\V1\Admin\Finance\CustomerCreditLimitController;
 use App\Http\Controllers\Api\V1\Admin\Finance\FinancialCategoryController;
@@ -137,14 +138,16 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
     Route::post('/customers/register', [CustomerController::class, 'register'])->middleware('throttle:5,1');
     Route::post('/customers/login', [CustomerController::class, 'login'])->middleware('throttle:5,1');
-    Route::post('/auth/password/forgot', [PasswordRecoveryController::class, 'requestStaffEmail'])->middleware('throttle:5,1');
-    Route::post('/auth/password/phone/forgot', [PasswordRecoveryController::class, 'requestStaffPhone'])->middleware('throttle:5,1');
+    Route::post('/auth/password/forgot', [PasswordRecoveryController::class, 'requestStaffEmail'])->middleware('throttle:password-recovery');
+    Route::post('/auth/password/phone/forgot', [PasswordRecoveryController::class, 'requestStaffPhone'])->middleware('throttle:password-recovery');
     Route::post('/auth/password/reset', [PasswordRecoveryController::class, 'resetStaffEmail'])->middleware('throttle:10,1');
     Route::post('/auth/password/phone/reset', [PasswordRecoveryController::class, 'resetStaffPhone'])->middleware('throttle:10,1');
-    Route::post('/customers/password/forgot', [PasswordRecoveryController::class, 'requestCustomerEmail'])->middleware('throttle:5,1');
-    Route::post('/customers/password/phone/forgot', [PasswordRecoveryController::class, 'requestCustomerPhone'])->middleware('throttle:5,1');
+    Route::post('/customers/password/forgot', [PasswordRecoveryController::class, 'requestCustomerEmail'])->middleware('throttle:password-recovery');
+    Route::post('/customers/password/phone/forgot', [PasswordRecoveryController::class, 'requestCustomerPhone'])->middleware('throttle:password-recovery');
     Route::post('/customers/password/reset', [PasswordRecoveryController::class, 'resetCustomerEmail'])->middleware('throttle:10,1');
     Route::post('/customers/password/phone/reset', [PasswordRecoveryController::class, 'resetCustomerPhone'])->middleware('throttle:10,1');
+    Route::post('/auth/password/email-code/reset', [PasswordRecoveryController::class, 'resetStaffEmailCode'])->middleware('throttle:10,1');
+    Route::post('/customers/password/email-code/reset', [PasswordRecoveryController::class, 'resetCustomerEmailCode'])->middleware('throttle:10,1');
 
     // Authenticated user endpoint (Preserved from Phase 1)
     Route::get('/user', function (Request $request) {
@@ -437,6 +440,16 @@ Route::prefix('v1')->group(function () {
         Route::delete('/admin/payment-gateways/{id}', [AdminPaymentGatewayController::class, 'destroy'])
             ->middleware('permission:settings.manage');
 
+        // Administrator-controlled password-recovery delivery (email/SMS).
+        Route::get('/admin/communication-settings', [AdminCommunicationSettingsController::class, 'index'])
+            ->middleware('permission:settings.view,settings.manage');
+        Route::put('/admin/communication-settings', [AdminCommunicationSettingsController::class, 'update'])
+            ->middleware('permission:settings.manage');
+        Route::post('/admin/communication-settings/test-email', [AdminCommunicationSettingsController::class, 'testEmail'])
+            ->middleware('permission:settings.manage');
+        Route::post('/admin/communication-settings/test-sms', [AdminCommunicationSettingsController::class, 'testSms'])
+            ->middleware('permission:settings.manage');
+
         // Phase 8: Delivery Orders — Delivery Staff Operational Routes
         Route::prefix('delivery')->group(function () {
             Route::get('/orders', [DeliveryOrderController::class, 'index'])
@@ -620,6 +633,8 @@ Route::prefix('v1')->group(function () {
 
         // Phase 9: Central Administration Dashboard
         Route::get('/admin/dashboard/stats', [AdminDashboardController::class, 'stats'])
+            ->middleware('permission:orders.view,staff.view,settings.view');
+        Route::get('/admin/dashboard/analytics', [AdminDashboardController::class, 'analytics'])
             ->middleware('permission:orders.view,staff.view,settings.view');
 
         // Phase 10A: financial management with explicit financial permissions.

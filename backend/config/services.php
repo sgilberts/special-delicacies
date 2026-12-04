@@ -56,6 +56,12 @@ return [
             'sender_id' => env('ARKESEL_SMS_SENDER_ID'),
             'sandbox' => filter_var(env('ARKESEL_SMS_SANDBOX', false), FILTER_VALIDATE_BOOLEAN),
         ],
+        'hubtel' => [
+            'endpoint' => env('HUBTEL_SMS_ENDPOINT', 'https://sms.hubtel.com/v1/messages/send'),
+            'client_id' => env('HUBTEL_SMS_CLIENT_ID'),
+            'client_secret' => env('HUBTEL_SMS_CLIENT_SECRET'),
+            'sender_id' => env('HUBTEL_SMS_SENDER_ID'),
+        ],
     ],
 
 ];

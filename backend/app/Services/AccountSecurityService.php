@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Contracts\ReportsProviderReference;
 use App\Contracts\SmsOtpDelivery;
 use App\Exceptions\OtpDeliveryUnavailable;
 use App\Exceptions\OtpCooldownActive;
@@ -11,6 +12,9 @@ use App\Models\AccountSecurityChallenge;
 use App\Models\AccountSecurityEvent;
 use App\Models\Customer;
 use App\Models\User;
+use App\Services\Communication\CommunicationDeliveryLogger;
+use App\Services\Communication\CommunicationSettings;
+use App\Services\Sms\ConfiguredSmsOtpDelivery;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -22,7 +26,11 @@ use RuntimeException;
 
 class AccountSecurityService
 {
-    public function __construct(private readonly SmsOtpDelivery $sms) {}
+    public function __construct(
+        private readonly SmsOtpDelivery $sms,
+        private readonly CommunicationSettings $communication,
+        private readonly CommunicationDeliveryLogger $deliveries,
+    ) {}
 
     public function requestVerification(Customer|User $account, string $channel, Request $request): string
     {
@@ -76,22 +84,44 @@ class AccountSecurityService
             : User::query()->where('email', $email)->where('is_active', true)->first();
         if (! $account || ! filter_var($email, FILTER_VALIDATE_EMAIL)) return;
 
+        $plan = $this->communication->recoveryChannels($account, 'email');
+        if (! $plan['email'] && ! $plan['sms']) {
+            $this->event($account, 'password_recovery_channel_unavailable', null, $request);
+            return;
+        }
+
+        $expiry = $this->communication->otpExpiryMinutes();
+        $code = (string) random_int(100000, 999999);
         $rawToken = Str::random(64);
         try {
-            $challenge = $this->createChallenge($account, 'password_recovery', 'email', $email, Hash::make($rawToken), 60);
+            $challenge = $this->createChallenge($account, 'password_recovery', 'email', $email, Hash::make($rawToken), $expiry, Hash::make($code));
         } catch (\Throwable) {
             return;
         }
         $base = rtrim((string) config('app.frontend_url', config('app.url')), '/');
         $path = $accountType === 'customer' ? '/account/password/reset' : '/admin/password/reset';
         $link = $base.$path.'?challenge='.$challenge->public_id.'&token='.urlencode($rawToken);
-        try {
-            $this->deliverEmail($email, new PasswordRecoveryMail($link));
+
+        $delivered = false;
+        if ($plan['email']) {
+            try {
+                $this->deliverEmail($email, new PasswordRecoveryMail($link, $code, $expiry, $challenge->public_id));
+                $this->deliveries->record('email', $this->emailProviderLabel(), 'password_recovery', $email, 'accepted');
+                $delivered = true;
+            } catch (\Throwable) {
+                $this->deliveries->record('email', $this->emailProviderLabel(), 'password_recovery', $email, 'failed', 'delivery_failed');
+                $this->event($account, 'password_recovery_delivery_unavailable', 'email', $request);
+            }
+        }
+        if ($plan['sms'] && $this->sendRecoverySms($account, $code, $challenge, $request)) {
+            $delivered = true;
+        }
+
+        if ($delivered) {
             $challenge->forceFill(['sent_at' => now()])->save();
-            $this->event($account, 'password_recovery_requested', 'email', $request);
-        } catch (\Throwable) {
+            $this->event($account, 'password_recovery_requested', $plan['email'] ? 'email' : 'sms', $request);
+        } else {
             $challenge->forceFill(['consumed_at' => now()])->save();
-            $this->event($account, 'password_recovery_delivery_unavailable', 'email', $request);
         }
     }
 
@@ -112,19 +142,46 @@ class AccountSecurityService
         // Refuse delivery when the destination cannot be tied to exactly one account.
         if ($accounts->count() !== 1) return;
         $account = $accounts->first();
+
+        $plan = $this->communication->recoveryChannels($account, 'phone');
+        if (! $plan['email'] && ! $plan['sms']) {
+            $this->event($account, 'password_recovery_channel_unavailable', null, $request);
+            return;
+        }
+
+        $expiry = $this->communication->otpExpiryMinutes();
         $code = (string) random_int(100000, 999999);
         try {
-            $challenge = $this->createChallenge($account, 'password_recovery', 'phone', $normalized, Hash::make($code));
+            $challenge = $this->createChallenge($account, 'password_recovery', 'phone', $normalized, Hash::make($code), $expiry);
         } catch (\Throwable) {
             return;
         }
-        try {
-            $this->deliverOtp('phone', $normalized, $code, 'reset your password', $challenge->public_id);
+
+        $delivered = false;
+        if ($plan['sms'] && $this->sendRecoverySms($account, $code, $challenge, $request)) {
+            $delivered = true;
+        }
+        if ($plan['email']) {
+            $email = mb_strtolower(trim((string) $account->email));
+            if (filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                try {
+                    // The code was delivered by phone; the email repeats it for
+                    // administrators who configured both channels.
+                    $this->deliverEmail($email, new PasswordRecoveryMail(null, $code, $expiry, $challenge->public_id));
+                    $this->deliveries->record('email', $this->emailProviderLabel(), 'password_recovery', $email, 'accepted');
+                    $delivered = true;
+                } catch (\Throwable) {
+                    $this->deliveries->record('email', $this->emailProviderLabel(), 'password_recovery', $email, 'failed', 'delivery_failed');
+                    $this->event($account, 'password_recovery_delivery_unavailable', 'email', $request);
+                }
+            }
+        }
+
+        if ($delivered) {
             $challenge->forceFill(['sent_at' => now()])->save();
-            $this->event($account, 'password_recovery_requested', 'phone', $request);
-        } catch (\Throwable) {
+            $this->event($account, 'password_recovery_requested', $plan['sms'] ? 'phone' : 'email', $request);
+        } else {
             $challenge->forceFill(['consumed_at' => now()])->save();
-            $this->event($account, 'password_recovery_delivery_unavailable', 'phone', $request);
         }
     }
 
@@ -143,6 +200,27 @@ class AccountSecurityService
             return true;
         }, 3);
         if (! $completed) throw ValidationException::withMessages(['token' => ['The password reset link is invalid or expired.']]);
+    }
+
+    /**
+     * Complete an email recovery request with the six-digit code that was
+     * delivered by email and/or SMS, instead of the emailed link token.
+     */
+    public function resetWithEmailCode(string $accountType, string $challengeId, string $code, string $password, Request $request): void
+    {
+        $completed = DB::transaction(function () use ($accountType, $challengeId, $code, $password, $request): bool {
+            $challenge = $this->lockedChallenge($challengeId);
+            $account = $this->accountFromChallenge($challenge, $accountType);
+            $this->assertChallenge($challenge, $account, 'password_recovery', 'email');
+            if ($challenge->otp_hash === null || ! Hash::check($code, $challenge->otp_hash)) {
+                $this->failedAttempt($challenge);
+                $this->event($account, 'password_recovery_code_rejected', 'email', $request);
+                return false;
+            }
+            $this->completePasswordReset($account, $challenge, $password, $request, 'email');
+            return true;
+        }, 3);
+        if (! $completed) throw ValidationException::withMessages(['code' => ['The verification code is invalid or expired.']]);
     }
 
     public function resetCustomerWithPhoneOtp(string $challengeId, string $code, string $password, Request $request): void
@@ -172,11 +250,17 @@ class AccountSecurityService
         if (! $completed) throw ValidationException::withMessages(['code' => ['The verification code is invalid or expired.']]);
     }
 
-    private function createChallenge(Customer|User $account, string $purpose, string $channel, string $recipient, string $hash, int $expiresMinutes = 10): AccountSecurityChallenge
+    private function createChallenge(Customer|User $account, string $purpose, string $channel, string $recipient, string $hash, int $expiresMinutes = 10, ?string $otpHash = null): AccountSecurityChallenge
     {
         $accountQuery = AccountSecurityChallenge::query()->where('purpose', $purpose)->where('channel', $channel)->where('created_at', '>=', now()->subSeconds(60));
         $account instanceof Customer ? $accountQuery->where('customer_id', $account->id) : $accountQuery->where('user_id', $account->id);
         if ($accountQuery->exists()) throw new OtpCooldownActive('Please wait before requesting another code.');
+
+        // A new recovery request invalidates any earlier unused challenge for
+        // the same account, so only the newest code can be redeemed.
+        $previous = AccountSecurityChallenge::query()->where('purpose', $purpose)->whereNull('consumed_at');
+        $account instanceof Customer ? $previous->where('customer_id', $account->id) : $previous->where('user_id', $account->id);
+        $previous->update(['consumed_at' => now()]);
 
         return AccountSecurityChallenge::query()->create([
             'public_id' => bin2hex(random_bytes(24)),
@@ -184,8 +268,44 @@ class AccountSecurityService
             'user_id' => $account instanceof User ? $account->id : null,
             'purpose' => $purpose, 'channel' => $channel,
             'recipient_hash' => hash('sha256', mb_strtolower(trim($recipient))), 'secret_hash' => $hash,
+            'otp_hash' => $otpHash,
             'expires_at' => now()->addMinutes($expiresMinutes),
         ]);
+    }
+
+    /**
+     * Deliver a recovery code by SMS through the administrator's selected
+     * provider, recording the outcome without the code or the full number.
+     */
+    private function sendRecoverySms(Customer|User $account, string $code, AccountSecurityChallenge $challenge, Request $request): bool
+    {
+        try {
+            $phone = GhanaPhoneNumber::normalize((string) $account->phone);
+        } catch (\Throwable) {
+            return false;
+        }
+
+        $minutes = $this->communication->otpExpiryMinutes();
+        $message = 'Your Special Delicacies password reset code is '.$code
+            .'. It expires in '.$minutes.' minutes. Request reference: '.$challenge->public_id
+            .'. If you did not request this, ignore this message.';
+        try {
+            $this->sms->send($phone, $message);
+            $provider = $this->sms instanceof ConfiguredSmsOtpDelivery ? $this->sms->providerName() : 'sms';
+            $reference = $this->sms instanceof ReportsProviderReference ? $this->sms->providerReference() : null;
+            $this->deliveries->record('sms', $provider, 'password_recovery', $phone, 'accepted', null, $reference);
+            return true;
+        } catch (\Throwable) {
+            $provider = $this->sms instanceof ConfiguredSmsOtpDelivery ? $this->sms->providerName() : 'sms';
+            $this->deliveries->record('sms', $provider, 'password_recovery', $phone, 'failed', 'delivery_failed');
+            $this->event($account, 'password_recovery_delivery_unavailable', 'sms', $request);
+            return false;
+        }
+    }
+
+    private function emailProviderLabel(): string
+    {
+        return (string) config('mail.default') === 'smtp' ? 'smtp' : 'mail';
     }
 
     private function deliverOtp(string $channel, string $recipient, string $code, string $purpose, ?string $challengeId = null): void

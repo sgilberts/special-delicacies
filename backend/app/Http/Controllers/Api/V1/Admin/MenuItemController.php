@@ -250,6 +250,35 @@ class MenuItemController extends Controller
             ], Response::HTTP_NOT_FOUND);
         }
 
+        // Historical and operational records keep a snapshot of the item name
+        // and price, but a permanent delete would still detach the live menu
+        // reference from orders, recipes and weekly menus. Refuse instead and
+        // point the administrator at the supported deactivation path.
+        $references = [];
+        if (\App\Models\OrderItem::query()->where('menu_item_id', $id)->exists()) {
+            $references[] = 'historical orders';
+        }
+        if (\App\Models\Recipe::query()->where('menu_item_id', $id)->exists()) {
+            $references[] = 'recipes';
+        }
+        if (\App\Models\WeeklyMenuItem::query()->where('menu_item_id', $id)->exists()) {
+            $references[] = 'weekly menus';
+        }
+        if (\App\Models\CorporateMealOrderItem::query()->where('menu_item_id', $id)->exists()) {
+            $references[] = 'corporate meal orders';
+        }
+        if (\App\Models\SchoolMealOrderItem::query()->where('menu_item_id', $id)->exists()) {
+            $references[] = 'school meal orders';
+        }
+
+        if ($references !== []) {
+            return response()->json([
+                'success' => false,
+                'message' => "This item cannot be permanently deleted because it is referenced by ".implode(', ', $references).". Mark it unavailable instead so historical records stay intact.",
+                'references' => $references,
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
+
         // Clean up photograph from storage
         $oldPath = $item->getRawOriginal('image_path');
         if ($oldPath && Storage::disk('public')->exists($oldPath)) {
@@ -257,7 +286,15 @@ class MenuItemController extends Controller
         }
 
         $itemName = $item->name;
-        $item->delete();
+
+        try {
+            $item->delete();
+        } catch (\Illuminate\Database\QueryException) {
+            return response()->json([
+                'success' => false,
+                'message' => "This item cannot be permanently deleted because other records depend on it. Mark it unavailable instead.",
+            ], Response::HTTP_UNPROCESSABLE_ENTITY);
+        }
 
         return response()->json([
             'success' => true,

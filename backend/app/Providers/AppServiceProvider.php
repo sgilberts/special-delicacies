@@ -3,10 +3,10 @@
 namespace App\Providers;
 
 use App\Contracts\SmsOtpDelivery;
+use App\Services\Communication\CommunicationSettings;
 use App\Services\Intelligence\Assistant\Contracts\AssistantNarrator;
 use App\Services\Intelligence\Assistant\DeterministicNarrator;
-use App\Services\Sms\ArkeselSmsOtpDelivery;
-use App\Services\UnavailableSmsOtpDelivery;
+use App\Services\Sms\ConfiguredSmsOtpDelivery;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -19,27 +19,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        // DEC-08: Arkesel is the only configured SMS OTP provider. Without the
-        // provider selection and its credentials the app refuses to send rather
-        // than falling back to a fake successful delivery.
-        $this->app->bind(SmsOtpDelivery::class, function (): SmsOtpDelivery {
-            $provider = strtolower(trim((string) config('services.sms.provider', '')));
-            $apiKey = trim((string) config('services.sms.arkesel.api_key', ''));
-            $senderId = trim((string) config('services.sms.arkesel.sender_id', ''));
-
-            if ($provider === 'arkesel' && $apiKey !== '' && $senderId !== '') {
-                return new ArkeselSmsOtpDelivery(
-                    $apiKey,
-                    $senderId,
-                    (string) config('services.sms.endpoint'),
-                    (bool) config('services.sms.arkesel.sandbox', false),
-                    (int) config('services.sms.timeout', 10),
-                    (int) config('services.sms.connect_timeout', 5),
-                );
-            }
-
-            return new UnavailableSmsOtpDelivery();
-        });
+        // DEC-08 / admin communication settings: the SMS adapter is resolved at
+        // send time from the administrator's settings (Arkesel or Hubtel), with
+        // the environment configuration as the fallback for existing
+        // deployments. When nothing is configured the app refuses to send
+        // rather than faking a successful delivery.
+        $this->app->bind(SmsOtpDelivery::class, fn (): SmsOtpDelivery => new ConfiguredSmsOtpDelivery(
+            $this->app->make(CommunicationSettings::class),
+        ));
 
         // Phase 27: the default assistant narrator is deterministic and local.
         // An approved external provider would bind its own implementation here.
@@ -66,6 +53,21 @@ class AppServiceProvider extends ServiceProvider
                     return response()->json([
                         'success' => false,
                         'message' => 'Too many login attempts. Please wait before trying again.',
+                    ], 429);
+                });
+        });
+
+        // Password recovery is limited per account identifier and IP so neither
+        // a single account nor a single client can be used to spray requests.
+        RateLimiter::for('password-recovery', function (Request $request) {
+            $identifier = strtolower((string) ($request->input('email') ?? $request->input('phone') ?? ''));
+
+            return Limit::perMinute(5)
+                ->by($identifier . '|' . $request->ip())
+                ->response(function () {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Too many recovery attempts. Please wait a minute before trying again.',
                     ], 429);
                 });
         });

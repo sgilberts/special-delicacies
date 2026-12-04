@@ -36,6 +36,18 @@ export function invalidateRestaurantContent() {
 export function useRestaurantContent() {
   const [content, setContent] = useState<PublicContentResponse>(cachedContent ?? DEFAULT_CONTENT);
   const [loading, setLoading] = useState(!cachedContent);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  // The CMS dispatches this event after a successful save so open public pages
+  // immediately request the new content instead of keeping the in-memory copy.
+  useEffect(() => {
+    const handler = () => {
+      cachedContent = null;
+      setReloadKey((key) => key + 1);
+    };
+    window.addEventListener("restaurant-content-updated", handler);
+    return () => window.removeEventListener("restaurant-content-updated", handler);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -70,7 +82,7 @@ export function useRestaurantContent() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadKey]);
 
   return { content, loading };
 }

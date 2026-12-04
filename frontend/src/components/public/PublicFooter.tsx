@@ -59,7 +59,8 @@ export default function PublicFooter() {
               </div>
             </div>
             <p className="text-sm leading-relaxed text-[#C9BEB3] max-w-md">
-              Authentic Ghanaian &amp; Continental cuisine crafted with seasonal ingredients, served in our warm Accra dining room or delivered piping hot to your doorstep.
+              {content.footer_description ||
+                "Authentic Ghanaian & Continental cuisine crafted with seasonal ingredients, served in our warm Accra dining room or delivered piping hot to your doorstep."}
             </p>
             <div className="mt-6 flex flex-wrap gap-2.5">
               <Link to="/delivery" className="btn-accent !px-4 !py-2 !text-xs">
@@ -73,6 +74,32 @@ export default function PublicFooter() {
                 Book a Table
               </Link>
             </div>
+            {[
+              { href: content.social_facebook, label: "Facebook" },
+              { href: content.social_instagram, label: "Instagram" },
+              { href: content.social_tiktok, label: "TikTok" },
+              { href: content.social_x, label: "X" },
+            ].some((link) => Boolean(link.href)) && (
+              <div className="mt-4 flex flex-wrap items-center gap-3 text-xs font-semibold text-[#C9BEB3]">
+                {[
+                  { href: content.social_facebook, label: "Facebook" },
+                  { href: content.social_instagram, label: "Instagram" },
+                  { href: content.social_tiktok, label: "TikTok" },
+                  { href: content.social_x, label: "X" },
+                ].filter((link) => Boolean(link.href)).map((link) => (
+                  <a
+                    key={link.label}
+                    href={link.href as string}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className="inline-flex items-center gap-1 text-[#E3B873] hover:text-white transition-colors no-underline"
+                  >
+                    {link.label}
+                    <ArrowUpRight size={12} />
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Quick Links */}
@@ -133,7 +160,7 @@ export default function PublicFooter() {
         </div>
 
         <div className="mt-10 pt-6 border-t border-white/10 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#A79B8F]">
-          <p>© {CURRENT_YEAR} {brandName}. Crafted in Accra.</p>
+          <p>{content.footer_copyright || `© ${CURRENT_YEAR} ${brandName}. Crafted in Accra.`}</p>
           <div className="flex items-center gap-4">
             <Link to="/account" className="hover:text-white transition-colors no-underline">
               Customer Portal

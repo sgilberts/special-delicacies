@@ -12,7 +12,25 @@ class PasswordRecoveryMail extends Mailable
 {
     use Queueable, SerializesModels;
 
-    public function __construct(public readonly string $resetUrl) {}
-    public function envelope(): Envelope { return new Envelope(subject: 'Reset your Special Delicacies password'); }
-    public function content(): Content { return new Content(view: 'emails.password-recovery', with: ['resetUrl' => $this->resetUrl]); }
+    public function __construct(
+        public readonly ?string $resetUrl,
+        public readonly string $code,
+        public readonly int $expiresInMinutes,
+        public readonly string $reference,
+    ) {}
+
+    public function envelope(): Envelope
+    {
+        return new Envelope(subject: 'Reset your Special Delicacies password');
+    }
+
+    public function content(): Content
+    {
+        return new Content(view: 'emails.password-recovery', with: [
+            'resetUrl' => $this->resetUrl,
+            'code' => $this->code,
+            'expiresInMinutes' => $this->expiresInMinutes,
+            'reference' => $this->reference,
+        ]);
+    }
 }

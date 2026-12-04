@@ -1,0 +1,196 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1\Admin;
+
+use App\Contracts\ReportsProviderReference;
+use App\Http\Controllers\Controller;
+use App\Services\AuditService;
+use App\Services\Communication\CommunicationDeliveryLogger;
+use App\Services\Communication\CommunicationSettings;
+use App\Services\GhanaPhoneNumber;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Throwable;
+
+/**
+ * Administrator-controlled password-recovery delivery.
+ *
+ * Secrets are written through RestaurantSetting (encrypted at rest) and are
+ * never returned to the browser — only whether each one is configured.
+ */
+class AdminCommunicationSettingsController extends Controller
+{
+    /** Non-secret settings that may be saved directly. */
+    private const PLAIN_KEYS = [
+        'recovery_mode', 'sms_provider', 'recovery_otp_expiry_minutes',
+        'email_enabled', 'smtp_host', 'smtp_port', 'smtp_encryption', 'smtp_username',
+        'mail_from_address', 'mail_from_name',
+        'arkesel_enabled', 'arkesel_sender_id', 'arkesel_sandbox',
+        'hubtel_enabled', 'hubtel_sender_id',
+    ];
+
+    /** Secret settings that are only replaced when a new value is supplied. */
+    private const SECRET_KEYS = ['smtp_password', 'arkesel_api_key', 'hubtel_client_id', 'hubtel_client_secret'];
+
+    public function __construct(
+        private readonly CommunicationSettings $settings,
+        private readonly CommunicationDeliveryLogger $deliveries,
+        private readonly AuditService $audit,
+    ) {}
+
+    public function index(): JsonResponse
+    {
+        return response()->json(['success' => true, 'data' => [
+            'settings' => $this->settings->summary(),
+            'recovery_modes' => CommunicationSettings::MODES,
+            'sms_providers' => CommunicationSettings::SMS_PROVIDERS,
+            'deliveries' => $this->deliveries->recent(25)->map(fn ($delivery) => [
+                'id' => $delivery->id,
+                'channel' => $delivery->channel,
+                'provider' => $delivery->provider,
+                'purpose' => $delivery->purpose,
+                'recipient_reference' => substr($delivery->recipient_hash, 0, 12),
+                'status' => $delivery->status,
+                'failure_category' => $delivery->failure_category,
+                'provider_reference' => $delivery->provider_reference,
+                'created_at' => $delivery->created_at?->toIso8601String(),
+            ])->values(),
+        ]]);
+    }
+
+    public function update(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'recovery_mode' => ['required', 'string', 'in:'.implode(',', CommunicationSettings::MODES)],
+            'sms_provider' => ['required', 'string', 'in:'.implode(',', CommunicationSettings::SMS_PROVIDERS)],
+            'recovery_otp_expiry_minutes' => ['required', 'integer', 'min:1', 'max:60'],
+            'email_enabled' => ['sometimes', 'boolean'],
+            'smtp_host' => ['nullable', 'string', 'max:255'],
+            'smtp_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'smtp_encryption' => ['nullable', 'string', 'in:tls,ssl,none'],
+            'smtp_username' => ['nullable', 'string', 'max:255'],
+            'smtp_password' => ['nullable', 'string', 'max:2000'],
+            'mail_from_address' => ['nullable', 'email', 'max:255'],
+            'mail_from_name' => ['nullable', 'string', 'max:120'],
+            'arkesel_enabled' => ['sometimes', 'boolean'],
+            'arkesel_api_key' => ['nullable', 'string', 'max:500'],
+            'arkesel_sender_id' => ['nullable', 'string', 'max:32'],
+            'arkesel_sandbox' => ['sometimes', 'boolean'],
+            'hubtel_enabled' => ['sometimes', 'boolean'],
+            'hubtel_client_id' => ['nullable', 'string', 'max:500'],
+            'hubtel_client_secret' => ['nullable', 'string', 'max:500'],
+            'hubtel_sender_id' => ['nullable', 'string', 'max:32'],
+        ]);
+
+        $before = $this->settings->summary();
+
+        DB::transaction(function () use ($validated, $request, $before): void {
+            foreach (self::PLAIN_KEYS as $key) {
+                if (array_key_exists($key, $validated)) {
+                    $value = is_bool($validated[$key])
+                        ? ($validated[$key] ? 'true' : 'false')
+                        : (string) $validated[$key];
+                    $this->settings->put($key, $value);
+                }
+            }
+            foreach (self::SECRET_KEYS as $key) {
+                if (filled($validated[$key] ?? null)) {
+                    $this->settings->put($key, (string) $validated[$key]);
+                }
+            }
+
+            $this->audit->log(
+                $request->user(),
+                'communication_settings.update',
+                'Updated password-recovery email and SMS delivery settings.',
+                null,
+                $before,
+                $this->settings->summary(),
+                $request,
+            );
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Communication settings saved. Secrets are stored encrypted and are never returned.',
+            'data' => ['settings' => $this->settings->summary()],
+        ]);
+    }
+
+    /** Explicit administrator action — sends one test email. */
+    public function testEmail(Request $request): JsonResponse
+    {
+        $values = $request->validate(['email' => ['required', 'email', 'max:255']]);
+
+        $this->settings->applyMailConfiguration();
+        $driver = (string) config('mail.default');
+        if (in_array($driver, ['log', 'array'], true)) {
+            $this->deliveries->record('email', 'smtp', 'test', $values['email'], 'failed', 'not_configured');
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Email delivery is not configured. Save a valid SMTP host and enable email delivery first.',
+            ], 422);
+        }
+
+        try {
+            Mail::raw(
+                "This is a test message from Special Delicacies.\n\n"
+                ."If you received it, password-recovery email delivery is working.\n"
+                ."Sent at ".now()->toIso8601String().'.',
+                fn ($message) => $message->to($values['email'])->subject('Special Delicacies — SMTP test'),
+            );
+            $this->deliveries->record('email', 'smtp', 'test', $values['email'], 'accepted');
+
+            return response()->json([
+                'success' => true,
+                'message' => 'The SMTP server accepted the test message. Acceptance is not a guarantee of inbox delivery.',
+            ]);
+        } catch (Throwable $exception) {
+            $this->deliveries->record('email', 'smtp', 'test', $values['email'], 'failed', 'delivery_failed');
+
+            return response()->json([
+                'success' => false,
+                'message' => 'The SMTP server rejected the test message ('.$exception::class.'). Check the host, port, encryption and credentials.',
+            ], 422);
+        }
+    }
+
+    /** Explicit administrator action — sends one test SMS through one provider. */
+    public function testSms(Request $request): JsonResponse
+    {
+        $values = $request->validate([
+            'provider' => ['required', 'string', 'in:'.implode(',', CommunicationSettings::SMS_PROVIDERS)],
+            'phone' => ['required', 'string', 'max:30'],
+        ]);
+
+        try {
+            $phone = GhanaPhoneNumber::normalize($values['phone']);
+        } catch (Throwable) {
+            return response()->json(['success' => false, 'message' => 'Enter a valid Ghanaian phone number.'], 422);
+        }
+
+        $adapter = $this->settings->smsAdapter($values['provider']);
+
+        try {
+            $adapter->send($phone, 'Special Delicacies test message. If you received this, SMS delivery is working.');
+            $reference = $adapter instanceof ReportsProviderReference ? $adapter->providerReference() : null;
+            $this->deliveries->record('sms', $values['provider'], 'test', $phone, 'accepted', null, $reference);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'The provider accepted the test message. Acceptance is not a guarantee of handset delivery.',
+                'data' => ['provider_reference' => $reference],
+            ]);
+        } catch (Throwable $exception) {
+            $this->deliveries->record('sms', $values['provider'], 'test', $phone, 'failed', 'delivery_failed');
+
+            return response()->json([
+                'success' => false,
+                'message' => 'The SMS provider rejected the test message. Confirm the provider is enabled, its credentials and sender ID are complete, and the number is reachable.',
+            ], 422);
+        }
+    }
+}

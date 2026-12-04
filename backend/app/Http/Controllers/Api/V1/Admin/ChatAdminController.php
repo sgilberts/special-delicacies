@@ -23,7 +23,7 @@ class ChatAdminController extends Controller
     {
         $user = $request->user();
         abort_unless($user->hasPermission('chat.view_assigned') || $user->hasPermission('chat.view_all'), 403);
-        $query = ChatConversation::query()->with(['assignee:id,name'])->withCount([
+        $query = ChatConversation::query()->with(['assignee:id,name', 'latestMessage:id,conversation_id,author_kind,body,created_at,deleted_at'])->withCount([
             'messages as unread_count' => fn ($messages) => $messages->where('author_kind', 'visitor')->whereNull('read_at'),
         ]);
         if (! $user->hasPermission('chat.view_all')) $query->where('assigned_to', $user->id);

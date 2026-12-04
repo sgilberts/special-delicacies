@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\ApplyCommunicationSettings;
 use App\Http\Middleware\EnsureUserHasPermission;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\ResolveRememberedApiToken;
@@ -17,7 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->appendToGroup('api', [ResolveRememberedApiToken::class]);
+        $middleware->appendToGroup('api', [ResolveRememberedApiToken::class, ApplyCommunicationSettings::class]);
         // Route middleware is priority sorted: without this the auth middleware
         // runs before the remembered-session cookie can be turned into a bearer
         // token, so a "remember me" session was rejected as unauthenticated.

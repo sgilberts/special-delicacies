@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { CalendarDays, CheckCircle2, Search } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import api from "@/lib/api";
 
 interface ResCategory { code: string; name: string; description: string }
@@ -9,6 +10,7 @@ interface SeatingArea { id: number; name: string; capacity: number; description:
 
 export default function ReservationsPage() {
   const navigate = useNavigate();
+  const { content } = useRestaurantContent();
   const [categories, setCategories] = useState<ResCategory[]>([]);
   const [areas, setAreas] = useState<SeatingArea[]>([]);
   const [categoryCode, setCategoryCode] = useState("table");
@@ -62,7 +64,7 @@ export default function ReservationsPage() {
       <SectionHeading
         eyebrow="Table & Venue Booking"
         title="Make a Reservation"
-        subtitle="Reserve a dining table, book a seating area, or request exclusive whole-venue hosting."
+        subtitle={content.reservations_intro || "Reserve a dining table, book a seating area, or request exclusive whole-venue hosting."}
       />
 
       <div className="mt-9 grid grid-cols-1 lg:grid-cols-3 gap-7">
