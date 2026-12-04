@@ -350,7 +350,7 @@ is a development environment.
 
 ---
 
-## Final acceptance classification
+## Previous acceptance classification (superseded by §22)
 
 **CONDITIONALLY READY FOR OWNER REVIEW**
 
@@ -363,3 +363,356 @@ the loader hand-off and the branded e-mail). Two non-blocking items remain:
 2. the signed-in admin surfaces (sidebar/header logo, branding panel, order oversight) are **not
    automatically verified** because the staff session lives in `sessionStorage` and login reloads the
    document — they need one manual pass in the owner's own preview.
+
+---
+
+# Final Admin Acceptance and Environment Publication
+
+Continuation session, 2026-12-04. Scope: the outstanding authenticated admin verification, branding
+consistency, loader and e-mail regression checks, the environment revision and its publication status.
+No feature was added, replaced or refactored; nothing was merged, deployed, reset or force-pushed; no
+protected database was contacted.
+
+## 1. Starting branch and HEAD
+
+| Item | Value |
+| --- | --- |
+| Session branch | `school-weekly-menus` |
+| Starting HEAD | `81d8145 Add branding and environment configuration report` |
+| Parent commit | `3b6cca9 Merge pull request #58 from sgilberts/final-oversight-check` |
+| Relation to `origin/main` | 0 behind / 1 ahead |
+| Working tree at start | clean (`git status --porcelain` produced no output) |
+| PR #58 | already merged by the owner; not reopened or modified |
+
+## 2. Final branch and HEAD
+
+Same branch, same commit `81d8145`, plus this turn's update to this report (the platform commits and
+pushes the branch at the end of the turn). No branch switch, rebase, reset, amend or force-push occurred.
+
+## 3. Working-tree status
+
+Clean at the start. After this turn the only modified source-repository file is this report. No
+application code, migration, asset or configuration file in the source checkout was changed. The
+environment repository holds the revised `docker-compose.base44.yml`, `backend-setup.sh` and
+`SETUP-NOTES.md` as a queued validation draft (see §14 and §18).
+
+## 4. Authenticated admin login verification — PASSED
+
+The staff sign-in was driven through the application's own form in the running preview:
+
+- `/admin/login` → filled the email and password inputs and submitted "Sign In to Console" with the
+  seeded Super Admin fixture (`super-admin@special-delicacies.local`).
+- The response wrote `special_delicacies_token` to `sessionStorage`; the SPA navigated to `/admin` and the
+  dashboard rendered "Welcome back, Restaurant Super Admin".
+- The session survived SPA navigation to four admin routes and a subsequent fresh document load.
+- No authentication code was modified, no token was forged, no route guard was bypassed, and no
+  credential was weakened or printed.
+
+The earlier report's blocker ("the session cannot be carried across the login reload") did not reproduce:
+the login path is a client-side navigation that stores the token in `sessionStorage`, so the whole flow
+fits inside a single browser script.
+
+## 5. Header logo verification — PASSED (both states)
+
+| State | Result |
+| --- | --- |
+| Stored configuration (no logo) | Header renders the neutral brand tile (`svg.lucide-utensils`), no `<img>`, 0 broken images |
+| Temporary database logo | Header renders exactly the uploaded `/storage/branding/logo_….jpg` (`<img>`, `naturalWidth > 0`) |
+
+No stock or default restaurant logo appeared in either state, and no default-logo flash was observed.
+
+## 6. Sidebar logo verification — PASSED (both states)
+
+- Without a configured logo the sidebar header shows the neutral brand tile (no `<img>`).
+- With the temporary database logo the sidebar header rendered the same authoritative
+  `/storage/branding/logo_….jpg` file, and it was still the same file after SPA navigation.
+- At the mobile breakpoint the header logo variant (`lg:hidden`) rendered the same file.
+
+## 7. Branding panel verification — PASSED
+
+`/admin/settings` in the authenticated session:
+
+- The "Restaurant Logo" block and the "Brand Appearance & Loader" panel both render.
+- With nothing configured the panel states the preview uses *"the brand tile, because no logo is uploaded
+  yet"* and shows 0 `img[alt="Logo preview"]` — it reflects the stored configuration rather than a stale
+  cache.
+- With the temporary logo the same panel showed the logo preview and switched its note to *"your uploaded
+  logo"*.
+- The favicon block and its upload control are present (2 favicon references).
+- Saving uses the existing endpoints (`PUT /api/v1/admin/settings`, `POST /api/v1/admin/content/logo`,
+  `POST /api/v1/admin/content/favicon`); this verification wrote nothing through them except the temporary
+  logo described in §20, which was removed again.
+- No unrelated setting (name, hours, delivery flags, accent, loader toggle) was modified.
+
+## 8. Order Oversight verification — PASSED
+
+`/admin/orders` under the authenticated session: page title "Order Oversight", its subtitle, the seven
+status counters, the three money cards, the filter pills, the search field, the live-update notice, and
+the empty state "No orders match the current view." The initial loading spinner resolved on its own (the
+check waited for it to disappear before asserting the empty state), so there is no endless-loading
+regression. Header and sidebar branding stayed consistent, and no default logo appeared.
+
+## 9. Additional authenticated page verification — PASSED
+
+`/admin/financials` rendered "Financials & Gateways" with its four metric cards and the payment-gateway
+panel, using the same layout and the same branding source. Together with the dashboard, Order Oversight
+and Settings, four authenticated pages that share the shell were opened in a signed-in session.
+
+## 10. Light/dark theme branding — PASSED
+
+Cycling the theme toggle to Dark re-rendered the console on dark surfaces (sidebar `#1a1715`, content
+`#12100f` in the capture) with the same branding treatment: the logo/neutral tile, its size and position
+were unchanged, and the header/sidebar composition stayed correct.
+
+## 11. Loader regression — PASSED
+
+- Full-screen loader count was **0** on every SPA transition (dashboard → Order Oversight → Settings →
+  Financials).
+- On `/admin/settings` the single `.sd-loader` element is the branding panel's preview tile
+  (`.sd-loader--preview`), not the full-screen variant.
+- Route-level feedback is unchanged (`RouteLoading` still exists for chunks that are still arriving).
+- Accessibility (source-verified): the loader wrapper carries `role="status"`, `aria-live="polite"` and
+  `aria-label="<brand> is loading"`; the halo and progress track are `aria-hidden`; the `slow` state
+  exposes a "Retry now" button. `@media (prefers-reduced-motion: reduce)` in `index.css` disables the
+  loader and route-bar animations.
+- **0 console errors and 0 failed requests** across the four authenticated pages.
+
+## 12. Prepared-data handoff — previously verified, retained
+
+Not re-executed this turn because no source file changed. The earlier evidence stands: the first document
+entry on `/reservations` issued `/reservations/config` once and handed the data to the page, and ordinary
+SPA navigation no longer shows the full-screen loader (re-confirmed this turn on the admin shell).
+
+## 13. Stitch e-mail template rendering — PASSED
+
+Rendered through the existing authenticated preview endpoint (`GET /api/v1/admin/content/email-preview/{template}`);
+nothing was sent (`MAIL_MAILER=log`, no message dispatched).
+
+| Template | HTTP | Bytes | Brand present | `localhost` |
+| --- | --- | --- | --- | --- |
+| `otp` | 200 | 9 798 | yes (6) | 0 |
+| `password-recovery` | 200 | 13 909 | yes (7) | 0 |
+| `notification` | 200 | 10 868 | yes (6) | 0 |
+| `reservation` | 200 | 12 080 | yes (6) | 0 |
+| `invoice` | 404 | — | — | — |
+
+- The OTP keeps its "Never share this code" notice; password recovery keeps its "did not request"
+  notice. The Stitch-derived structure (eyebrow, details card, CTA, security notice, footer) is intact.
+- With the temporary logo configured, the rendered OTP HTML contained the same `/storage/branding/logo_…`
+  URL — the e-mail header uses the same authoritative branding source as the app.
+- Plain-text alternatives are wired for all four mailables (`text: 'emails.text.*'` in `AccountOtpMail`,
+  `PasswordRecoveryMail`, `CustomerNotificationMail`, `ReservationNotificationMail`) and the four text
+  views exist under `resources/views/emails/text/`.
+- **Invoice / document notification is not part of the existing implementation** — the preview controller
+  supports exactly `otp`, `password-recovery`, `notification`, `reservation`, and `/email-preview/invoice`
+  answers 404. Not applicable, not a defect.
+- SMTP, Arkesel and Hubtel settings were not touched.
+
+## 14. Environment configuration revision
+
+A revised environment draft was submitted and accepted as **queued for validation** (see §18). It changes:
+
+- `docker-compose.base44.yml`: the shared `x-backend-env` anchor (no duplicated env block), the preview
+  database name `special_delicacies_preview_db`, `DB_ROOT_PASSWORD` only on the one-shot `backend-setup`
+  service, and the corrected `queue` healthcheck.
+- `backend-setup.sh` and `SETUP-NOTES.md`: see §15 and §16.
+
+## 15. `backend-setup.sh` changes
+
+The script now follows the Compose environment and fails safely instead of falling back:
+
+1. **Required variables** — `DB_CONNECTION DB_HOST DB_PORT DB_DATABASE DB_USERNAME DB_PASSWORD` are
+   checked with `printenv`; a missing one aborts with its name and nothing else.
+2. **No SQLite fallback** — any driver other than `mysql` aborts.
+3. **Protected databases** — `special_delicacies_db` and `erm_db` are refused by name, and provisioning is
+   limited to names matching `*_preview_db`, `*_test_db` or `*_test`.
+5. **Provisioning** — `CREATE DATABASE IF NOT EXISTS` / `CREATE USER IF NOT EXISTS` / grants, only when
+   `DB_ROOT_PASSWORD` is present (that variable exists only on this one-shot service), idempotent, and
+   wrapped in a `try/catch` that exits non-zero with the reason.
+7. **Connectivity before schema work** — a PDO connection as the application user must answer `SELECT 1`
+   before `migrate`/`db:seed`; failure aborts the setup service, so the API never starts on a stale.
+4. **`.env` alignment** — the gitignored `backend/.env` gets its `DB_*` lines (including `DB_PASSWORD`)
+   rewritten from the resolved environment, and `APP_KEY` is generated only when absent. No credential is
+   echoed.
+5. **Config cache** — `php artisan config:clear` runs before migrations and again at the end.
+
+Verified this turn (no writes to any protected database):
+
+```
+sh -n backend-setup.sh                                        -> syntax OK
+DB_DATABASE=special_delicacies_db  -> "refusing to run against protected project database"
+DB_DATABASE=erm_db                 -> "refusing to run against protected project database"
+DB_DATABASE=some_random_db         -> "not a disposable preview database"
+DB_PASSWORD unset                  -> "missing required environment variable(s): DB_PASSWORD"
+DB_CONNECTION=sqlite               -> "DB_CONNECTION must be mysql for this stack"
+application-user connection probe  -> connected: special_delicacies_preview_db
+```
+
+## 16. `SETUP-NOTES.md` changes
+
+The notes now document: the services and startup order, the disposable-preview-database rule and the
+guards that enforce it, every required environment variable by group, the two mechanisms that propagate
+the environment to `php artisan serve` (`variables_order = "EGPCS"` and `--no-reload`), the configuration
+cache rule (`config:clear`, never `config:cache`), every healthcheck and the tool it uses, how to verify
+the active connection without printing a credential, how to diagnose a stale `.env` (symptom, two
+commands, fix), the single-origin proxy rationale, the seeded development logins referenced by variable
+name only, and the remaining limitations. No credential, password or token appears in the file.
+
+## 17. Healthcheck validation — PASSED (this sandbox)
+
+| Service | Probe | Result |
+| --- | --- | --- |
+| `db` | `mysqladmin ping` | healthy |
+| `api` | `curl -fsS http://127.0.0.1:8000/up` | healthy (also after a cold `restart api`) |
+| `queue` | `php artisan queue:monitor database:default --max=5000` | healthy |
+| `reverb` | `curl -s -o /dev/null -m 3 http://127.0.0.1:8080/` | healthy |
+| `web` | `curl -fsS http://127.0.0.1:5173/` | healthy |
+| `proxy` | `wget -q -O /dev/null http://127.0.0.1:3000/` | healthy |
+
+No probe uses `pgrep` (absent from `php:8.4-cli`) and no package was added to keep a probe working. After
+restarting the API container: all six services healthy, `GET /` → 200, `GET /api/v1/content` → 200, and
+`mysql | special_delicacies_preview_db | 114 migrations` with no SQLite file present.
+
+## 18. Actual publication / validation status — NOT CONFIRMED
+
+- `configure_environment` accepted the revised revision and answered:
+  *"Configuration draft queued for validation … It is not published yet."*
+- `inspect_environment` still shows **"Environment validation: failed"** with
+  *"Last environment validation failure: build: Sandbox build failed"*. That is the previously recorded
+  failure, not a result for the new draft.
+- No validation logs are exposed to this sandbox. The same `Dockerfile.backend` builds successfully here —
+  `docker compose build api` → `Image special-delicacies-backend:dev Built`, and a clean
+  `docker compose build --no-cache api` → `Image special-delicacies-backend:dev Built` — so the failure
+  cannot be reproduced or diagnosed locally.
+- **The publication is not claimed to have passed.** It is queued; the validated revision can only be
+  confirmed on a later run. The running stack in this sandbox was started from the same working-tree
+  configuration (not from the queued draft) and all six services are healthy, so this sandbox's preview is
+  unaffected either way.
+
+## 19. Tests newly executed this pass
+
+- `docker compose config -q` on the revised compose → valid.
+- `docker compose build api` (backend image) → built.
+- `sh -n backend-setup.sh` plus the five guard runs and the application-user connection probe (§15).
+- `docker compose ps` for all six services; API cold restart then `GET /` and `GET /api/v1/content`.
+- Backend image builds: `docker compose build api` (cached) and `docker compose build --no-cache api`, both
+  → `Image special-delicacies-backend:dev Built`.
+- Active connection check: `mysql | special_delicacies_preview_db | 114 migrations`, no SQLite file.
+- Authenticated browser run: sign-in, dashboard, Order Oversight, Settings/branding, Financials, dark
+  theme, mobile header; full-screen loader count, broken images, console errors, failed requests.
+- Temporary-logo propagation run (header, sidebar, mobile header, loader preview, favicon, public header,
+  e-mail HTML) and its restoration.
+- E-mail preview rendering for four templates (§13) and the plain-text wiring check.
+- Source checks: loader `role`/`aria-live`, reduced-motion rules, text-view wiring.
+
+No backend or frontend test suite was re-run: no application source file changed this turn.
+
+## 19. Previously reported tests retained as historical evidence
+
+Retained from the earlier session and **not re-executed** here: 1 253 backend tests passed with 8
+pre-existing skips; `npx tsc -b` clean; `npm run lint` 0 errors; production frontend build passed; the 5
+prefetch hand-off tests passed; public homepage branding, SPA navigation, reservation hand-off, customer
+and staff auth surfaces and branded OTP rendering verified.
+
+## 20. Temporary branding check and restoration
+
+To prove the branding source is genuinely universal, one throwaway logo was uploaded through the real
+Settings → "Upload Logo" control (an existing repository photograph, not a new or fabricated brand mark),
+and removed straight afterwards:
+
+| Surface | With the temporary logo |
+| --- | --- |
+| Admin header | the uploaded `/storage/branding/logo_….jpg` |
+| Admin sidebar | same file |
+| Mobile header | same file |
+| Branding panel preview tile | same file; note changed to "your uploaded logo" |
+| Favicon | same file with `?v=` version suffix |
+| Public homepage header | same file (2 header images) |
+| OTP e-mail HTML | same file |
+
+Restoration, verified in the same pass:
+
+- deleted the `restaurant_logo` setting row created by the upload (`1` row deleted, 0 remaining);
+- removed the uploaded file from `storage/app/public/branding/` (1 file removed, directory empty);
+- `GET /api/v1/content` → `restaurant_logo: null`, `favicon_url: null`;
+- public page: 0 logo images, favicon back to `/favicon.svg`, hero renders, 0 broken images;
+- admin shell: 0 logo images, neutral brand tile back in header and sidebar, 0 full-screen loaders.
+
+Nothing was left behind: the setting row count returned to its pre-check state (the key is absent again).
+
+## 21. Files modified
+
+- `docs/PR-58-BRANDING-LOADER-STITCH-EMAIL-FINAL-REPORT.md` (this report) — the only source-repository
+  change this turn.
+- Environment repository (queued draft, not yet published): `docker-compose.base44.yml`,
+  `backend-setup.sh`, `SETUP-NOTES.md`. Unchanged there: `Dockerfile.backend`, `nginx.conf`,
+  `.base44/environment.json`.
+- No application source, migration, asset or dependency changed; no database row or file left behind.
+
+## 21b. Screenshots captured this turn
+
+- Admin dashboard, signed in:
+  https://media.base44.com/images/public/preview_lens/6b0972190792b64a6f3688e8/4dc39d2bf70782817726586f38868606_preview-lens-a4acb30b-a9c9-4e59-b2e0-a01d5d01786f.png
+- Branding settings panel, signed in:
+  https://media.base44.com/images/public/preview_lens/6b0972190792b64a6f3688e8/9bf1177084ca0b652a0b50481d06f20e_preview-lens-879b7ce9-9a30-4234-b205-182316154393.png
+- Admin dark theme:
+  https://media.base44.com/images/public/preview_lens/6b0972190792b64a6f3688e8/90cbaa669643727058b4d1a56465c25b_preview-lens-744645be-5991-474a-b114-806473da0ad5.png
+- Order Oversight, loaded:
+  https://media.base44.com/images/public/preview_lens/6b0972190792b64a6f3688e8/235285075072ce3be81792e959d89cc7_preview-lens-99558bdc-6333-4409-b3ac-59328be28002.png
+- Financials & Gateways, signed in:
+  https://media.base44.com/images/public/preview_lens/6b0972190792b64a6f3688e8/713c57644098217de6bde94386f81c32_preview-lens-4718fca2-c91d-4571-bd46-1528f03097b9.png
+- Temporary logo in header + sidebar (since removed):
+  https://media.base44.com/images/public/preview_lens/6b0972190792b64a6f3688e8/4f704b7dbd2d8ddde4cf6cb587bff3d8_preview-lens-655d508c-d8e2-4507-b16c-99e55df42b1e.png
+- Temporary logo at the mobile breakpoint (since removed):
+  https://media.base44.com/images/public/preview_lens/6b0972190792b64a6f3688e8/62fad6ea6fd640827c3a99821a28973d_preview-lens-87244dd5-3729-44bb-aa63-190a81146593.png
+- Branding restored, admin chrome:
+  https://media.base44.com/images/public/preview_lens/6b0972190792b64a6f3688e8/e50fc3a80d4764b25d96b473243c916a_preview-lens-ea55c6a3-ded0-46ed-8f84-65b729ad2bda.png
+
+## 22. Security and Git preservation review
+
+- **No protected database was contacted.** `special_delicacies_db` and `erm_db` are only ever named in the
+  guard that refuses them; they are unreachable from this sandbox (no published MySQL port, no external
+  credentials).
+- **No credential printed.** Every environment check used `printenv <KEY>` for presence or a driver/schema
+  name only; no value appears in this report, the logs or the environment repository.
+- **No secret added.** No `.env` was created in the source checkout; the environment repository contains no
+  secret; `/run/base44/app.env` remains untouched.
+- **No history rewrite.** No rebase, reset, amend, squash or force-push; the branch only moves forward.
+- **No auth, payment or financial behaviour changed.** Only this report was modified in the source
+  repository this turn.
+- **Temporary state fully reverted** (§20): 1 setting row and 1 uploaded file removed, verified by API and
+  by the rendered UI.
+
+## 23. Remaining limitations
+
+1. **Environment publication is not confirmed.** The revised draft is queued for validation; the last
+   recorded result is a failure ("build: Sandbox build failed") that predates this draft and whose detail
+   is not visible from this sandbox. The identical `Dockerfile.backend` builds here — including a clean
+   `docker compose build --no-cache api` this turn — and all six services run healthy, so the failure is
+   not reproduced locally.
+2. **Loader slow/retry state** was not triggered (no state slow enough), and the reduced-motion behaviour
+   was source-verified rather than emulated in the browser.
+3. **Invoice/document e-mail template** does not exist in the current implementation, so it could not be
+   rendered; the four supported templates were.
+4. **Branding version** is derived from the stored settings rather than a dedicated counter, so the
+   cache-busting query changes whenever any branding setting changes. That is the existing behaviour and
+   was not altered.
+5. The logo propagation check used a temporary image, since no logo is configured in the preview database;
+   the authoritative stored state remains "not configured".
+
+---
+
+## Final acceptance classification
+
+**CONDITIONALLY READY**
+
+The authenticated admin surfaces that blocked the previous report are now verified in a signed-in session
+(login, header and sidebar branding, branding panel, Order Oversight, Financials, light and dark themes),
+branding was proven to propagate from the database configuration to the header, sidebar, mobile header,
+loader, favicon, public site and e-mail, the loader showed no regression, the four e-mail templates render
+branded without `localhost` links, and the environment script and notes are revised and locally validated.
+
+One dependency remains open and is not something this sandbox can settle: the revised environment
+revision is **queued for validation**, and the previously recorded validation result is a failure. Until
+that validation reports success, the environment publication requirement is not met, so the work is not
+classified as fully ready for owner acceptance.
