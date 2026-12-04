@@ -153,8 +153,17 @@ class CulinaryIntelligenceService
         ];
     }
 
-    /** @return array<string, mixed>|null */
-    public function recipe(string $slug): ?array
+    /**
+     * One recipe from the reference set.
+     *
+     * `servings` rescales the reference quantities to the requested cover count.
+     * Scaling is arithmetic on the shipped numbers only — the kitchen still
+     * confirms yields, pan sizes and seasoning.
+     *
+     * @param  int|null  $servings  Requested cover count, or null for the reference count.
+     * @return array<string, mixed>|null
+     */
+    public function recipe(string $slug, ?int $servings = null): ?array
     {
         $dish = $this->findDishBySlug($slug);
 
@@ -163,10 +172,25 @@ class CulinaryIntelligenceService
         $location = $this->location();
         $menu = $this->menuSnapshot();
         $onMenu = in_array($this->normalise($dish['name']), array_map(fn (array $item): string => $this->normalise($item['name']), $menu['items']), true);
+        $baseServings = max(1, (int) ($dish['servings'] ?? 1));
+        $requested = $servings !== null ? max(1, min($servings, 60)) : $baseServings;
+        $factor = round($requested / $baseServings, 4);
+        $detail = $this->detail($dish);
 
-        return $this->summarise($dish, $this->isLocalCuisine($this->cuisineMeta($dish['cuisine']), $location), $onMenu) + [
-            'full' => $this->detail($dish),
-        ];
+        if ($requested !== $baseServings) {
+            $detail['ingredients'] = $this->scaleIngredients($dish, $factor);
+        }
+
+        return array_merge($this->summarise($dish, $this->isLocalCuisine($this->cuisineMeta($dish['cuisine']), $location), $onMenu), [
+            'servings' => $requested,
+            'base_servings' => $baseServings,
+            'scale_factor' => $factor,
+            'scaling_note' => $requested === $baseServings
+                ? 'Quantities are the reference quantities for '.$baseServings.' servings.'
+                : 'Quantities scaled from the reference '.$baseServings.' servings to '.$requested
+                    .' servings (×'.$this->formatQuantity($factor).'). Yields, pan sizes and seasoning still need kitchen confirmation.',
+            'full' => $detail,
+        ]);
     }
 
     /**
@@ -628,6 +652,54 @@ class CulinaryIntelligenceService
             $location['configured'] ? null : 'Local cuisine is unavailable until the restaurant city and country are configured.',
             'No external provider is enabled, so answers are limited to the shipped reference set.',
         ]));
+    }
+
+    /**
+     * Scale the reference ingredient quantities to another cover count.
+     *
+     * Only numbers are multiplied; units, ranges ("1–2"), fractions ("1/2 tsp")
+     * and multi-part quantities keep their wording. A quantity with no number
+     * ("to taste") is returned unchanged, so nothing is invented.
+     */
+    private function scaleIngredients(array $dish, float $factor): array
+    {
+        return array_map(function (array $ingredient) use ($factor): array {
+            return array_merge($ingredient, [
+                'quantity' => $this->scaleQuantity((string) ($ingredient['quantity'] ?? ''), $factor),
+                'reference_quantity' => (string) ($ingredient['quantity'] ?? ''),
+            ]);
+        }, (array) ($dish['ingredients'] ?? []));
+    }
+
+    /** @return string */
+    private function scaleQuantity(string $quantity, float $factor): string
+    {
+        if (preg_match('/\d/', $quantity) === false) return $quantity;
+
+        return preg_replace_callback('/(\d+\/\d+)|(\d+(?:\.\d+)?)/', function (array $match) use ($factor): string {
+            $raw = (string) $match[0];
+
+            if (str_contains($raw, '/')) {
+                $parts = explode('/', $raw);
+
+                return $this->formatQuantity(((float) $parts[0]) / ((float) $parts[1]) * $factor);
+            }
+
+            return $this->formatQuantity(((float) $raw) * $factor);
+        }, $quantity);
+    }
+
+    /** @return string */
+    private function formatQuantity(float $value): string
+    {
+        if ($value <= 0) return '0';
+
+        $decimals = $value >= 10 ? 0 : ($value >= 1 ? 1 : 2);
+        $text = number_format($value, $decimals, '.', '');
+
+        if (str_contains($text, '.') === false) return $text;
+
+        return preg_replace('/\.?0+$/', '', $text) ?? $text;
     }
 
     /** @return array<string, mixed> */

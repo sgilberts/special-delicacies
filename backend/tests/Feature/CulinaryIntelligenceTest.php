@@ -94,6 +94,39 @@ class CulinaryIntelligenceTest extends TestCase
         $this->getJson('/api/v1/admin/intelligence/culinary/recipes/not-a-real-dish')->assertNotFound();
     }
 
+    public function test_recipe_quantities_scale_to_the_requested_serving_count(): void
+    {
+        Sanctum::actingAs($this->staff('culinary-manager', ['business_intelligence.view']));
+
+        $base = $this->getJson('/api/v1/admin/intelligence/culinary/recipes/ghanaian-jollof-rice')->assertOk();
+        $baseServings = $base->json('data.servings');
+        $this->assertSame($baseServings, $base->json('data.base_servings'));
+        $this->assertSame(1.0, (float) $base->json('data.scale_factor'));
+
+        $rice = collect($base->json('data.full.ingredients'))->firstWhere('item', 'Long-grain rice');
+        $this->assertSame('3 cups', $rice['quantity']);
+
+        // Doubling the covers doubles every numeric quantity and keeps the units.
+        $doubled = $this->getJson('/api/v1/admin/intelligence/culinary/recipes/ghanaian-jollof-rice?servings='.($baseServings * 2))->assertOk();
+        $this->assertSame($baseServings * 2, $doubled->json('data.servings'));
+        $this->assertSame(2.0, (float) $doubled->json('data.scale_factor'));
+        $this->assertSame('6 cups', collect($doubled->json('data.full.ingredients'))->firstWhere('item', 'Long-grain rice')['quantity']);
+        $this->assertSame('240 ml', collect($doubled->json('data.full.ingredients'))->firstWhere('item', 'Vegetable oil')['quantity']);
+        $this->assertStringContainsString('6 servings', (string) $doubled->json('data.scaling_note'));
+
+        // A quantity with no number is never invented.
+        $this->assertSame('to taste', collect($doubled->json('data.full.ingredients'))->firstWhere('item', 'Salt and black pepper')['quantity']);
+
+        // Halving rounds to a usable kitchen number and scales ranges.
+        $halved = $this->getJson('/api/v1/admin/intelligence/culinary/recipes/ghanaian-jollof-rice?servings='.max(1, $baseServings / 2))->assertOk();
+        $this->assertSame('1.5 cups', collect($halved->json('data.full.ingredients'))->firstWhere('item', 'Long-grain rice')['quantity']);
+
+        // Out-of-range and malformed values are rejected, not silently clamped.
+        $this->getJson('/api/v1/admin/intelligence/culinary/recipes/ghanaian-jollof-rice?servings=0')->assertStatus(422);
+        $this->getJson('/api/v1/admin/intelligence/culinary/recipes/ghanaian-jollof-rice?servings=500')->assertStatus(422);
+        $this->getJson('/api/v1/admin/intelligence/culinary/recipes/ghanaian-jollof-rice?servings=two')->assertStatus(422);
+    }
+
     public function test_a_follow_up_question_resolves_the_second_dish_from_the_conversation(): void
     {
         RestaurantSetting::setValue('restaurant_city', 'Accra', 'general');

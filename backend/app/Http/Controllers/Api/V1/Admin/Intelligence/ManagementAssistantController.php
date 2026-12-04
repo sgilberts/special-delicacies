@@ -24,6 +24,14 @@ class ManagementAssistantController extends Controller
             'question' => ['required', 'string', 'min:3', 'max:500'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
+            // The previous answer, so a follow-up can refer to it. The assistant
+            // only re-reads it; it is never treated as measured data.
+            'history' => ['nullable', 'array', 'max:6'],
+            'history.*.tool' => ['nullable', 'string', 'max:80'],
+            'history.*.question' => ['nullable', 'string', 'max:500'],
+            'history.*.answer' => ['nullable', 'string', 'max:2000'],
+            'history.*.period' => ['nullable'],
+            'history.*.figures' => ['nullable', 'array'],
         ]);
 
         return $this->ok($service->ask($request->user(), $validated));

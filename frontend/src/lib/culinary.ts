@@ -99,6 +99,9 @@ export interface CulinaryRecipeDetail {
 }
 
 export interface CulinaryRecipe extends CulinaryDish {
+  base_servings?: number;
+  scale_factor?: number;
+  scaling_note?: string;
   full: CulinaryRecipeDetail;
 }
 
@@ -223,9 +226,11 @@ export function fetchRecommendations(filters: RecommendationFilters): Promise<Ca
   });
 }
 
-export function fetchRecipe(slug: string): Promise<CachedResult<CulinaryRecipe>> {
-  return readWithCache(`recipe|${slug}`, async () => {
-    const response = await api.get<{ data: CulinaryRecipe }>(`/admin/intelligence/culinary/recipes/${slug}`);
+export function fetchRecipe(slug: string, servings?: number): Promise<CachedResult<CulinaryRecipe>> {
+  return readWithCache(`recipe|${slug}|${servings ?? ""}`, async () => {
+    const response = await api.get<{ data: CulinaryRecipe }>(`/admin/intelligence/culinary/recipes/${slug}`, {
+      params: servings ? { servings } : undefined,
+    });
     return response.data.data;
   });
 }

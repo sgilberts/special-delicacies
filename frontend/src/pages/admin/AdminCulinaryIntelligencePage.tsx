@@ -138,12 +138,13 @@ export default function AdminCulinaryIntelligencePage() {
     };
   }, [filters]);
 
-  const openRecipe = useCallback(async (slug: string, name: string) => {
-    setSelected(null);
+  const openRecipe = useCallback(async (slug: string, name: string, servings: number | null = null) => {
     setRecipeLoading(true);
     setRecipeError("");
+    // Changing the cover count keeps the open recipe on screen while it reloads.
+    setSelected((current) => (current?.slug === slug ? current : null));
     try {
-      const result = await fetchRecipe(slug);
+      const result = await fetchRecipe(slug, servings ?? undefined);
       setSelected(result.data);
       setDiscussed((previous) => [{ slug, name }, ...previous.filter((entry) => entry.slug !== slug)].slice(0, 8));
     } catch {
@@ -366,7 +367,13 @@ export default function AdminCulinaryIntelligencePage() {
 
           {recipeLoading ? <LoadingState label="Loading the recipe…" /> : null}
 
-          {selected ? <RecipeDetail recipe={selected} onClose={() => setSelected(null)} /> : null}
+          {selected ? (
+            <RecipeDetail
+              recipe={selected}
+              onClose={() => setSelected(null)}
+              onServingsChange={(next) => void openRecipe(selected.slug, selected.name, next)}
+            />
+          ) : null}
 
           {resultsLoading ? (
             <LoadingState label="Searching the culinary reference set…" />
@@ -499,8 +506,22 @@ function DishCard({ dish, onOpen }: { dish: CulinaryDish; onOpen: () => void }) 
   );
 }
 
-function RecipeDetail({ recipe, onClose }: { recipe: CulinaryRecipe; onClose: () => void }) {
+function RecipeDetail({
+  recipe,
+  onClose,
+  onServingsChange,
+}: {
+  recipe: CulinaryRecipe;
+  onClose: () => void;
+  onServingsChange: (servings: number) => void;
+}) {
   const detail = recipe.full;
+  const baseServings = recipe.base_servings ?? recipe.servings;
+  const scaled = recipe.servings !== baseServings;
+  const setServings = (next: number) => {
+    const clamped = Math.max(1, Math.min(60, Math.round(next)));
+    if (clamped !== recipe.servings) onServingsChange(clamped);
+  };
 
   return (
     <Panel className="space-y-4">
@@ -524,6 +545,52 @@ function RecipeDetail({ recipe, onClose }: { recipe: CulinaryRecipe; onClose: ()
           <X className="h-4 w-4" />
         </button>
       </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 p-3">
+        <div className="flex items-center gap-2">
+          <Utensils className="h-4 w-4 text-[var(--color-accent)]" />
+          <p className="text-xs font-bold text-[var(--color-text)]">Scale for servings</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setServings(recipe.servings - 1)}
+            className="grid h-8 w-8 place-items-center rounded-full border border-[var(--color-border)] text-sm font-bold text-[var(--color-text)] hover:border-[var(--color-accent)]"
+            aria-label="Decrease servings"
+          >
+            −
+          </button>
+          <input
+            type="number"
+            min={1}
+            max={60}
+            value={recipe.servings}
+            onChange={(event) => setServings(Number(event.target.value))}
+            className="w-16 rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-1.5 text-center text-sm font-bold text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-focus-ring)]"
+            aria-label="Servings"
+          />
+          <button
+            type="button"
+            onClick={() => setServings(recipe.servings + 1)}
+            className="grid h-8 w-8 place-items-center rounded-full border border-[var(--color-border)] text-sm font-bold text-[var(--color-text)] hover:border-[var(--color-accent)]"
+            aria-label="Increase servings"
+          >
+            +
+          </button>
+          {scaled ? (
+            <button
+              type="button"
+              onClick={() => setServings(baseServings)}
+              className="rounded-full border border-[var(--color-border)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+            >
+              Reset to {baseServings}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      <p className="text-[11px] text-[var(--color-text-secondary)]" aria-live="polite">
+        {recipe.scaling_note ?? `Reference quantities for ${baseServings} servings.`}
+      </p>
 
       <div className="grid gap-2 text-xs sm:grid-cols-4">
         <Metric label="Servings" value={String(recipe.servings)} />

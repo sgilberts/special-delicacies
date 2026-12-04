@@ -68,6 +68,14 @@ class ManagementAssistantService
 
         $match = $this->registry->match($inspection['question']);
 
+        // A follow-up that refers to the previous answer keeps the conversation
+        // usable without loosening the tool allowlist.
+        $followUp = $match === null ? $this->followUp($user, $inspection['question'], $input['history'] ?? []) : null;
+
+        if ($followUp !== null) {
+            return $this->record($user, $inspection, $followUp['tool'], 'answered', $followUp['params'], $followUp['result'], $started, $provider);
+        }
+
         if ($match === null) {
             return $this->record($user, $inspection, null, 'unsupported', [], [
                 'status' => 'unsupported',
@@ -200,6 +208,99 @@ class ManagementAssistantService
             'prompt_injection_flagged' => $inspection['prompt_injection'],
             'duration_ms' => $duration,
             'created_at' => $exchange->created_at?->toDateTimeString(),
+        ];
+    }
+
+    /**
+     * A follow-up question that refers to the previous answer.
+     *
+     * The assistant never states a figure it did not measure: an explanation or
+     * an action plan restates the previous measured result and is labelled
+     * advisory, while a comparison re-runs the same approved tool for the
+     * earlier period so the second figure is measured too.
+     *
+     * @param  User  $user
+     * @param  string  $question
+     * @param  mixed  $history
+     * @return array<string, mixed>|null
+     */
+    private function followUp(User $user, string $question, mixed $history): ?array
+    {
+        if (! is_array($history) || empty($history)) return null;
+
+        /** @var array<string, mixed>|null */
+        $previous = null;
+
+        foreach (array_reverse($history) as $entry) {
+            if (is_array($entry) && is_string($entry['tool'] ?? null) && (string) $entry['tool'] !== '') {
+                $previous = $entry;
+                break;
+            }
+        }
+
+        if ($previous === null) return null;
+
+        $lower = strtolower($question);
+        $wantsComparison = str_contains($lower, 'compare') || str_contains($lower, 'versus')
+            || str_contains($lower, ' vs ') || str_contains($lower, 'last week') || str_contains($lower, 'last month');
+        $wantsAdvice = str_contains($lower, 'what should') || str_contains($lower, 'do next') || str_contains($lower, 'next step')
+            || str_contains($lower, 'action plan') || str_contains($lower, 'recommend');
+        $wantsExplanation = str_contains($lower, 'explain') || str_contains($lower, 'what caused') || str_contains($lower, 'why');
+
+        if (! $wantsComparison && ! $wantsAdvice && ! $wantsExplanation) return null;
+
+        $tool = (string) $previous['tool'];
+
+        if ($wantsComparison) {
+            // Last week is a custom window on the approved period service, so
+            // the second figure is measured by the same tool, not estimated.
+            $timezone = (string) config('app.timezone', 'Africa/Accra');
+            $today = CarbonImmutable::now($timezone);
+            $week = $today->subWeek();
+            $params = [
+                'preset' => 'custom',
+                'from' => $week->startOfWeek(CarbonImmutable::MONDAY)->toDateString(),
+                'to' => $week->endOfWeek(CarbonImmutable::SUNDAY)->toDateString(),
+                'horizon_days' => 14,
+            ];
+            $result = $this->registry->execute($user, $tool, $params);
+
+            if (($result['status'] ?? 'unsupported') !== 'ok') return null;
+
+            $result['basis'] = array_merge(
+                ['Comparison re-runs the same approved tool ('.$tool.') for last week so both figures are measured.'],
+                is_array($result['basis']) ? $result['basis'] : [],
+            );
+
+            return ['tool' => $tool, 'params' => $params, 'result' => $result];
+        }
+
+        $previousAnswer = trim((string) ($previous['answer'] ?? ''));
+        $period = is_array($previous['period']) ? trim((string) ($previous['period']['label'] ?? '')) : '';
+        $figures = is_array($previous['figures']) ? $previous['figures'] : [];
+
+        $summary = [
+            'Your previous answer came from the '.$tool.' tool'.($period !== '' ? ' for '.$period : '').'.',
+            $previousAnswer !== '' ? 'It reported: '.Str::limit($previousAnswer, 600, '…') : null,
+            $wantsAdvice
+                ? 'Advisory next steps: confirm those figures against the underlying report, concentrate on the largest deviation it shows, and set one measurable target for the next period. This assistant cannot change a price, menu, recipe, stock level or order.'
+                : 'Re-read that answer with its calculation basis before acting on it.',
+        ];
+
+        return [
+            'tool' => $tool,
+            'params' => [],
+            'result' => [
+                'status' => 'ok',
+                'answer' => implode(' ', array_filter($summary)),
+                'figures' => $figures,
+                'period' => $previous['period'] ?? null,
+                'sources' => [],
+                'basis' => ['Follow-up on your previous answer; no new query was run.'],
+                'assumptions' => [],
+                'limitations' => ['Advisory guidance derived from the previous measured answer — not a new measurement.'],
+                'warnings' => [],
+            ],
         ];
     }
 

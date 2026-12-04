@@ -40,9 +40,13 @@ class CulinaryIntelligenceController extends Controller
         return $this->ok($service->recommendations($validated));
     }
 
-    public function recipe(string $slug, CulinaryIntelligenceService $service): JsonResponse
+    public function recipe(Request $request, string $slug, CulinaryIntelligenceService $service): JsonResponse
     {
-        $recipe = $service->recipe($slug);
+        $validated = $request->validate([
+            'servings' => ['nullable', 'integer', 'min:1', 'max:60'],
+        ]);
+
+        $recipe = $service->recipe($slug, isset($validated['servings']) ? (int) $validated['servings'] : null);
 
         if ($recipe === null) {
             return response()->json([
