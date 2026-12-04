@@ -914,3 +914,162 @@ h1, h2, h3, h4, .font-display {
 /* Headings on dark hero/console surfaces: the global heading colour rule
    must not win over the surface's own ink. */
 .sd-on-dark { color: #ffffff; }
+
+/* ------------------------------------------------------------
+   Branded bootstrap loader
+   A quiet logo composition on the theme surface. Every colour
+   comes from a token, so Light / Dark / System and the
+   administrator's accent all apply.
+   ------------------------------------------------------------ */
+.sd-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  padding: 32px;
+  text-align: center;
+}
+.sd-loader__halo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: clamp(84px, 22vw, 108px);
+  height: clamp(84px, 22vw, 108px);
+}
+.sd-loader__halo::before,
+.sd-loader__halo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 28px;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 34%, transparent);
+  animation: sdLoaderHalo 2400ms cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+}
+.sd-loader__halo::after {
+  animation-delay: 1200ms;
+}
+.sd-loader__mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 24px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow);
+}
+.sd-loader__mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 14%;
+}
+.sd-loader__mark--brand {
+  color: var(--color-on-accent);
+  background-image: var(--gradient-sunset-spice);
+  border-color: transparent;
+}
+.sd-loader--preview {
+  gap: 12px;
+  padding: 18px;
+}
+.sd-loader--preview .sd-loader__halo {
+  width: 56px;
+  height: 56px;
+}
+.sd-loader--preview .sd-loader__mark {
+  border-radius: 16px;
+}
+.sd-loader--preview .sd-loader__mark img {
+  padding: 10%;
+}
+.sd-loader--preview .sd-loader__mark svg {
+  width: 20px;
+  height: 20px;
+}
+.sd-loader--preview .sd-loader__title {
+  font-size: 13px;
+}
+.sd-loader--preview .sd-loader__caption {
+  font-size: 10px;
+  margin-top: 2px;
+}
+.sd-loader__title {
+  font-family: var(--font-display);
+  font-size: clamp(17px, 4.4vw, 21px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--color-text);
+}
+.sd-loader__caption {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+.sd-loader__track {
+  position: relative;
+  width: clamp(132px, 40vw, 176px);
+  height: 3px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-border) 80%, transparent);
+}
+.sd-loader__track span {
+  position: absolute;
+  inset-block: 0;
+  width: 42%;
+  border-radius: 9999px;
+  background-image: var(--gradient-sunset-spice);
+  animation: sdLoaderSweep 1400ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes sdLoaderHalo {
+  0% { transform: scale(0.92); opacity: 0.85; }
+  70% { transform: scale(1.14); opacity: 0; }
+  100% { transform: scale(1.14); opacity: 0; }
+}
+@keyframes sdLoaderSweep {
+  0% { left: -42%; }
+  100% { left: 100%; }
+}
+/* Route-level feedback: a slim indeterminate line, never a full-screen cover. */
+.sd-route-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 40px 16px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+.sd-route-loader__bar {
+  position: relative;
+  width: 120px;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-border) 80%, transparent);
+}
+.sd-route-loader__bar span {
+  position: absolute;
+  inset-block: 0;
+  width: 40%;
+  border-radius: 9999px;
+  background: var(--color-accent);
+  animation: sdLoaderSweep 1200ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sd-loader__halo::before,
+  .sd-loader__halo::after,
+  .sd-loader__track span,
+  .sd-route-loader__bar span {
+    animation: none;
+  }
+  .sd-loader__halo::after { display: none; }
+  .sd-loader__track span { left: 29%; width: 42%; }
+}

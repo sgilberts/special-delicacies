@@ -44,6 +44,7 @@ use App\Http\Controllers\Api\V1\Admin\ReportingController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\AnomalyController as IntelligenceAnomalyController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\ForecastController as IntelligenceForecastController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\IntelligenceDashboardController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\CulinaryIntelligenceController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\ManagementAssistantController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\MenuPlanningController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\ReservationTrendController;
@@ -1172,6 +1173,12 @@ Route::prefix('v1')->group(function () {
         // Phase 13: staff management of the corporate approval policy.
         Route::prefix('admin/organisations')->group(function () {
             Route::get('/', [AdminCorporateOrganisationController::class, 'index'])->middleware('permission:corporate_orders.manage');
+            // Read-only destination behind an organisation notification. Any staff
+            // member who may read corporate orders may open the organisation the
+            // notification names; editing the approval policy still needs manage.
+            Route::get('/{organisation}', [AdminCorporateOrganisationController::class, 'show'])
+                ->whereNumber('organisation')
+                ->middleware(['permission:corporate_orders.view,corporate_orders.manage', 'throttle:60,1']);
             Route::put('/{organisation}/approval-policy', [AdminCorporateOrganisationController::class, 'updateApprovalPolicy'])
                 ->whereNumber('organisation')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
         });
@@ -1434,6 +1441,16 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:business_intelligence.anomalies.view');
             Route::post('/anomalies/{key}/acknowledge', [IntelligenceAnomalyController::class, 'acknowledge'])
                 ->middleware(['permission:business_intelligence.anomalies.view', 'throttle:30,1']);
+
+            // AI Culinary Intelligence: local and international menu research,
+            // recipe guidance and a culinary question-and-answer workspace.
+            // It reuses the assistant permission rather than inventing a new one.
+            Route::get('/culinary/context', [CulinaryIntelligenceController::class, 'context'])
+                ->middleware('permission:business_intelligence.ai_assistant.use');
+            Route::post('/culinary/recommend', [CulinaryIntelligenceController::class, 'recommend'])
+                ->middleware(['permission:business_intelligence.ai_assistant.use', 'throttle:20,1']);
+            Route::post('/culinary/ask', [CulinaryIntelligenceController::class, 'ask'])
+                ->middleware(['permission:business_intelligence.ai_assistant.use', 'throttle:30,1']);
 
             Route::post('/assistant/ask', [ManagementAssistantController::class, 'ask'])
                 ->middleware(['permission:business_intelligence.ai_assistant.use', 'throttle:20,1']);

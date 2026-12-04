@@ -6,6 +6,7 @@ use App\Models\IntelligenceAssistantExchange;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Services\Intelligence\Assistant\Contracts\AssistantNarrator;
+use App\Services\Intelligence\Culinary\CulinaryIntelligenceService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -28,6 +29,7 @@ class ManagementAssistantService
         private readonly AssistantToolRegistry $registry,
         private readonly AssistantNarrator $narrator,
         private readonly AuditService $audit,
+        private readonly CulinaryIntelligenceService $culinary,
     ) {}
 
     /**
@@ -69,6 +71,19 @@ class ManagementAssistantService
         $match = $this->registry->match($inspection['question']);
 
         if ($match === null) {
+            // Culinary questions — recipes, cuisines, ingredients, menu ideas and
+            // their follow-ups — are answered by the culinary workspace, so the
+            // assistant covers the kitchen as well as the reporting tools.
+            if ($this->looksCulinary($inspection['question'], $input)) {
+                return $this->recordCulinary(
+                    $user,
+                    $inspection,
+                    $this->culinary->ask($this->culinaryInput($inspection['question'], $input)),
+                    $started,
+                    $provider,
+                );
+            }
+
             return $this->record($user, $inspection, null, 'unsupported', [], [
                 'status' => 'unsupported',
                 'answer' => 'That question does not match an approved reporting tool. Try one of the example questions.',
@@ -278,6 +293,135 @@ class ManagementAssistantService
             'status' => 'available',
             'external' => false,
             'label' => 'Local deterministic assistant (no external provider)',
+        ];
+    }
+
+    /**
+     * Does this question belong to the culinary workspace?
+     *
+     * A question that names a dish, cuisine, ingredient or cooking task is
+     * culinary; a follow-up inside a culinary conversation stays culinary even
+     * when it is as short as "what about the second one?".
+     *
+     * @param  array<string, mixed>  $input
+     */
+    private function looksCulinary(string $question, array $input): bool
+    {
+        $needle = mb_strtolower($question);
+
+        $terms = [
+            'recipe', 'ingredient', 'cook', 'cuisine', 'dish', 'menu idea', 'meal plan', 'plating',
+            'allergen', 'vegetarian', 'vegan', 'gluten', 'substitut', 'ghanaian', 'chinese', 'italian',
+            'continental', 'jollof', 'banku', 'waakye', 'groundnut', 'kontomire', 'breakfast menu',
+            'lunch menu', 'dinner menu', 'portion', 'storage', 'how do i prepare', 'what goes with',
+        ];
+
+        foreach ($terms as $term) {
+            if (str_contains($needle, $term)) {
+                return true;
+            }
+        }
+
+        foreach ((array) ($input['history'] ?? []) as $turn) {
+            if (is_array($turn) && ! empty($turn['dish_ids'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<string, mixed>  $input
+     * @return array<string, mixed>
+     */
+    private function culinaryInput(string $question, array $input): array
+    {
+        $history = [];
+
+        foreach ((array) ($input['history'] ?? []) as $turn) {
+            if (! is_array($turn)) continue;
+            $history[] = [
+                'role' => ($turn['role'] ?? 'user') === 'assistant' ? 'assistant' : 'user',
+                'content' => (string) ($turn['content'] ?? ''),
+                'dish_ids' => array_values(array_map('strval', (array) ($turn['dish_ids'] ?? []))),
+            ];
+        }
+
+        return [
+            'question' => $question,
+            'dish_id' => isset($input['dish_id']) && is_string($input['dish_id']) ? $input['dish_id'] : null,
+            'cuisine' => isset($input['cuisine']) && is_string($input['cuisine']) ? $input['cuisine'] : null,
+            'meal_type' => isset($input['meal_type']) && is_string($input['meal_type']) ? $input['meal_type'] : null,
+            'history' => $history,
+        ];
+    }
+
+    /**
+     * Record and return a culinary answer in the assistant envelope, keeping the
+     * structured sections and draft dishes the culinary workspace produced.
+     *
+     * @param  array<string, mixed>  $inspection
+     * @param  array<string, mixed>  $culinary
+     * @param  array<string, mixed>  $provider
+     * @return array<string, mixed>
+     */
+    private function recordCulinary(User $user, array $inspection, array $culinary, float $started, array $provider): array
+    {
+        $duration = (int) round((microtime(true) - $started) * 1000);
+        $answer = (string) ($culinary['answer'] ?? '');
+
+        $exchange = IntelligenceAssistantExchange::create([
+            'reference' => (string) Str::uuid(),
+            'user_id' => $user->id,
+            'question' => Str::limit($inspection['question'], 500, ''),
+            'tool' => 'culinary.intelligence',
+            'status' => 'answered',
+            'parameters' => null,
+            'sources' => $culinary['sources'] ?? [],
+            'response' => [
+                'answer' => $answer,
+                'figures' => [],
+                'period' => null,
+                'sections' => $culinary['sections'] ?? [],
+                'dish_ids' => $culinary['dish_ids'] ?? [],
+            ],
+            'provider' => ($culinary['mode'] ?? 'offline') === 'online' ? 'culinary_provider' : 'culinary_offline',
+            'duration_ms' => $duration,
+        ]);
+
+        $this->audit->log($user, 'intelligence.assistant_question', 'Culinary assistant question answered', $exchange, null, [
+            'tool' => 'culinary.intelligence',
+            'status' => 'answered',
+            'mode' => $culinary['mode'] ?? 'offline',
+        ]);
+
+        return [
+            'reference' => $exchange->reference,
+            'status' => 'answered',
+            'question' => $inspection['question'],
+            'tool' => 'culinary.intelligence',
+            'answer' => $answer,
+            'figures' => [],
+            'currency' => 'GHS',
+            'period' => null,
+            'sources' => $culinary['sources'] ?? [],
+            'basis' => [($culinary['mode'] ?? 'offline') === 'online'
+                ? 'Answered by the configured AI provider with the offline reference in context.'
+                : 'Answered from the bundled offline culinary reference and the restaurant settings.'],
+            'assumptions' => [],
+            'limitations' => $culinary['limitations'] ?? [],
+            'warnings' => [],
+            'provider' => $provider,
+            'prompt_injection_flagged' => $inspection['prompt_injection'],
+            'duration_ms' => $duration,
+            'created_at' => $exchange->created_at?->toDateTimeString(),
+            // Structured extras the culinary surfaces render.
+            'mode' => $culinary['mode'] ?? 'offline',
+            'sections' => $culinary['sections'] ?? [],
+            'dishes' => $culinary['dishes'] ?? [],
+            'dish_ids' => $culinary['dish_ids'] ?? [],
+            'follow_ups' => $culinary['follow_ups'] ?? [],
         ];
     }
 }

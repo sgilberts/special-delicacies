@@ -3,6 +3,8 @@ import { lazy, Suspense } from "react";
 import { useLocation } from "react-router-dom";
 import ChatWidget from "@/components/public/ChatWidget";
 import PublicLayout from "@/components/public/PublicLayout";
+import AppBootGate from "@/components/ui/AppBootGate";
+import { RouteLoading } from "@/components/ui/BrandedLoader";
 const HomePage = lazy(() => import("@/pages/public/HomePage"));
 const AboutPage = lazy(() => import("@/pages/public/AboutPage"));
 const MenuPage = lazy(() => import("@/pages/public/MenuPage"));
@@ -50,6 +52,7 @@ const AdminSettingsPage = lazy(() => import("@/pages/admin/AdminSettingsPage"));
 const AdminContentPage = lazy(() => import("@/pages/admin/AdminContentPage"));
 const AdminAuditLogsPage = lazy(() => import("@/pages/admin/AdminAuditLogsPage"));
 const AdminNotificationsPage = lazy(() => import("@/pages/admin/AdminNotificationsPage"));
+const AdminOrganisationDetailPage = lazy(() => import("@/pages/admin/AdminOrganisationDetailPage"));
 const AdminNotificationDetailPage = lazy(() => import("@/pages/admin/AdminNotificationDetailPage"));
 const AdminProfilePage = lazy(() => import("@/pages/admin/AdminProfilePage"));
 const AdminFinancialsPage = lazy(() => import("@/pages/admin/AdminFinancialsPage"));
@@ -154,12 +157,13 @@ const AdminSalesInsightPage = lazy(() => import("@/pages/admin/AdminSalesInsight
 const AdminReservationTrendsPage = lazy(() => import("@/pages/admin/AdminReservationTrendsPage"));
 const AdminAnomaliesPage = lazy(() => import("@/pages/admin/AdminAnomaliesPage"));
 const AdminIntelligenceAssistantPage = lazy(() => import("@/pages/admin/AdminIntelligenceAssistantPage"));
+const AdminCulinaryIntelligencePage = lazy(() => import("@/pages/admin/AdminCulinaryIntelligencePage"));
 
 function App() {
   const location = useLocation();
   return (
-    <>
-    <Suspense fallback={<div className="min-h-[50vh] p-6 text-center text-sm text-[var(--color-text-secondary)]">Loading page…</div>}>
+    <AppBootGate>
+    <Suspense fallback={<RouteLoading />}>
     <Routes>
       {/* Public Restaurant Website */}
       <Route path="/" element={<PublicLayout />}>
@@ -280,6 +284,16 @@ function App() {
         <Route path="audit-logs" element={<AdminAuditLogsPage />} />
         <Route path="notifications" element={<AdminNotificationsPage />} />
         <Route path="notifications/:notificationId" element={<AdminNotificationDetailPage />} />
+        {/* Read-only destination for an organisation notification. Reuses the
+            existing corporate-order permission rather than adding a module. */}
+        <Route
+          path="organisations/:organisationId"
+          element={
+            <ProtectedRoute requiredPermissions={["corporate_orders.view", "corporate_orders.manage"]}>
+              <AdminOrganisationDetailPage />
+            </ProtectedRoute>
+          }
+        />
         {/* Phase 19: management reporting. The page itself shows only the report tabs the user may open. */}
         <Route
           path="reports"
@@ -320,6 +334,7 @@ function App() {
         <Route path="intelligence/sales" element={<ProtectedRoute requiredPermissions={["business_intelligence.sales.view"]}><AdminSalesInsightPage /></ProtectedRoute>} />
         <Route path="intelligence/reservations" element={<ProtectedRoute requiredPermissions={["business_intelligence.reservations.view", "business_intelligence.events.view"]}><AdminReservationTrendsPage /></ProtectedRoute>} />
         <Route path="intelligence/anomalies" element={<ProtectedRoute requiredPermissions={["business_intelligence.anomalies.view"]}><AdminAnomaliesPage /></ProtectedRoute>} />
+        <Route path="intelligence/culinary" element={<ProtectedRoute requiredPermissions={["business_intelligence.ai_assistant.use"]}><AdminCulinaryIntelligencePage /></ProtectedRoute>} />
         <Route path="intelligence/assistant" element={<ProtectedRoute requiredPermissions={["business_intelligence.ai_assistant.use"]}><AdminIntelligenceAssistantPage /></ProtectedRoute>} />
         <Route path="customer-credit" element={<ProtectedRoute requiredPermissions={["financials.deposits.view", "financials.deposits.manage", "financials.customer_credit.view", "financials.customer_credit.manage"]}><AdminCustomerCreditPage /></ProtectedRoute>} />
         <Route path="commercial-documents" element={<ProtectedRoute requiredPermissions={["commercial_documents.view"]}><AdminCommercialDocumentsPage /></ProtectedRoute>} />
@@ -379,7 +394,7 @@ function App() {
     </Routes>
     </Suspense>
     {!location.pathname.startsWith("/admin") && <ChatWidget />}
-    </>
+    </AppBootGate>
   );
 }
 

@@ -64,4 +64,21 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | AI Culinary Intelligence
+    |--------------------------------------------------------------------------
+    |
+    | An optional OpenAI-compatible chat endpoint. Without a key the culinary
+    | workspace answers from the bundled offline knowledge base and labels every
+    | answer as such — it never claims a cloud model ran without a connection.
+    |
+    */
+    'culinary' => [
+        'api_key' => env('AI_CULINARY_API_KEY'),
+        'base_url' => rtrim((string) env('AI_CULINARY_BASE_URL', 'https://api.openai.com/v1'), '/'),
+        'model' => env('AI_CULINARY_MODEL', 'gpt-4o-mini'),
+        'timeout' => (int) env('AI_CULINARY_TIMEOUT_SECONDS', 30),
+    ],
+
 ];

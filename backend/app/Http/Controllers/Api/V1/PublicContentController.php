@@ -70,6 +70,13 @@ class PublicContentController extends Controller
             'location_latitude' => $settings['location_latitude'] ?? null,
             'location_longitude' => $settings['location_longitude'] ?? null,
             'location_directions_url' => $settings['location_directions_url'] ?? null,
+            // Brand defaults an administrator controls. The public website and
+            // every authenticated surface read them from this one payload, so a
+            // saved change reaches visitors without a second theme system.
+            'theme_accent' => $this->accent((string) ($settings['theme_accent_color'] ?? '')),
+            'page_loader_enabled' => filter_var($settings['page_loader_enabled'] ?? true, FILTER_VALIDATE_BOOLEAN),
+            'restaurant_city' => $settings['restaurant_city'] ?? null,
+            'restaurant_country' => $settings['restaurant_country'] ?? null,
             'gallery_items' => $galleryItems,
             'hero_items' => $heroItems,
         ];
@@ -81,6 +88,18 @@ class PublicContentController extends Controller
         $response->isNotModified(request());
 
         return $response;
+    }
+
+    /** Accept only a plain 3- or 6-digit hex colour; anything else falls back to the shipped brand. */
+    private function accent(string $value): ?string
+    {
+        $value = trim($value);
+
+        if (preg_match('/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i', $value) !== 1) {
+            return null;
+        }
+
+        return '#'.strtolower(ltrim($value, '#'));
     }
 
     private function publicImageUrl(string $imageUrl): ?string
