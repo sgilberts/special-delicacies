@@ -7,17 +7,23 @@ export function assetUrl(path?: string | null): string | null {
   const apiOrigin = apiBase ? new URL(apiBase, window.location.origin).origin : window.location.origin;
 
   if (/^(data:|blob:)/i.test(trimmed)) return trimmed;
-  if (/^https?:/i.test(trimmed)) {
-    const parsed = new URL(trimmed);
+
+  // Legacy values may carry a duplicated storage prefix ("storage/storage/…"
+  // or "public/storage/…"); collapse it so the file still resolves.
+  const normalized = trimmed.replace(/^(?:public\/)?storage\/(?:storage\/)+/i, "storage/");
+  const singleStorage = (pathname: string) => pathname.replace(/^\/(?:storage\/)+/i, "/storage/");
+
+  if (/^https?:/i.test(normalized)) {
+    const parsed = new URL(normalized);
     // Files uploaded by Laravel belong to the API host even when a stored URL
     // was originally generated while APP_URL pointed at the frontend host.
     return parsed.pathname.startsWith("/storage/")
-      ? `${apiOrigin}${parsed.pathname}${parsed.search}${parsed.hash}`
-      : trimmed;
+      ? `${apiOrigin}${singleStorage(parsed.pathname)}${parsed.search}${parsed.hash}`
+      : normalized;
   }
 
-  const normalizedPath = trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
-  return `${apiOrigin}${normalizedPath}`;
+  const normalizedPath = normalized.startsWith("/") ? normalized : `/${normalized}`;
+  return `${apiOrigin}${singleStorage(normalizedPath)}`;
 }
 
 /**

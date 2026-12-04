@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\PublicReservationAvailabilityChanged;
 use App\Models\Customer;
 use App\Models\Reservation;
 use App\Models\ReservationAllocation;
@@ -793,6 +794,11 @@ class ReservationService
             'notes' => $notes,
             'metadata' => $metadata ?: null,
         ]);
+
+        // Every status transition can free or consume capacity on that service
+        // date, so public reservation pages re-read availability. The payload is
+        // the date only; the API remains the authoritative source.
+        PublicReservationAvailabilityChanged::dispatch($reservation->starts_at->toDateString());
     }
 
     private function recordDepositChange(

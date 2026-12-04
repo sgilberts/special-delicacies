@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import {
-  CalendarDays, CheckCircle2, Clock, Copy, LayoutGrid, Search, Store, Users, X,
+  CalendarDays, CheckCircle2, Clock, Copy, ImageOff, LayoutGrid, Search, Store, Users, X,
 } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useReservationAvailabilityChannel } from "@/hooks/useReservationAvailabilityChannel";
 import CopyButton from "@/components/ui/CopyButton";
 import SelectionGrid, { type SelectableResource } from "@/components/public/reservation/SelectionGrid";
 import VenueCalendar, { VenueDayPeriods, type VenueDayResult, type VenueDateStatus } from "@/components/public/reservation/VenueCalendar";
@@ -146,10 +147,12 @@ export default function ReservationsPage() {
   const [selectedTableIds, setSelectedTableIds] = useState<number[]>([]);
   const [selectedAreaIds, setSelectedAreaIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<SelectableResource | null>(null);
+  const [previewImageError, setPreviewImageError] = useState(false);
 
   const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
+  const [availabilityVersion, setAvailabilityVersion] = useState(0);
 
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const [calendarDates, setCalendarDates] = useState<Record<string, { status: VenueDateStatus; booking_count: number }>>({});
@@ -215,15 +218,33 @@ export default function ReservationsPage() {
       })
       .finally(() => setAvailabilityLoading(false));
     return () => controller.abort();
-  }, [tab, date, time, endTime, partySize, config]);
+  }, [tab, date, time, endTime, partySize, config, availabilityVersion]);
+
+  // Another guest's booking refreshes this page in place. The event carries the
+  // affected date only; a reconnect re-reads the current selection once.
+  useReservationAvailabilityChannel((changedDate) => {
+    if (tab === "whole_venue") {
+      void loadVenueCalendar(calendarMonth);
+      if (!changedDate || changedDate === venueDate) void loadVenueDay(venueDate);
+      return;
+    }
+    if (!changedDate || changedDate === date) setAvailabilityVersion((current) => current + 1);
+  });
+
+  // Request identity guards: a slow response for an earlier date must never
+  // overwrite the date the customer is looking at now.
+  const venueCalendarRequest = useRef(0);
+  const venueDayRequest = useRef(0);
 
   const loadVenueCalendar = useCallback(async (month: Date) => {
     const from = isoDate(new Date(month.getFullYear(), month.getMonth(), 1));
     const to = isoDate(new Date(month.getFullYear(), month.getMonth() + 1, 0));
+    const requestId = ++venueCalendarRequest.current;
     try {
       const res = await api.get<{ data: { dates: Record<string, { status: VenueDateStatus; booking_count: number }> } }>(
         "/reservations/venue-calendar", { params: { from, to } },
       );
+      if (requestId !== venueCalendarRequest.current) return;
       setCalendarDates((current) => ({ ...current, ...res.data.data.dates }));
     } catch {
       // The day list below still reports its own error; keep the calendar usable.
@@ -231,15 +252,18 @@ export default function ReservationsPage() {
   }, []);
 
   const loadVenueDay = useCallback(async (day: string) => {
+    const requestId = ++venueDayRequest.current;
     setVenueLoading(true);
     setVenueError("");
     try {
       const res = await api.get<{ data: VenueDayResult }>("/reservations/venue-day", { params: { date: day } });
+      if (requestId !== venueDayRequest.current) return;
       setVenueDay(res.data.data);
     } catch {
+      if (requestId !== venueDayRequest.current) return;
       setVenueError("Occupied periods could not be loaded for that date.");
     } finally {
-      setVenueLoading(false);
+      if (requestId === venueDayRequest.current) setVenueLoading(false);
     }
   }, []);
 
@@ -270,12 +294,8 @@ export default function ReservationsPage() {
     };
   }, [tab, calendarMonth, venueDate, loadVenueCalendar, loadVenueDay]);
 
-  const areaImageById = useMemo(() => {
-    const map = new Map<number, string | null>();
-    config?.areas.forEach((area) => map.set(area.id, assetUrl(area.primary_image_url)));
-    return map;
-  }, [config]);
-
+  // Individual tables are table records, never image cards: only seating areas
+  // carry customer-facing photography.
   const tableResources: SelectableResource[] = useMemo(() => {
     if (!availability) return [];
     return availability.tables.map((table) => ({
@@ -283,11 +303,10 @@ export default function ReservationsPage() {
       name: table.display_name || `Table ${table.table_number}`,
       description: table.seating_area ? `${table.seating_area} · Table ${table.table_number}` : `Table ${table.table_number}`,
       capacity: table.capacity,
-      imageUrl: table.seating_area_id ? areaImageById.get(table.seating_area_id) ?? null : null,
       available: table.available,
       meta: table.seating_area,
     }));
-  }, [availability, areaImageById]);
+  }, [availability]);
 
   const areaResources: SelectableResource[] = useMemo(() => {
     if (!config) return [];
@@ -332,6 +351,11 @@ export default function ReservationsPage() {
     } else if (tab === "seating_area") {
       setSelectedAreaIds(areaResources.filter((item) => item.available !== false).map((item) => item.id));
     }
+  }
+
+  function openPreview(item: SelectableResource) {
+    setPreviewImageError(false);
+    setPreview(item);
   }
 
   function switchTab(next: Tab) {
@@ -553,8 +577,9 @@ export default function ReservationsPage() {
                   items={tab === "table" ? tableResources : areaResources}
                   selected={tab === "table" ? selectedTableIds : selectedAreaIds}
                   onToggle={toggleSelection}
-                  onPreview={setPreview}
+                  onPreview={openPreview}
                   emptyMessage={tab === "table" ? "No bookable tables are configured yet." : "No bookable seating areas are configured yet."}
+                  mediaFallbackLabel={tab === "seating_area" ? "Photo coming soon" : undefined}
                 />
 
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 px-3.5 py-2.5">
@@ -698,19 +723,30 @@ export default function ReservationsPage() {
 
       {preview && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label={`${preview.name} details`}>
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-[var(--color-surface)] shadow-xl">
-            <div className="relative">
-              {preview.imageUrl ? (
-                <img src={preview.imageUrl} alt={preview.name} className="h-56 w-full object-cover" />
+          <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-[var(--color-surface)] shadow-xl">
+            {/* Only seating areas carry photography; a table is a table record. */}
+            {tab === "seating_area" && (
+              preview.imageUrl && !previewImageError ? (
+                <img
+                  src={preview.imageUrl}
+                  alt={preview.name}
+                  className="h-56 w-full object-cover"
+                  onError={() => setPreviewImageError(true)}
+                />
               ) : (
-                <div className="grid h-40 w-full place-items-center bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]">
-                  <LayoutGrid size={28} />
+                <div className="grid h-40 w-full place-items-center bg-[var(--color-surface-secondary)] text-center text-[var(--color-text-secondary)]">
+                  <div className="space-y-1">
+                    <ImageOff size={26} className="mx-auto" />
+                    <p className="text-[11px] font-semibold uppercase tracking-wider">
+                      {preview.imageUrl ? "Image unavailable" : "No photo provided"}
+                    </p>
+                  </div>
                 </div>
-              )}
-              <button type="button" onClick={() => setPreview(null)} aria-label="Close preview" className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white">
-                <X size={16} />
-              </button>
-            </div>
+              )
+            )}
+            <button type="button" onClick={() => setPreview(null)} aria-label="Close preview" className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white">
+              <X size={16} />
+            </button>
             <div className="space-y-3 p-5">
               <div className="flex items-start justify-between gap-3">
                 <h3 className="font-display text-lg font-extrabold text-[var(--color-text)]">{preview.name}</h3>
