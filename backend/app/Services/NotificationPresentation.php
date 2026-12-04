@@ -94,6 +94,28 @@ class NotificationPresentation
         };
     }
 
+    /**
+     * The in-app destination for a notification's contextual action.
+     *
+     * A stored path always wins. When it is missing, only the categories whose
+     * destination is a stable, permission-checked record page get one: an
+     * organisation notification opens the read-only staff organisation detail
+     * rather than the organisation list, so the action lands on the exact
+     * record the notification names.
+     */
+    public static function actionPath(?string $stored, string $category, ?string $subjectType, ?int $subjectId): ?string
+    {
+        if ($stored) {
+            return $stored;
+        }
+
+        if ($category === 'organisation' && $subjectType === Organisation::class && $subjectId) {
+            return '/admin/organisations/'.$subjectId;
+        }
+
+        return null;
+    }
+
     /** Resolve the related business record, or null when it is not allow-listed or no longer exists. */
     public static function subject(?string $subjectType, ?int $subjectId): ?Model
     {

@@ -64,6 +64,13 @@ export interface PublicContentResponse {
   location_latitude?: string | null;
   location_longitude?: string | null;
   location_directions_url?: string | null;
+  /** Administrator-configured default brand accent, applied when the visitor has not chosen one. */
+  theme_accent?: string | null;
+  /** Administrator switch for the branded bootstrap loader. */
+  page_loader_enabled?: boolean;
+  /** Restaurant locality, the source of truth for culinary research. */
+  restaurant_city?: string | null;
+  restaurant_country?: string | null;
   gallery_items: WebsiteGalleryItem[];
   hero_items: WebsiteGalleryItem[];
 }

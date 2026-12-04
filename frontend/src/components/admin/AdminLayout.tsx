@@ -17,7 +17,7 @@ import ThemeToggle from "@/components/public/ThemeToggle";
 import type { AuthUser, PublicContentResponse } from "@/types/api";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
-import { cachedGet } from "@/lib/api";
+import { preloadAuthorisedRoutes, preloadDestination } from "@/lib/routePreload";
 import { getSpiceTileAccent } from "@/lib/hospitality";
 import ProfileMenu from "./ProfileMenu";
 import AdminNotificationBell from "./AdminNotificationBell";
@@ -58,6 +58,14 @@ export default function AdminLayout() {
   useEffect(() => {
     setMobileOpen(false);
   }, [location.pathname]);
+
+  // Once the workspace has painted, warm the pages this user may actually open
+  // so their first visit to each one does not wait for a download. Only the
+  // destinations already in their navigation are considered.
+  useEffect(() => {
+    const permitted = getNavSections(user).flatMap((section) => section.items.map((item) => item.to));
+    preloadAuthorisedRoutes(["/admin", ...permitted], 14);
+  }, [user]);
 
   useEffect(() => {
     const onResize = () => {
@@ -417,19 +425,7 @@ function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContent
               <div id={contentId} className="space-y-0.5 mt-0.5" hidden={groupCollapsed}>
                 {section.items.map((item) => {
                   const Icon = item.icon;
-                  const prefetch = () => {
-                    const routes: Record<string, string> = {
-                      "/admin": "/admin/dashboard/stats?period=today",
-                      "/admin/orders": "/admin/orders?page=1&per_page=20",
-                      "/admin/financials": "/admin/financials/snapshot",
-                      "/admin/categories": "/admin/menu/categories",
-                      "/admin/menu-overview": "/admin/menu/overview",
-                      "/admin/settings": "/admin/settings",
-                      "/admin/delivery-zones": "/admin/delivery-zones",
-                    };
-                    const endpoint = routes[item.to];
-                    if (endpoint) void cachedGet(endpoint, 10_000).catch(() => undefined);
-                  };
+                  const prefetch = () => preloadDestination(item.to);
                   return (
                     <NavLink
                       key={item.to}
@@ -437,6 +433,7 @@ function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContent
                       end={item.end}
                       onClick={onNavClick}
                       onMouseEnter={prefetch}
+                      onFocus={prefetch}
                       title={collapsed ? item.label : undefined}
                       className={({ isActive }) =>
                         `relative flex items-center gap-3 rounded-xl text-sm transition-all min-h-[40px] no-underline ${

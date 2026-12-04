@@ -6,6 +6,7 @@ import "./index.css";
 import "./App.css";
 import { ThemeProvider } from "@/app/providers/ThemeProvider";
 import { AccentProvider } from "@/app/providers/AccentProvider";
+import BrandThemeBridge from "@/app/providers/BrandThemeBridge";
 import { AuthProvider } from "@/app/providers/AuthContext";
 import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 import { ToastProvider } from "@/components/ui/Toast";
@@ -15,6 +16,7 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <ThemeProvider>
         <AccentProvider>
+          <BrandThemeBridge />
           <AuthProvider>
             <ConfirmProvider>
               <ToastProvider>

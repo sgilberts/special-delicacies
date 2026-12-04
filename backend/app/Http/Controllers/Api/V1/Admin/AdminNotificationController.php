@@ -187,7 +187,12 @@ class AdminNotificationController extends Controller
             'title' => $notification->title,
             'body' => $notification->body,
             'reference' => $notification->subject_reference,
-            'action_path' => $notification->action_path,
+            'action_path' => NotificationPresentation::actionPath(
+                $notification->action_path,
+                (string) $notification->category,
+                $notification->subject_type,
+                $notification->subject_id,
+            ),
             'action_label' => NotificationPresentation::actionLabel(
                 $notification->action_label,
                 (string) $notification->category,

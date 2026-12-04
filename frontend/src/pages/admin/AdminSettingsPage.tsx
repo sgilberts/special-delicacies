@@ -12,6 +12,7 @@ import {
 import api, { cachedGet } from "@/lib/api";
 import type { ApiResponse } from "@/types/api";
 import { applyFavicon, assetUrl } from "@/lib/assetUrl";
+import BrandingAppearancePanel from "@/components/admin/BrandingAppearancePanel";
 import PaymentGatewayManagement from "@/components/admin/PaymentGatewayManagement";
 import CommunicationSettingsManagement from "@/components/admin/CommunicationSettingsManagement";
 
@@ -419,6 +420,7 @@ export default function AdminSettingsPage() {
           </div>
         </form>
       )}
+      {!loading && <BrandingAppearancePanel />}
       {!loading && <PaymentGatewayManagement />}
       {!loading && <CommunicationSettingsManagement />}
     </div>

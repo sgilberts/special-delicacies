@@ -24,6 +24,16 @@ class ManagementAssistantController extends Controller
             'question' => ['required', 'string', 'min:3', 'max:500'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
+            // Context for a follow-up in a culinary conversation. Only the
+            // dish ids and the visible turns are carried, never other users' data.
+            'dish_id' => ['nullable', 'string', 'max:80'],
+            'cuisine' => ['nullable', 'string', 'max:60'],
+            'meal_type' => ['nullable', 'string', 'max:40'],
+            'history' => ['nullable', 'array', 'max:12'],
+            'history.*.role' => ['required_with:history', 'in:user,assistant'],
+            'history.*.content' => ['required_with:history', 'string', 'max:2000'],
+            'history.*.dish_ids' => ['nullable', 'array', 'max:6'],
+            'history.*.dish_ids.*' => ['string', 'max:80'],
         ]);
 
         return $this->ok($service->ask($request->user(), $validated));

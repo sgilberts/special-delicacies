@@ -7,6 +7,8 @@ use App\Models\Customer;
 use App\Models\CustomerAuditLog;
 use App\Models\Organisation;
 use App\Models\OrganisationMembership;
+use App\Models\StaffNotification;
+use App\Services\StaffNotificationService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -80,6 +82,28 @@ class OrganisationController extends Controller
             });
         } catch (QueryException) {
             return response()->json(['success' => false, 'message' => 'The organisation could not be created. Please retry.'], 409);
+        }
+
+        // Tell the staff who look after corporate accounts. The notification
+        // points at the read-only organisation destination, never at the
+        // organisation list, and a notification failure must not undo the
+        // organisation the customer just created.
+        try {
+            app(StaffNotificationService::class)->dispatch([
+                'category' => StaffNotification::CATEGORY_ORGANISATION,
+                'event' => 'organisation.created',
+                'title' => 'New organisation created',
+                'body' => trim($customer->name.' created '.$organisation->name.' ('.$organisation->reference.').'),
+                'subject' => $organisation,
+                'reference' => $organisation->reference,
+                'action_path' => '/admin/organisations/'.$organisation->id,
+                'action_label' => 'View Organisation',
+                'customer_id' => $customer->id,
+                'permission' => 'corporate_orders.view',
+                'dedupe_key' => 'organisation.created.'.$organisation->id,
+            ]);
+        } catch (\Throwable $exception) {
+            report($exception);
         }
 
         return response()->json(['success' => true, 'message' => 'Organisation created.', 'data' => $this->organisationData($organisation, OrganisationMembership::ROLE_OWNER)], 201);

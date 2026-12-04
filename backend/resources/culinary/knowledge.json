@@ -1,0 +1,650 @@
+{
+  "version": 1,
+  "updated_at": "2026-02-01",
+  "note": "Curated offline culinary reference for Special Delicacies. Entries are working kitchen guidance, not published recipes; quantities, allergens and nutrition are estimates that the kitchen must verify before service.",
+  "recipes": [
+    {
+      "id": "gh-smoky-jollof",
+      "name": "Smoky Party Jollof Rice",
+      "cuisine": "Ghanaian",
+      "region": "West Africa",
+      "local": true,
+      "meal_types": ["lunch", "dinner"],
+      "occasions": ["family", "party", "corporate", "takeaway"],
+      "dietary": ["gluten-free", "dairy-free"],
+      "description": "Long-grain rice simmered in a roasted pepper and tomato base until the bottom catches lightly, which is where the party-style smoke comes from.",
+      "servings": 6,
+      "prep_minutes": 25,
+      "cook_minutes": 50,
+      "equipment": ["Heavy-bottomed pot with tight lid", "Blender", "Wooden spoon", "Measuring jug"],
+      "ingredients": [
+        { "item": "Long-grain parboiled rice, rinsed", "quantity": "3 cups" },
+        { "item": "Plum tomatoes", "quantity": "6 medium" },
+        { "item": "Red bell peppers", "quantity": "2" },
+        { "item": "Scotch bonnet (adjust to heat)", "quantity": "1" },
+        { "item": "Onion", "quantity": "2 medium" },
+        { "item": "Tomato paste", "quantity": "3 tbsp" },
+        { "item": "Vegetable oil", "quantity": "1/2 cup" },
+        { "item": "Chicken or vegetable stock", "quantity": "3 1/2 cups" },
+        { "item": "Curry powder", "quantity": "1 tsp" },
+        { "item": "Dried thyme", "quantity": "1 tsp" },
+        { "item": "Bay leaves", "quantity": "2" },
+        { "item": "Salt", "quantity": "to taste" }
+      ],
+      "steps": [
+        "Blend the tomatoes, bell peppers, scotch bonnet and one onion into a smooth base.",
+        "Heat the oil in the pot and fry the second onion (sliced) until golden.",
+        "Stir in the tomato paste and fry for 3–4 minutes until it darkens and loses its raw taste.",
+        "Add the blended base and simmer 12–15 minutes until the oil separates at the edges.",
+        "Season with curry powder, thyme, bay leaves and salt, then stir in the rinsed rice so every grain is coated.",
+        "Add the stock, bring to a gentle boil, cover tightly and cook on low for 25–30 minutes without stirring.",
+        "For the party finish, raise the heat for the last 3–4 minutes to let the base catch lightly, then fold once from the bottom and rest off the heat for 10 minutes."
+      ],
+      "method": "One-pot simmering with a controlled base-catch finish.",
+      "plating": "Serve in a shallow bowl with the darker base rice on top, a wedge of fried plantain and a spoon of shito on the side.",
+      "accompaniments": ["Grilled chicken", "Fried plantain", "Shito", "Coleslaw"],
+      "storage": "Cool within 2 hours and refrigerate in a covered container for up to 24 hours. Reheat once, to steaming, with a splash of stock. Do not hold rice at room temperature for service.",
+      "allergens": [],
+      "allergen_note": "No major allergen in the base recipe. Confirm the stock, curry powder and shito labels: some brands contain fish, soy or wheat.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated from ingredient averages; the kitchen must verify with its own portion weights.",
+        "per_serving": { "calories": "~520 kcal", "protein": "~10 g", "carbohydrate": "~78 g", "fat": "~17 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Cook the rice in the oven at 180°C after the base is mixed for an even, non-stirred finish.",
+        "Add smoked fish or diced chicken for a fuller corporate portion.",
+        "Use brown rice with 20% more stock and 15 extra minutes."
+      ],
+      "substitutions": [
+        { "ingredient": "Scotch bonnet", "alternatives": ["Habanero", "1 tsp chilli powder"], "note": "Keep the heat level documented on the menu." },
+        { "ingredient": "Parboiled rice", "alternatives": ["Basmati (reduce stock slightly)", "Local jasmine rice"], "note": "Basmati absorbs less liquid and cooks faster." },
+        { "ingredient": "Vegetable oil", "alternatives": ["Sunflower oil", "Palm oil for a deeper colour"], "note": "Palm oil changes the colour and flavour noticeably." }
+      ],
+      "verification": "Kitchen verification required: portion weights, allergen labels and the base-catch timing for your pot.",
+      "keywords": ["jollof", "rice", "party", "ghanaian", "smoky", "one pot"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "gh-banku-tilapia",
+      "name": "Banku with Grilled Tilapia and Pepper Sauce",
+      "cuisine": "Ghanaian",
+      "region": "West Africa",
+      "local": true,
+      "meal_types": ["lunch", "dinner"],
+      "occasions": ["family", "weekend", "takeaway"],
+      "dietary": ["gluten-free", "dairy-free"],
+      "description": "Fermented maize and cassava dough cooked into a smooth banku, served with charcoal-grilled tilapia and a fresh onion-tomato pepper sauce.",
+      "servings": 4,
+      "prep_minutes": 20,
+      "cook_minutes": 35,
+      "equipment": ["Heavy pot", "Wooden paddle (tua)", "Charcoal or gas grill", "Blender"],
+      "ingredients": [
+        { "item": "Banku dough (fermented maize and cassava)", "quantity": "4 cups" },
+        { "item": "Water", "quantity": "3 cups, plus extra" },
+        { "item": "Whole tilapia, cleaned and scored", "quantity": "4 (about 400 g each)" },
+        { "item": "Fresh ginger", "quantity": "30 g" },
+        { "item": "Garlic", "quantity": "4 cloves" },
+        { "item": "Onion", "quantity": "1 large" },
+        { "item": "Tomatoes", "quantity": "2" },
+        { "item": "Scotch bonnet", "quantity": "1–2" },
+        { "item": "Ground crayfish", "quantity": "1 tbsp" },
+        { "item": "Vegetable oil", "quantity": "3 tbsp" },
+        { "item": "Salt", "quantity": "to taste" }
+      ],
+      "steps": [
+        "Blend ginger, garlic, half the onion and salt with a little water into a marinade and rub it over the scored fish. Rest 20 minutes.",
+        "Bring the banku dough and water to a simmer in the heavy pot, stirring constantly with the paddle to avoid lumps.",
+        "Cook 20–25 minutes on low, folding and pressing the dough against the pot until it is smooth, elastic and pulls away cleanly.",
+        "Grill the tilapia over medium-high heat 6–8 minutes per side, turning once, until the skin chars and the flesh flakes at the bone.",
+        "Blend the remaining onion, tomatoes and scotch bonnet coarsely, then simmer with crayfish and oil for 8 minutes to make the pepper sauce.",
+        "Shape the banku into portions with wet hands and serve hot with the fish and sauce."
+      ],
+      "method": "Stovetop dough cooking plus direct-heat grilling.",
+      "plating": "Banku in a rounded portion, fish laid across it, sauce spooned over the fish only so the banku stays clean.",
+      "accompaniments": ["Extra pepper sauce", "Sliced onion and tomato salad", "Lemon wedges"],
+      "storage": "Banku holds 12 hours refrigerated and is best reheated by steaming. Grilled fish must be cooled quickly and used within 24 hours; never reheat twice.",
+      "allergens": ["Fish"],
+      "allergen_note": "Tilapia is a fish allergen. Crayfish adds crustacean risk. Confirm with the guest before service.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; the dough's fermentation and portion size drive most of the variance.",
+        "per_serving": { "calories": "~610 kcal", "protein": "~42 g", "carbohydrate": "~62 g", "fat": "~18 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Swap tilapia for red snapper or mackerel; adjust grilling time for thickness.",
+        "Offer a grilled chicken version for guests avoiding fish.",
+        "Serve the pepper sauce lightly cooked for a rounder flavour."
+      ],
+      "substitutions": [
+        { "ingredient": "Tilapia", "alternatives": ["Red snapper", "Mackerel", "Chicken thigh (for a non-fish option)"], "note": "Mackerel is oilier and grills faster." },
+        { "ingredient": "Ground crayfish", "alternatives": ["Dried shrimp powder", "Omit and add 1 tsp smoked paprika"], "note": "Both alternatives change the allergen profile." }
+      ],
+      "verification": "Kitchen verification required: banku fermentation level, fish weight and grill timing.",
+      "keywords": ["banku", "tilapia", "fish", "pepper sauce", "ghanaian", "grill"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "gh-waakye",
+      "name": "Waakye with Shito, Egg and Kelewele",
+      "cuisine": "Ghanaian",
+      "region": "West Africa",
+      "local": true,
+      "meal_types": ["breakfast", "lunch"],
+      "occasions": ["family", "takeaway", "corporate"],
+      "dietary": ["vegetarian-option"],
+      "description": "Rice and beans cooked with sorghum leaves for the deep red colour, plated with shito, boiled egg, spaghetti and spiced fried plantain.",
+      "servings": 6,
+      "prep_minutes": 30,
+      "cook_minutes": 60,
+      "equipment": ["Large pot", "Frying pan", "Blender", "Sieve"],
+      "ingredients": [
+        { "item": "Rice", "quantity": "2 cups" },
+        { "item": "Black-eyed beans, soaked", "quantity": "1 cup" },
+        { "item": "Dried sorghum leaves (washed)", "quantity": "4–6 leaves" },
+        { "item": "Onion", "quantity": "1" },
+        { "item": "Salt", "quantity": "to taste" },
+        { "item": "Eggs", "quantity": "4, boiled and peeled" },
+        { "item": "Spaghetti", "quantity": "200 g" },
+        { "item": "Ripe plantain", "quantity": "3, cubed" },
+        { "item": "Ginger, garlic and chilli for kelewele", "quantity": "1 tbsp blended" },
+        { "item": "Shito (black pepper condiment)", "quantity": "to serve" }
+      ],
+      "steps": [
+        "Boil the soaked beans with the sorghum leaves and half the onion for 25–30 minutes until just tender.",
+        "Add the rinsed rice, top up with water to about 2 cm above the rice and simmer covered 25 minutes until both are cooked and the colour is deep red.",
+        "Discard the sorghum leaves, season with salt and rest covered for 10 minutes.",
+        "Toss the plantain cubes with the blended ginger, garlic and chilli and a pinch of salt, then fry until caramelised.",
+        "Cook the spaghetti in salted water and drain.",
+        "Plate rice and beans with egg, spaghetti, kelewele and a spoon of shito on the side."
+      ],
+      "method": "Simmered rice and beans with separate fried and boiled components.",
+      "plating": "Rice in the centre, egg halved on top, spaghetti to one side, kelewele stacked, shito in a small ramekin.",
+      "accompaniments": ["Shito", "Gari foto", "Avocado slices", "Chilli sauce"],
+      "storage": "Refrigerate components separately for up to 24 hours. Kelewele is best served immediately; reheat rice to steaming.",
+      "allergens": ["Egg", "Wheat (spaghetti)", "Fish and crustacean risk in shito"],
+      "allergen_note": "Shito recipes commonly include dried fish or shrimp. Spaghetti contains wheat. Confirm each condiment's label.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; shito quantity dominates the fat and calorie figure.",
+        "per_serving": { "calories": "~640 kcal", "protein": "~19 g", "carbohydrate": "~96 g", "fat": "~19 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Offer a no-egg, no-spaghetti version for a lighter plate.",
+        "Use brown rice for a higher-fibre variant with 10 extra minutes of cooking.",
+        "Replace kelewele with grilled plantain for a lower-fat plate."
+      ],
+      "substitutions": [
+        { "ingredient": "Sorghum leaves", "alternatives": ["Beetroot cooking water (colour only)", "Omit and accept a paler rice"], "note": "Only sorghum leaves give the characteristic flavour." },
+        { "ingredient": "Shito", "alternatives": ["Fresh chilli sauce", "Smoked paprika oil"], "note": "The alternatives remove the fish allergen." }
+      ],
+      "verification": "Kitchen verification required: bean soaking time and the shito supplier's allergen declaration.",
+      "keywords": ["waakye", "rice and beans", "shito", "kelewele", "ghanaian", "breakfast"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "gh-groundnut-soup",
+      "name": "Groundnut Soup with Rice Balls",
+      "cuisine": "Ghanaian",
+      "region": "West Africa",
+      "local": true,
+      "meal_types": ["lunch", "dinner"],
+      "occasions": ["family", "weekend", "corporate"],
+      "dietary": ["gluten-free", "dairy-free"],
+      "description": "A deep, nutty peanut soup simmered with tomato, ginger and chilli, served with soft rice balls.",
+      "servings": 6,
+      "prep_minutes": 20,
+      "cook_minutes": 55,
+      "equipment": ["Heavy pot", "Blender", "Wooden spoon", "Fine sieve"],
+      "ingredients": [
+        { "item": "Natural peanut butter (no sugar)", "quantity": "1 1/2 cups" },
+        { "item": "Chicken pieces (or fish/vegetables)", "quantity": "1 kg" },
+        { "item": "Tomatoes", "quantity": "4" },
+        { "item": "Onion", "quantity": "2" },
+        { "item": "Ginger", "quantity": "30 g" },
+        { "item": "Garlic", "quantity": "4 cloves" },
+        { "item": "Scotch bonnet", "quantity": "1" },
+        { "item": "Stock or water", "quantity": "1.5 litres" },
+        { "item": "Salt", "quantity": "to taste" },
+        { "item": "Rice for rice balls", "quantity": "2 cups" }
+      ],
+      "steps": [
+        "Blend tomatoes, one onion, ginger, garlic and scotch bonnet into a smooth base.",
+        "Brown the chicken in the pot, then add the blended base and simmer 15 minutes.",
+        "Loosen the peanut butter with a ladle of hot stock and stir it in gradually to avoid clumping.",
+        "Add the remaining stock and simmer gently 30 minutes, skimming, until the oil from the nuts rises.",
+        "Season with salt and adjust thickness with stock.",
+        "Cook the rice until soft and sticky, then shape into balls with a wet spoon or cling film."
+      ],
+      "method": "Slow simmer with a nut-thickened base.",
+      "plating": "Soup in a wide bowl, chicken centred, rice ball beside it, a swirl of chilli oil optional.",
+      "accompaniments": ["Rice balls", "Fufu", "Extra chilli", "Steamed greens"],
+      "storage": "Refrigerate up to 48 hours; the soup thickens when cold, so loosen with stock when reheating. Reheat to a rolling simmer.",
+      "allergens": ["Peanut"],
+      "allergen_note": "Peanut is a serious allergen. Confirm cross-contamination controls with the kitchen and never describe the dish as nut-free.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; peanut butter brand and chicken cut change the figures substantially.",
+        "per_serving": { "calories": "~700 kcal", "protein": "~38 g", "carbohydrate": "~48 g", "fat": "~40 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Use ground melon seeds for a lighter, less allergenic soup.",
+        "Add okra for texture in the last 10 minutes.",
+        "Serve with fufu instead of rice balls."
+      ],
+      "substitutions": [
+        { "ingredient": "Peanut butter", "alternatives": ["Ground melon (egusi) paste", "Cashew butter"], "note": "Cashew is also a tree-nut allergen; egusi is the safer substitute." },
+        { "ingredient": "Chicken", "alternatives": ["Smoked fish", "Mushrooms and aubergine"], "note": "Fish adds a fish allergen." }
+      ],
+      "verification": "Kitchen verification required: allergen controls for peanut and the soup's holding temperature.",
+      "keywords": ["groundnut", "peanut", "soup", "rice balls", "ghanaian", "nketenkete"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "gh-kontomire-stew",
+      "name": "Kontomire Stew with Yam",
+      "cuisine": "Ghanaian",
+      "region": "West Africa",
+      "local": true,
+      "meal_types": ["lunch", "dinner"],
+      "occasions": ["family", "weekday"],
+      "dietary": ["vegetarian-option", "gluten-free"],
+      "description": "Cocoyam leaves cooked down with onion, tomato and palm oil into a dark green stew, served with boiled yam.",
+      "servings": 4,
+      "prep_minutes": 20,
+      "cook_minutes": 30,
+      "equipment": ["Heavy pot", "Blender", "Wooden spoon"],
+      "ingredients": [
+        { "item": "Kontomire (cocoyam leaves), finely shredded", "quantity": "500 g" },
+        { "item": "Onion", "quantity": "1 large" },
+        { "item": "Tomatoes", "quantity": "3" },
+        { "item": "Scotch bonnet", "quantity": "1" },
+        { "item": "Palm oil", "quantity": "3 tbsp" },
+        { "item": "Ground crayfish or smoked fish", "quantity": "2 tbsp (optional)" },
+        { "item": "Yam", "quantity": "800 g, peeled and cut" },
+        { "item": "Salt", "quantity": "to taste" }
+      ],
+      "steps": [
+        "Boil the yam in salted water 20–25 minutes until a knife passes cleanly; keep warm.",
+        "Blend onion, tomatoes and scotch bonnet, then fry the base in palm oil for 10 minutes until it thickens.",
+        "Add the shredded kontomire and cook 10–12 minutes, stirring, until the leaves are soft and the stew is dark.",
+        "Season with salt and crayfish or smoked fish if using, and simmer 5 more minutes.",
+        "Serve hot with the boiled yam."
+      ],
+      "method": "Base fry followed by a short leaf braise.",
+      "plating": "Stew spooned over thick yam rounds, a little palm oil sheen on top.",
+      "accompaniments": ["Boiled yam", "Rice", "Boiled plantain"],
+      "storage": "Refrigerate up to 24 hours. Leafy stews lose colour on reheating; reheat once only.",
+      "allergens": ["Crustacean or fish if crayfish/smoked fish is used"],
+      "allergen_note": "The vegetarian version has no major allergen; confirm the crayfish option before serving.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; palm oil quantity is the main variable.",
+        "per_serving": { "calories": "~430 kcal", "protein": "~9 g", "carbohydrate": "~62 g", "fat": "~17 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Add egusi or ground melon seeds for a thicker body.",
+        "Use spinach or kale when kontomire is out of season, with a shorter cook.",
+        "Serve with rice balls instead of yam."
+      ],
+      "substitutions": [
+        { "ingredient": "Kontomire", "alternatives": ["Spinach", "Kale", "Collard greens"], "note": "Cook time drops to 6–8 minutes." },
+        { "ingredient": "Palm oil", "alternatives": ["Vegetable oil plus 1 tsp smoked paprika"], "note": "Flavour and colour will differ." }
+      ],
+      "verification": "Kitchen verification required: leaf availability and the crayfish allergen declaration.",
+      "keywords": ["kontomire", "cocoyam", "stew", "yam", "ghanaian", "vegetarian"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "cn-ginger-spring-onion-chicken",
+      "name": "Ginger and Spring Onion Chicken Stir-fry",
+      "cuisine": "Chinese",
+      "region": "East Asia",
+      "local": false,
+      "meal_types": ["lunch", "dinner"],
+      "occasions": ["weekday", "corporate", "takeaway"],
+      "dietary": ["dairy-free"],
+      "description": "Thin-sliced chicken seared hard with ginger, garlic and spring onion in a light soy and oyster sauce glaze.",
+      "servings": 4,
+      "prep_minutes": 20,
+      "cook_minutes": 12,
+      "equipment": ["Wok or wide heavy pan", "Sharp knife", "Small bowl for the sauce"],
+      "ingredients": [
+        { "item": "Chicken thigh, thinly sliced", "quantity": "600 g" },
+        { "item": "Fresh ginger, julienned", "quantity": "40 g" },
+        { "item": "Spring onions, cut into lengths", "quantity": "6" },
+        { "item": "Garlic, sliced", "quantity": "3 cloves" },
+        { "item": "Light soy sauce", "quantity": "3 tbsp" },
+        { "item": "Oyster sauce", "quantity": "1 tbsp" },
+        { "item": "Cornflour", "quantity": "1 tsp" },
+        { "item": "Sesame oil", "quantity": "1 tsp" },
+        { "item": "Neutral oil", "quantity": "2 tbsp" },
+        { "item": "White pepper", "quantity": "1/4 tsp" }
+      ],
+      "steps": [
+        "Toss the chicken with 1 tbsp soy sauce, the cornflour and white pepper; rest 10 minutes.",
+        "Mix the remaining soy, oyster sauce, sesame oil and 3 tbsp water into a sauce.",
+        "Heat the wok until smoking, add the neutral oil, then sear the chicken in one layer for 2 minutes without moving.",
+        "Stir-fry 2 more minutes, add the ginger and garlic and toss 30 seconds until fragrant.",
+        "Pour in the sauce and toss until it coats the chicken, about 1 minute.",
+        "Add the spring onions, toss 20 seconds and serve immediately."
+      ],
+      "method": "High-heat wok stir-fry with a cornflour velvet.",
+      "plating": "Piled high on a warm plate with steamed rice, spring onion greens on top.",
+      "accompaniments": ["Steamed jasmine rice", "Blanched greens", "Chilli oil"],
+      "storage": "Refrigerate up to 24 hours. Reheat in a hot pan with a splash of water, not in a microwave, to keep the texture.",
+      "allergens": ["Soy", "Gluten (soy and oyster sauce)", "Sesame", "Mollusc (oyster sauce)"],
+      "allergen_note": "Oyster sauce is a mollusc product; soy sauce usually contains wheat. Confirm labels for gluten-free guests.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; sauce brands vary widely in sodium and sugar.",
+        "per_serving": { "calories": "~340 kcal", "protein": "~34 g", "carbohydrate": "~8 g", "fat": "~19 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Use tofu or king prawns instead of chicken; adjust the sear time.",
+        "Add a teaspoon of honey for a glossier glaze.",
+        "Swap oyster sauce for mushroom sauce to remove the mollusc allergen."
+      ],
+      "substitutions": [
+        { "ingredient": "Oyster sauce", "alternatives": ["Vegetarian mushroom sauce", "Hoisin sauce"], "note": "Hoisin adds soy and wheat." },
+        { "ingredient": "Cornflour", "alternatives": ["Potato starch", "Rice flour"], "note": "Both keep the dish gluten-free if the sauces allow it." }
+      ],
+      "verification": "Kitchen verification required: sauce labels for soy, wheat and mollusc.",
+      "keywords": ["chinese", "stir fry", "chicken", "ginger", "spring onion", "wok"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "cn-vegetable-fried-rice",
+      "name": "Vegetable Fried Rice",
+      "cuisine": "Chinese",
+      "region": "East Asia",
+      "local": false,
+      "meal_types": ["lunch", "dinner"],
+      "occasions": ["weekday", "corporate", "vegetarian"],
+      "dietary": ["vegetarian", "dairy-free"],
+      "description": "Day-old rice fried hard with egg, peas, carrot and spring onion, seasoned with light soy and a touch of sesame.",
+      "servings": 4,
+      "prep_minutes": 15,
+      "cook_minutes": 10,
+      "equipment": ["Wok", "Sharp knife", "Small bowl"],
+      "ingredients": [
+        { "item": "Cooked rice, chilled overnight", "quantity": "4 cups" },
+        { "item": "Eggs, beaten", "quantity": "3" },
+        { "item": "Carrot, finely diced", "quantity": "1" },
+        { "item": "Frozen peas", "quantity": "1 cup" },
+        { "item": "Spring onions, sliced", "quantity": "4" },
+        { "item": "Garlic, minced", "quantity": "2 cloves" },
+        { "item": "Light soy sauce", "quantity": "2 tbsp" },
+        { "item": "Sesame oil", "quantity": "1 tsp" },
+        { "item": "Neutral oil", "quantity": "2 tbsp" },
+        { "item": "White pepper", "quantity": "1/4 tsp" }
+      ],
+      "steps": [
+        "Break up the chilled rice with wet hands so no clumps remain.",
+        "Heat the wok, add half the oil and scramble the eggs quickly, then remove them.",
+        "Add the rest of the oil, fry the carrot 1 minute, then the garlic and peas for 30 seconds.",
+        "Add the rice and press it against the wok, turning every 30 seconds for 3–4 minutes until it starts to crackle.",
+        "Return the egg, add soy sauce, sesame oil and white pepper, and toss to combine.",
+        "Fold through the spring onions and serve at once."
+      ],
+      "method": "Dry, high-heat wok frying with chilled rice.",
+      "plating": "Mounded in a bowl and turned out, or pressed into a small mould for a corporate lunch box.",
+      "accompaniments": ["Chilli oil", "Cucumber salad", "Grilled chicken"],
+      "storage": "Cool fast and refrigerate within 1 hour; use within 24 hours and reheat only once, to steaming.",
+      "allergens": ["Egg", "Soy", "Gluten (soy sauce)", "Sesame"],
+      "allergen_note": "Soy sauce usually contains wheat; use a tamari-style sauce for gluten-free guests.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; rice portion size is the main variable.",
+        "per_serving": { "calories": "~420 kcal", "protein": "~11 g", "carbohydrate": "~62 g", "fat": "~14 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Add diced chicken, prawns or tofu for a protein version.",
+        "Use cauliflower rice for a lower-carbohydrate option, with a shorter fry.",
+        "Add pineapple cubes for a sweeter tropical variant."
+      ],
+      "substitutions": [
+        { "ingredient": "Soy sauce", "alternatives": ["Tamari (gluten-free)", "Coconut aminos"], "note": "Both reduce sodium if a low-salt version is used." },
+        { "ingredient": "Egg", "alternatives": ["Silken tofu scramble"], "note": "Removes the egg allergen." }
+      ],
+      "verification": "Kitchen verification required: rice cooling records and allergen labels.",
+      "keywords": ["chinese", "fried rice", "vegetable", "vegetarian", "egg"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "it-penne-pomodoro",
+      "name": "Penne al Pomodoro with Basil",
+      "cuisine": "Italian",
+      "region": "Southern Europe",
+      "local": false,
+      "meal_types": ["lunch", "dinner"],
+      "occasions": ["weekday", "corporate", "vegetarian"],
+      "dietary": ["vegetarian"],
+      "description": "Penne tossed in a slow-cooked tomato sauce with garlic, olive oil and torn basil, finished with pasta water for a glossy coat.",
+      "servings": 4,
+      "prep_minutes": 10,
+      "cook_minutes": 30,
+      "equipment": ["Large pot for pasta", "Wide pan", "Wooden spoon", "Colander"],
+      "ingredients": [
+        { "item": "Penne", "quantity": "400 g" },
+        { "item": "Tinned plum tomatoes", "quantity": "800 g" },
+        { "item": "Garlic", "quantity": "4 cloves" },
+        { "item": "Olive oil", "quantity": "4 tbsp" },
+        { "item": "Fresh basil", "quantity": "1 bunch" },
+        { "item": "Salt", "quantity": "for pasta water and sauce" },
+        { "item": "Black pepper", "quantity": "to taste" },
+        { "item": "Parmesan or vegetarian hard cheese", "quantity": "to serve (optional)" }
+      ],
+      "steps": [
+        "Warm the olive oil with the sliced garlic over low heat until fragrant but not coloured.",
+        "Add the tomatoes, crush them with the spoon, season and simmer 20–25 minutes until thick and sweet.",
+        "Cook the penne in well-salted water until just short of al dente; reserve a mug of pasta water.",
+        "Drain the pasta and add it to the sauce with a splash of pasta water, tossing over heat for 1 minute.",
+        "Tear in the basil off the heat, adjust seasoning and serve immediately."
+      ],
+      "method": "Slow tomato sauce with an emulsion finish.",
+      "plating": "Twirled into a warm bowl, basil on top, cheese grated at the table.",
+      "accompaniments": ["Garlic bread", "Rocket salad", "Olive oil and chilli flakes"],
+      "storage": "Sauce freezes well for up to 3 months. Cooked pasta is best served at once; refrigerate leftovers up to 24 hours.",
+      "allergens": ["Gluten (pasta)", "Milk (if cheese is served)"],
+      "allergen_note": "Use a gluten-free penne for coeliac guests; omit the cheese for a dairy-free plate.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; cheese and oil quantities change the fat figure most.",
+        "per_serving": { "calories": "~560 kcal", "protein": "~17 g", "carbohydrate": "~82 g", "fat": "~18 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Add chilli and garlic for an arrabbiata style sauce.",
+        "Add grilled vegetables or chicken for a corporate portion.",
+        "Use a 50/50 mix of passata and fresh tomatoes in season."
+      ],
+      "substitutions": [
+        { "ingredient": "Penne", "alternatives": ["Gluten-free penne", "Rigatoni"], "note": "Gluten-free pasta needs its own pot." },
+        { "ingredient": "Parmesan", "alternatives": ["Nutritional yeast", "Vegetarian hard cheese"], "note": "Traditional parmesan is not vegetarian." }
+      ],
+      "verification": "Kitchen verification required: pasta supplier's allergen statement and cheese rennet status.",
+      "keywords": ["italian", "pasta", "tomato", "vegetarian", "penne", "basil"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "it-chicken-cacciatore",
+      "name": "Chicken Cacciatore",
+      "cuisine": "Italian",
+      "region": "Southern Europe",
+      "local": false,
+      "meal_types": ["dinner"],
+      "occasions": ["weekend", "family", "corporate"],
+      "dietary": ["gluten-free-option", "dairy-free"],
+      "description": "Chicken pieces braised with tomato, peppers, olives and herbs until the sauce clings to the meat.",
+      "servings": 4,
+      "prep_minutes": 20,
+      "cook_minutes": 45,
+      "equipment": ["Wide braising pan with lid", "Wooden spoon", "Tongs"],
+      "ingredients": [
+        { "item": "Chicken thighs and drumsticks", "quantity": "1.2 kg" },
+        { "item": "Onion", "quantity": "1 large" },
+        { "item": "Red and yellow peppers", "quantity": "2" },
+        { "item": "Garlic", "quantity": "3 cloves" },
+        { "item": "Tinned chopped tomatoes", "quantity": "400 g" },
+        { "item": "Black olives", "quantity": "80 g" },
+        { "item": "Dried oregano", "quantity": "1 tsp" },
+        { "item": "Bay leaf", "quantity": "1" },
+        { "item": "Olive oil", "quantity": "3 tbsp" },
+        { "item": "Salt and black pepper", "quantity": "to taste" }
+      ],
+      "steps": [
+        "Season the chicken and brown it skin-side down in olive oil until deep gold; remove.",
+        "Soften the onion and peppers in the same pan for 6–8 minutes, then add the garlic.",
+        "Add the tomatoes, oregano, bay leaf and olives, and return the chicken to the pan.",
+        "Cover and braise on low for 30–35 minutes, turning the chicken once, until it is tender and the sauce has thickened.",
+        "Uncover for the last 5 minutes to concentrate the sauce, then season and rest 5 minutes."
+      ],
+      "method": "Brown then braise.",
+      "plating": "Chicken on a bed of sauce with the peppers spooned over, served with polenta or crusty bread.",
+      "accompaniments": ["Polenta", "Crusty bread", "Steamed greens"],
+      "storage": "Refrigerate up to 48 hours; the flavour improves overnight. Reheat gently to a simmer.",
+      "allergens": [],
+      "allergen_note": "No major allergen in the base recipe; check the tinned tomatoes and olives for added sulphites.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; skin-on chicken raises the fat figure noticeably.",
+        "per_serving": { "calories": "~480 kcal", "protein": "~40 g", "carbohydrate": "~14 g", "fat": "~28 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Use rabbit or firm white fish for a regional variation; adjust braising time.",
+        "Add capers for a sharper sauce.",
+        "Serve over pasta instead of polenta."
+      ],
+      "substitutions": [
+        { "ingredient": "Black olives", "alternatives": ["Green olives", "Capers"], "note": "Both are saltier; reduce added salt." },
+        { "ingredient": "Chicken", "alternatives": ["Firm white fish", "Aubergine and chickpeas"], "note": "Fish needs only 12 minutes of braising." }
+      ],
+      "verification": "Kitchen verification required: chicken core temperature (75°C) before service.",
+      "keywords": ["italian", "chicken", "braise", "cacciatore", "tomato", "peppers"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "ct-lemon-herb-chicken",
+      "name": "Lemon and Herb Roast Chicken with Root Vegetables",
+      "cuisine": "Continental",
+      "region": "Europe",
+      "local": false,
+      "meal_types": ["dinner"],
+      "occasions": ["weekend", "family", "corporate", "event"],
+      "dietary": ["gluten-free", "dairy-free"],
+      "description": "Chicken roasted with lemon, thyme and garlic over carrots and potatoes that catch the pan juices.",
+      "servings": 4,
+      "prep_minutes": 20,
+      "cook_minutes": 55,
+      "equipment": ["Roasting tray", "Oven", "Carving board", "Meat thermometer"],
+      "ingredients": [
+        { "item": "Whole chicken", "quantity": "1.6 kg" },
+        { "item": "Lemons", "quantity": "2" },
+        { "item": "Garlic", "quantity": "1 head, halved" },
+        { "item": "Fresh thyme", "quantity": "6 sprigs" },
+        { "item": "Potatoes, halved", "quantity": "700 g" },
+        { "item": "Carrots, chunked", "quantity": "4" },
+        { "item": "Olive oil", "quantity": "3 tbsp" },
+        { "item": "Salt and black pepper", "quantity": "to taste" }
+      ],
+      "steps": [
+        "Heat the oven to 200°C. Toss the potatoes and carrots with oil, salt and pepper in the roasting tray.",
+        "Rub the chicken with oil, salt and pepper, and fill the cavity with a halved lemon, half the garlic and the thyme.",
+        "Sit the chicken on the vegetables and roast 45–55 minutes, until the thickest part of the thigh reads 75°C.",
+        "Rest the chicken 10 minutes under foil while the vegetables finish in the oven if needed.",
+        "Squeeze the roasted lemon over the tray, carve and serve with the pan juices."
+      ],
+      "method": "Dry oven roasting with a vegetable trivet.",
+      "plating": "Sliced chicken over the roasted vegetables, pan juices spooned over, a charred lemon half beside it.",
+      "accompaniments": ["Green beans", "Gravy", "Crusty bread"],
+      "storage": "Refrigerate up to 48 hours. Reheat portions covered with a splash of stock so the meat stays moist.",
+      "allergens": [],
+      "allergen_note": "No major allergen in the base recipe.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; skin-on portions and pan juices raise the fat figure.",
+        "per_serving": { "calories": "~620 kcal", "protein": "~46 g", "carbohydrate": "~34 g", "fat": "~32 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Use chicken pieces instead of a whole bird; reduce the time to 35 minutes.",
+        "Add fennel and red onion to the tray for a sweeter roast.",
+        "Butterfly the chicken for a faster, crisper roast."
+      ],
+      "substitutions": [
+        { "ingredient": "Whole chicken", "alternatives": ["Chicken thighs", "Whole fish (adjust time)"], "note": "Whole fish needs about 25 minutes." },
+        { "ingredient": "Potatoes", "alternatives": ["Sweet potato", "Cassava"], "note": "Cassava needs a 10-minute parboil first." }
+      ],
+      "verification": "Kitchen verification required: core temperature records and carving portions.",
+      "keywords": ["continental", "roast chicken", "lemon", "herb", "dinner", "oven"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    },
+    {
+      "id": "af-chickpea-coconut-curry",
+      "name": "Chickpea and Coconut Curry",
+      "cuisine": "African fusion",
+      "region": "West Africa / Indian Ocean",
+      "local": false,
+      "meal_types": ["lunch", "dinner"],
+      "occasions": ["weekday", "vegetarian", "corporate"],
+      "dietary": ["vegan", "vegetarian", "gluten-free", "dairy-free"],
+      "description": "Chickpeas simmered in coconut milk with tomato, ginger, chilli and spinach — a plant-based plate that holds well for catering.",
+      "servings": 6,
+      "prep_minutes": 15,
+      "cook_minutes": 30,
+      "equipment": ["Heavy pot", "Blender", "Wooden spoon"],
+      "ingredients": [
+        { "item": "Cooked chickpeas (or 2 tins, drained)", "quantity": "600 g" },
+        { "item": "Coconut milk", "quantity": "400 ml" },
+        { "item": "Tinned tomatoes", "quantity": "400 g" },
+        { "item": "Onion", "quantity": "1 large" },
+        { "item": "Ginger", "quantity": "20 g" },
+        { "item": "Garlic", "quantity": "3 cloves" },
+        { "item": "Curry powder", "quantity": "2 tsp" },
+        { "item": "Spinach", "quantity": "200 g" },
+        { "item": "Vegetable oil", "quantity": "2 tbsp" },
+        { "item": "Salt", "quantity": "to taste" }
+      ],
+      "steps": [
+        "Fry the chopped onion in oil for 5 minutes until soft.",
+        "Add the blended ginger, garlic and chilli and cook 1 minute, then stir in the curry powder.",
+        "Add the tomatoes and cook 8 minutes until the sauce darkens.",
+        "Add the chickpeas and coconut milk, then simmer 15 minutes until slightly thickened.",
+        "Fold in the spinach until wilted, season and rest 5 minutes before serving."
+      ],
+      "method": "One-pot simmer.",
+      "plating": "Curry in a shallow bowl with steamed rice, a swirl of coconut milk and coriander if available.",
+      "accompaniments": ["Steamed rice", "Flatbread", "Pickled onion"],
+      "storage": "Refrigerate up to 48 hours and freeze up to 2 months. Reheat to a simmer, adding water if it thickens.",
+      "allergens": [],
+      "allergen_note": "Naturally free of the major allergens; confirm the curry powder blend and any flatbread served alongside.",
+      "nutrition": {
+        "status": "estimate",
+        "note": "Estimated; coconut milk fat content drives the figure.",
+        "per_serving": { "calories": "~380 kcal", "protein": "~13 g", "carbohydrate": "~40 g", "fat": "~19 g" }
+      },
+      "menu_category": "Main course",
+      "variations": [
+        "Add roasted sweet potato or aubergine for a more substantial plate.",
+        "Use light coconut milk for a lower-fat version.",
+        "Add a tablespoon of peanut butter for a West African groundnut note (adds a peanut allergen)."
+      ],
+      "substitutions": [
+        { "ingredient": "Coconut milk", "alternatives": ["Light coconut milk", "Cashew cream"], "note": "Cashew adds a tree-nut allergen." },
+        { "ingredient": "Spinach", "alternatives": ["Kale", "Kontomire"], "note": "Kale needs 4 extra minutes." }
+      ],
+      "verification": "Kitchen verification required: curry powder allergen statement and vegan stock.",
+      "keywords": ["vegan", "vegetarian", "chickpea", "coconut", "curry", "gluten free", "fusion"],
+      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+    }
+  ]
+}

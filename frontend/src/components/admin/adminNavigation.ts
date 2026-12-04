@@ -347,6 +347,9 @@ export function getNavSections(user: AuthUser | null | undefined): NavSection[] 
     intelligenceItems.push({ label: "Anomalies", to: "/admin/intelligence/anomalies", icon: AlertTriangle });
   }
   if (allowed(["business_intelligence.ai_assistant.use"])) {
+    // The culinary workspace is its own Intelligence destination; it is not
+    // part of Nourishing Rules or the management assistant.
+    intelligenceItems.push({ label: "AI Culinary Intelligence", to: "/admin/intelligence/culinary", icon: ChefHat });
     intelligenceItems.push({ label: "Management Assistant", to: "/admin/intelligence/assistant", icon: Sparkles });
   }
   if (intelligenceItems.length > 0) sections.push({ heading: "Intelligence", items: intelligenceItems });
