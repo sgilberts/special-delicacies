@@ -4,6 +4,7 @@ import api from "@/lib/api";
 import type { OrderRecord } from "@/types/api";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import { EmptyState, LoadingState, PageHeader, Panel, TableShell, Td, Th, buttonSecondary } from "@/components/inventory/InventoryUi";
+import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 const STATUS_FLOW = ["pending", "confirmed", "preparing", "ready", "out_for_delivery", "delivered", "completed", "cancelled"] as const;
 
@@ -19,6 +20,7 @@ export function OrderQueueWorkspace({
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
+  const focusedId = useFocusHighlight("order");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -101,7 +103,11 @@ export function OrderQueueWorkspace({
                   {filtered.map((order) => {
                     const meta = getOrderStatusMeta(order.status);
                     return (
-                      <tr key={order.id} className="hover:bg-[var(--color-surface-secondary)]/50">
+                      <tr
+                        key={order.id}
+                        data-focus-record={order.id}
+                        className={`hover:bg-[var(--color-surface-secondary)]/50 ${focusRowClass(focusedId, order.id)}`}
+                      >
                         <Td>
                           <p className="font-mono text-xs font-bold">{order.order_number}</p>
                           <p className="text-xs capitalize text-[var(--color-text-secondary)]">{order.order_type.replace(/_/g, " ")}</p>
@@ -156,7 +162,8 @@ export function OrderQueueWorkspace({
                 return (
                   <div
                     key={order.id}
-                    className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-4 space-y-3"
+                    data-focus-record={order.id}
+                    className={`rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-4 space-y-3 ${focusRowClass(focusedId, order.id)}`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>

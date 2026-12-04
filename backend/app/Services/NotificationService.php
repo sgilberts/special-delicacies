@@ -25,7 +25,10 @@ use Throwable;
  */
 class NotificationService
 {
-    public function __construct(private readonly SmsOtpDelivery $sms) {}
+    public function __construct(
+        private readonly SmsOtpDelivery $sms,
+        private readonly StaffNotificationService $staffNotifications,
+    ) {}
 
     /**
      * @param  array{
@@ -45,11 +48,17 @@ class NotificationService
      *     dedupe_key: string,
      *     deliver_email?: bool,
      *     deliver_sms?: bool,
+     *     staff?: array{permission: string, event?: string, title?: string, action_path?: string, label?: string},
      * }  $message
      * @return array<int, CustomerNotification>
      */
     public function dispatch(array $message): array
     {
+        // Staff awareness of the same business event. A message that names a staff
+        // permission also lands in the notification centre of every staff member
+        // entitled to that module. Failure here never blocks the customer copy.
+        $this->notifyStaff($message);
+
         $created = [];
 
         foreach ($this->recipients($message) as $recipient) {
@@ -83,6 +92,39 @@ class NotificationService
         }
 
         return $created;
+    }
+
+    /**
+     * Forward one message to the staff notification centre.
+     *
+     * @param  array<string, mixed>  $message
+     */
+    private function notifyStaff(array $message): void
+    {
+        $staff = $message['staff'] ?? null;
+
+        if (! is_array($staff) || empty($staff['permission'])) {
+            return;
+        }
+
+        try {
+            $this->staffNotifications->dispatch([
+                'category' => $message['category'],
+                'event' => $staff['event'] ?? $message['event'],
+                'title' => $staff['title'] ?? $message['title'],
+                'body' => $message['body'] ?? null,
+                'subject' => $message['subject'] ?? null,
+                'reference' => $message['reference'] ?? null,
+                'action_path' => $staff['action_path'] ?? null,
+                'action_label' => $staff['label'] ?? null,
+                'customer_id' => $message['customer_id'] ?? null,
+                'permission' => $staff['permission'],
+                'dedupe_key' => $message['dedupe_key'],
+            ]);
+        } catch (Throwable $exception) {
+            // A notification problem must never break the business transaction.
+            report($exception);
+        }
     }
 
     /**

@@ -3,6 +3,7 @@ import { ArrowLeft, MessageCircle, RefreshCw, Send } from "lucide-react";
 import api from "@/lib/api";
 import echo from "@/lib/echo";
 import { useAuth } from "@/app/providers/useAuth";
+import { useFocusParam } from "@/hooks/useFocusHighlight";
 import { EmptyState, PageHeader, Panel, StatusPill, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
 
 type ChatMessage = {
@@ -76,6 +77,16 @@ export default function AdminChatPage() {
   useEffect(() => {
     void loadThread(activeId);
   }, [activeId, loadThread]);
+
+  // A notification's contextual action opens the exact support conversation.
+  const focusedConversation = useFocusParam("conversation");
+  useEffect(() => {
+    if (!focusedConversation) return;
+    if (conversations.some((conversation) => conversation.public_id === focusedConversation)) {
+      setActiveId(focusedConversation);
+      setMobileShowThread(true);
+    }
+  }, [focusedConversation, conversations]);
 
   // One shared refresh routine so the realtime handler and the polling fallback
   // never create duplicate subscriptions or stale closures.

@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\CustomerNotificationDeleted;
 use App\Http\Controllers\Controller;
 use App\Models\CustomerNotification;
 use App\Models\NotificationPreference;
 use App\Models\Organisation;
+use App\Services\NotificationPresentation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -83,6 +85,87 @@ class CustomerNotificationController extends Controller
         return response()->json(['success' => true, 'data' => $this->present($notification->fresh())]);
     }
 
+    public function show(Request $request, CustomerNotification $notification): JsonResponse
+    {
+        abort_unless((int) $notification->customer_id === (int) $request->user()->id, 404);
+
+        if ($notification->read_at === null) {
+            $notification->forceFill(['read_at' => now()])->save();
+        }
+
+        return response()->json(['success' => true, 'data' => $this->present($notification->fresh(), detailed: true)]);
+    }
+
+    public function destroy(Request $request, CustomerNotification $notification): JsonResponse
+    {
+        abort_unless((int) $notification->customer_id === (int) $request->user()->id, 404);
+
+        // The notification record only: the invoice, receipt, reservation or order
+        // it describes keeps its own lifecycle and audit history.
+        $notification->delete();
+
+        $this->broadcastDeletion($request, [(int) $notification->id]);
+
+        return response()->json(['success' => true, 'data' => [
+            'deleted_id' => (int) $notification->id,
+            'unread_count' => $this->unreadCount((int) $request->user()->id),
+        ]]);
+    }
+
+    public function bulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'notification_ids' => ['required_without:delete_all', 'array', 'max:100'],
+            'notification_ids.*' => ['integer'],
+            'delete_all' => ['nullable', 'boolean'],
+            'category' => ['required_if:delete_all,true', 'nullable', 'string', 'in:'.implode(',', CustomerNotification::CATEGORIES)],
+        ]);
+
+        $customerId = (int) $request->user()->id;
+
+        $query = CustomerNotification::query()
+            ->forInbox()
+            ->where('customer_id', $customerId);
+
+        if ($request->boolean('delete_all')) {
+            $query->where('category', $validated['category']);
+        } else {
+            $query->whereIn('id', $validated['notification_ids'] ?? []);
+        }
+
+        $deletedIds = $query->pluck('id')->map(fn ($id) => (int) $id)->all();
+
+        if ($deletedIds !== []) {
+            CustomerNotification::query()->whereIn('id', $deletedIds)->delete();
+            $this->broadcastDeletion($request, $deletedIds);
+        }
+
+        return response()->json(['success' => true, 'data' => [
+            'deleted_ids' => $deletedIds,
+            'unread_count' => $this->unreadCount($customerId),
+        ]]);
+    }
+
+    /** Tell the customer's other sessions that these notifications are gone. */
+    private function broadcastDeletion(Request $request, array $ids): void
+    {
+        $customerId = (int) $request->user()->id;
+        $unread = $this->unreadCount($customerId);
+
+        foreach ($ids as $id) {
+            try {
+                event(new CustomerNotificationDeleted($customerId, (int) $id, $unread));
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        }
+    }
+
+    private function unreadCount(int $customerId): int
+    {
+        return CustomerNotification::query()->forInbox()->where('customer_id', $customerId)->unread()->count();
+    }
+
     public function markAllRead(Request $request): JsonResponse
     {
         $updated = CustomerNotification::query()
@@ -115,20 +198,37 @@ class CustomerNotificationController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function present(CustomerNotification $notification): array
+    private function present(CustomerNotification $notification, bool $detailed = false): array
     {
         return [
             'id' => $notification->id,
             'category' => $notification->category,
+            'category_label' => NotificationPresentation::categoryLabel($notification->category),
             'event' => $notification->event,
             'title' => $notification->title,
             'body' => $notification->body,
             'reference' => $notification->subject_reference,
             'organisation_id' => $notification->organisation_id,
             'action_path' => $notification->action_path,
+            'action_label' => NotificationPresentation::actionLabel(
+                null,
+                (string) $notification->category,
+                $notification->subject_type,
+                $notification->subject_id,
+                $notification->event,
+            ),
+            'subject_type' => NotificationPresentation::subjectLabel($notification->subject_type),
+            'subject_id' => $notification->subject_id,
+            'status' => NotificationPresentation::subjectStatus($notification->subject_type, $notification->subject_id),
+            'event_at' => NotificationPresentation::eventAt($notification->subject_type, $notification->subject_id),
             'channels' => $notification->channels,
             'read_at' => $notification->read_at?->toIso8601String(),
             'created_at' => $notification->created_at?->toIso8601String(),
+            'detail_url' => '/account/notifications/'.$notification->id,
+            ...($detailed ? ['recipient' => [
+                'email' => $notification->recipient_email,
+                'phone' => $notification->recipient_phone,
+            ]] : []),
         ];
     }
 

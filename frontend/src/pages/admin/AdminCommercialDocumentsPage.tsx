@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
+import { useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 type LineInput = { description: string; detail: string; unit_of_measure: string; quantity: string; unit_price: string; discount_amount: string };
 type CommercialDocument = { id: number; document_number: string; document_type: "quotation" | "invoice"; status: string; related_document_id: number | null; issue_date: string | null; expiry_date: string | null; customer: { id: number; name: string; email: string | null; phone: string } | null; organisation: { id: number; name: string } | null; currency: string; subtotal: string; discount_amount: string; discount_description: string | null; tax_amount: string; total: string; notes: string | null; terms: string | null; void_reason: string | null; lines: { id: number; description: string; detail: string | null; quantity: string; unit_of_measure: string; unit_price: string; discount_amount: string; line_total: string }[] };
@@ -12,6 +13,7 @@ const emptyLine = (): LineInput => ({ description: "", detail: "", unit_of_measu
 export default function AdminCommercialDocumentsPage() {
   const { user } = useAuth();
   const [documents, setDocuments] = useState<CommercialDocument[]>([]);
+  const focusedDocumentId = useFocusHighlight("document");
   const [selected, setSelected] = useState<CommercialDocument | null>(null);
   const [documentType, setDocumentType] = useState<"quotation" | "invoice">("quotation");
   const [customerId, setCustomerId] = useState("");
@@ -42,6 +44,14 @@ export default function AdminCommercialDocumentsPage() {
     } catch { setError("Could not load commercial documents."); }
   }, [statusFilter, typeFilter]);
   useEffect(() => { void load(); }, [load]);
+
+  // A notification's contextual action opens the exact invoice or quotation.
+  useEffect(() => {
+    if (!focusedDocumentId) return;
+    const match = documents.find((document) => document.id === focusedDocumentId);
+    if (match) void selectDocument(match);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedDocumentId, documents.length]);
 
   function editDraft(document: CommercialDocument) {
     setEditingId(document.id); setSelected(document); setDocumentType(document.document_type); setCustomerId(String(document.customer?.id ?? "")); setOrganisationId(String(document.organisation?.id ?? "")); setExpiryDate(document.expiry_date ?? ""); setDiscount(document.discount_amount); setDiscountDescription(document.discount_description ?? ""); setNotes(document.notes ?? ""); setTerms(document.terms ?? "");
