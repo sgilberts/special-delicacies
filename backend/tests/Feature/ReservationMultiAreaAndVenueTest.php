@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\PublicReservationAvailabilityChanged;
 use App\Models\Reservation;
 use App\Models\ReservationAllocation;
 use App\Models\ReservationCategory;
@@ -9,6 +10,7 @@ use App\Models\SeatingAreaImage;
 use App\Services\ReservationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
 use Tests\Feature\Concerns\CreatesReservationFixtures;
 use Tests\TestCase;
@@ -183,6 +185,48 @@ class ReservationMultiAreaAndVenueTest extends TestCase
             ->assertJsonCount(1, 'data.areas.0.images');
 
         $this->assertStringEndsWith('storage/seating-areas/terrace.jpg', (string) $response->json('data.areas.0.primary_image_url'));
+    }
+
+    public function test_a_legacy_storage_prefix_is_collapsed_into_one_storage_segment(): void
+    {
+        $area = $this->seatingArea('Courtyard', 20);
+        SeatingAreaImage::create([
+            'seating_area_id' => $area->id,
+            'path' => 'public/storage/seating-areas/legacy.jpg',
+            'display_order' => 1,
+        ]);
+
+        $response = $this->getJson('/api/v1/reservations/config')->assertOk();
+
+        $url = (string) $response->json('data.areas.0.primary_image_url');
+        $this->assertStringEndsWith('/storage/seating-areas/legacy.jpg', $url);
+        $this->assertStringNotContainsString('/storage/storage/', $url);
+        $this->assertStringNotContainsString('public/storage', $url);
+    }
+
+    public function test_booking_and_cancelling_announce_the_affected_availability_date(): void
+    {
+        Event::fake([PublicReservationAvailabilityChanged::class]);
+        $lounge = $this->seatingArea('Lounge', 10);
+        $date = now()->addDays(4)->toDateString();
+
+        $response = $this->postJson('/api/v1/reservations', $this->areaBooking([$lounge->id], 4, [
+            'date' => $date,
+            'start_time' => '18:00',
+            'end_time' => '19:30',
+        ]))->assertCreated();
+
+        Event::assertDispatched(
+            PublicReservationAvailabilityChanged::class,
+            fn (PublicReservationAvailabilityChanged $event) => $event->date === $date,
+        );
+
+        $this->postJson('/api/v1/reservations/'.$response->json('data.reference').'/cancel', [
+            'access_token' => $response->json('data.access_token'),
+        ])->assertOk();
+
+        // One signal when the booking consumed capacity, one when it released it.
+        Event::assertDispatchedTimes(PublicReservationAvailabilityChanged::class, 2);
     }
 
     public function test_a_single_area_booking_accepts_a_party_at_exact_capacity(): void

@@ -24,10 +24,18 @@ class SeatingAreaImage extends Model
     /** Publicly accessible URL for the stored image path. */
     public function getUrlAttribute(): string
     {
-        $path = (string) $this->path;
+        $path = trim((string) $this->path);
+        if ($path === '') {
+            return '';
+        }
         if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
             return $path;
         }
+
+        // Rows written before the disk-relative convention may still carry a
+        // "public/storage/" or "storage/app/public/" prefix; strip it so the
+        // generated URL never doubles the /storage/ segment.
+        $path = preg_replace('#^(?:public/)?storage/(?:app/public/)?#i', '', $path) ?? $path;
 
         return asset('storage/'.ltrim($path, '/'));
     }

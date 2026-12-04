@@ -1,4 +1,5 @@
-import { Check, Eye, Users } from "lucide-react";
+import { useState } from "react";
+import { Check, Eye, ImageOff, Users } from "lucide-react";
 
 export interface SelectableResource {
   id: number;
@@ -21,6 +22,7 @@ export default function SelectionGrid({
   onPreview,
   emptyMessage,
   unavailableLabel = "Unavailable for this time",
+  mediaFallbackLabel,
 }: {
   items: SelectableResource[];
   selected: number[];
@@ -28,7 +30,11 @@ export default function SelectionGrid({
   onPreview?: (item: SelectableResource) => void;
   emptyMessage: string;
   unavailableLabel?: string;
+  /** Shown instead of the image when a resource has none or it fails to load. */
+  mediaFallbackLabel?: string;
 }) {
+  const [failedImages, setFailedImages] = useState<number[]>([]);
+
   if (items.length === 0) {
     return (
       <p className="rounded-2xl border border-dashed border-[var(--color-border)] p-6 text-center text-sm text-[var(--color-text-secondary)]">
@@ -51,9 +57,21 @@ export default function SelectionGrid({
                 : "border-[var(--color-border)] bg-[var(--color-surface)]"
             } ${unavailable ? "opacity-60" : ""}`}
           >
-            {item.imageUrl && (
-              <img src={item.imageUrl} alt={item.name} className="h-32 w-full object-cover" loading="lazy" />
-            )}
+            {item.imageUrl && !failedImages.includes(item.id) ? (
+              <img
+                src={item.imageUrl}
+                alt={item.name}
+                className="h-32 w-full object-cover"
+                loading="lazy"
+                decoding="async"
+                onError={() => setFailedImages((current) => (current.includes(item.id) ? current : [...current, item.id]))}
+              />
+            ) : mediaFallbackLabel ? (
+              <div className="flex h-32 w-full items-center justify-center gap-1.5 bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]">
+                <ImageOff size={14} />
+                <span className="text-[11px] font-semibold uppercase tracking-wider">{mediaFallbackLabel}</span>
+              </div>
+            ) : null}
             <div className="space-y-2 p-4">
               <div className="flex items-start justify-between gap-2">
                 <div>
