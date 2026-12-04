@@ -33,6 +33,13 @@ class SeatingArea extends Model
         return $this->hasMany(ReservationAllocation::class, 'seating_area_id');
     }
 
+    /** Customer-facing gallery images, ordered for display. */
+    public function images(): HasMany
+    {
+        return $this->hasMany(SeatingAreaImage::class, 'seating_area_id')
+            ->orderBy('display_order')->orderBy('id');
+    }
+
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('is_active', true);

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { PackageSearch, Search } from "lucide-react";
 import TrackingTimeline from "@/components/customer/TrackingTimeline";
+import CopyButton from "@/components/ui/CopyButton";
 import ThemeToggle from "@/components/public/ThemeToggle";
 import api from "@/lib/api";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
@@ -126,6 +127,9 @@ export default function OrderTrackingPage() {
                   {data.order_type.replace("_", " ")}
                   {context ? ` · ${context}` : ""}
                 </p>
+                <div className="mt-2">
+                  <CopyButton value={data.order_number} label="Copy Reference" />
+                </div>
               </div>
               <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase ${statusMeta.badgeClass}`}>
                 <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusMeta.dotColor }} />

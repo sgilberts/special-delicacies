@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { CheckCircle2 } from "lucide-react";
+import CopyButton from "@/components/ui/CopyButton";
 
 export default function DeliveryConfirmationPage() {
   const { orderNumber = "" } = useParams();
@@ -12,8 +13,14 @@ export default function DeliveryConfirmationPage() {
         <div>
           <h1 className="font-display text-2xl font-extrabold text-[var(--color-text)]">Order Received!</h1>
           <p className="mt-2 text-sm text-[var(--color-text-secondary)] leading-relaxed">
-            Order <strong className="font-mono text-[var(--color-text)]">{orderNumber}</strong> has been sent directly to our kitchen pass.
+            Your order reference is <strong className="font-mono text-[var(--color-text)]">{orderNumber}</strong> and has been sent directly to our kitchen pass.
           </p>
+          <p className="mt-2 text-xs text-[var(--color-text-secondary)] leading-relaxed">
+            Please copy and save this reference. You may need it when contacting the restaurant or receiving your delivery.
+          </p>
+          <div className="mt-3 flex justify-center">
+            <CopyButton value={orderNumber} label="Copy Reference" />
+          </div>
         </div>
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <Link to={`/track-order?order=${encodeURIComponent(orderNumber)}`} className="btn-accent">Track Order</Link>

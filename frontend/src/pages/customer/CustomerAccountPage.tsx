@@ -16,6 +16,7 @@ import {
   Wallet,
 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import CopyButton from "@/components/ui/CopyButton";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
 import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
 import { formatCedis, getOrderStatusMeta, getSpiceTileAccent } from "@/lib/hospitality";
@@ -222,10 +223,11 @@ export default function CustomerAccountPage() {
                       {order.order_type.replace("_", " ")} · {new Date(order.created_at).toLocaleDateString()}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <span className="tabular-nums font-extrabold text-[var(--color-text)]">
                       {formatCedis(order.total_amount)}
                     </span>
+                    <CopyButton value={order.order_number} label="Copy" />
                     <Link
                       to={`/track-order?order=${encodeURIComponent(order.order_number)}`}
                       className="btn-ghost !min-h-9 !px-3.5 !text-xs no-underline"

@@ -38,13 +38,18 @@ class ReservationController extends Controller
     public function config(): JsonResponse
     {
         $areas = SeatingArea::query()->bookable()
-            ->with(['tables' => fn ($query) => $query->bookable()])
+            ->with(['images', 'tables' => fn ($query) => $query->bookable()])
             ->orderBy('display_order')->orderBy('name')->get()
             ->map(fn (SeatingArea $area) => [
                 'id' => $area->id,
                 'name' => $area->name,
                 'description' => $area->description,
                 'capacity' => $area->capacity,
+                'images' => $area->images->map(fn ($image) => [
+                    'id' => $image->id,
+                    'url' => $image->url,
+                ])->values(),
+                'primary_image_url' => $area->images->first()?->url,
                 'tables' => $area->tables->map(fn (RestaurantTable $table) => [
                     'id' => $table->id,
                     'table_number' => $table->table_number,
@@ -78,6 +83,12 @@ class ReservationController extends Controller
             ])->values(),
             'areas' => $areas,
             'tables' => $tables,
+            'venue' => [
+                'name' => 'Whole venue',
+                'description' => $this->settings->venueDescription(),
+                'capacity' => $this->settings->venueCapacity(),
+                'enabled' => $this->settings->venueEnabled(),
+            ],
         ]]);
     }
 
@@ -104,6 +115,95 @@ class ReservationController extends Controller
         }
 
         return response()->json(['success' => true, 'data' => $result]);
+    }
+
+    public function venueCalendar(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'from' => ['required', 'date_format:Y-m-d'],
+            'to' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        try {
+            $calendar = $this->availability->venueCalendar($validated['from'], $validated['to']);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $calendar]);
+    }
+
+    public function venueDay(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['date' => ['required', 'date_format:Y-m-d']]);
+
+        try {
+            $day = $this->availability->venueDay($validated['date']);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $day]);
+    }
+
+    /**
+     * Secure reference lookup: the reference alone is never enough, so a
+     * matching phone number or email is required. Only non-sensitive booking
+     * facts are returned; no contact details or financials.
+     */
+    public function lookup(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'reference' => ['required', 'string', 'max:40'],
+            'contact_phone' => ['nullable', 'string', 'max:30'],
+            'contact_email' => ['nullable', 'email', 'max:255'],
+        ]);
+
+        $phone = $this->normalisePhone((string) ($validated['contact_phone'] ?? ''));
+        $email = strtolower(trim((string) ($validated['contact_email'] ?? '')));
+        if ($phone === '' && $email === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Enter the phone number or email used for the booking.',
+            ], 422);
+        }
+
+        $reservation = Reservation::query()->where('reference', $validated['reference'])->first();
+        $matches = $reservation !== null && (
+            ($phone !== '' && $this->normalisePhone((string) $reservation->contact_phone) === $phone)
+            || ($email !== '' && strtolower((string) $reservation->contact_email) === $email)
+        );
+
+        if (! $matches) {
+            return response()->json([
+                'success' => false,
+                'message' => 'We could not find a booking with those details.',
+            ], 404);
+        }
+
+        $presented = $this->presenter->present($reservation, 'public');
+
+        return response()->json(['success' => true, 'data' => [
+            'reference' => $presented['reference'],
+            'resource_mode' => $presented['resource_mode'],
+            'category' => $presented['category'],
+            'party_size' => $presented['party_size'],
+            'starts_at' => $presented['starts_at'],
+            'ends_at' => $presented['ends_at'],
+            'tables' => $presented['tables'],
+            'seating_areas' => $presented['seating_areas'],
+            'status' => $presented['status'],
+            'status_label' => $presented['status_label'],
+            'payment_status_label' => $presented['payment_status_label'],
+            'next_step' => $presented['next_step'],
+        ]]);
+    }
+
+    private function normalisePhone(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+
+        return strlen($digits) > 9 ? substr($digits, -9) : $digits;
     }
 
     public function store(Request $request): JsonResponse

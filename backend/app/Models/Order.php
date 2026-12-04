@@ -49,7 +49,31 @@ class Order extends Model
 {
     use HasFactory;
 
+    /**
+     * Stable convenience fields consumed by the existing admin, customer and
+     * tracking screens. They mirror stored columns/relations; no money is
+     * recomputed here.
+     */
+    protected $appends = ['total_amount', 'table_number', 'delivery_zone_name'];
+
     protected $hidden = ['customer_id', 'payment_reference', 'gateway_checkout_url', 'latestPaymentTransaction', 'latest_payment_transaction'];
+
+    public function getTotalAmountAttribute(): string
+    {
+        return (string) ($this->total ?? '0.00');
+    }
+
+    public function getTableNumberAttribute(): ?string
+    {
+        // `$this->table` inside the model resolves to Model::$table (the table
+        // name), so the loaded relation is read explicitly.
+        return $this->relationLoaded('table') ? $this->getRelation('table')?->table_number : null;
+    }
+
+    public function getDeliveryZoneNameAttribute(): ?string
+    {
+        return $this->relationLoaded('deliveryZone') ? $this->getRelation('deliveryZone')?->name : null;
+    }
 
     public const TYPE_DINE_IN = 'dine_in';
     public const TYPE_DELIVERY = 'delivery';
