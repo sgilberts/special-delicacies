@@ -346,6 +346,9 @@ export function getNavSections(user: AuthUser | null | undefined): NavSection[] 
   if (allowed(["business_intelligence.anomalies.view"])) {
     intelligenceItems.push({ label: "Anomalies", to: "/admin/intelligence/anomalies", icon: AlertTriangle });
   }
+  if (allowed(["business_intelligence.view"])) {
+    intelligenceItems.push({ label: "Culinary Intelligence", to: "/admin/intelligence/culinary", icon: ChefHat });
+  }
   if (allowed(["business_intelligence.ai_assistant.use"])) {
     intelligenceItems.push({ label: "Management Assistant", to: "/admin/intelligence/assistant", icon: Sparkles });
   }

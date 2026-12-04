@@ -5,6 +5,7 @@ namespace App\Services\Intelligence\Assistant;
 use App\Models\User;
 use App\Services\Intelligence\AnomalyDetectionService;
 use App\Services\Intelligence\ContractDemandInsightService;
+use App\Services\Intelligence\Culinary\CulinaryIntelligenceService;
 use App\Services\Intelligence\IngredientDemandForecastService;
 use App\Services\Intelligence\OperationalPerformanceService;
 use App\Services\Intelligence\ProductionWorkloadForecastService;
@@ -30,6 +31,7 @@ final class AssistantToolRegistry
         private readonly AnomalyDetectionService $anomalies,
         private readonly OperationalPerformanceService $operations,
         private readonly ContractDemandInsightService $contracts,
+        private readonly CulinaryIntelligenceService $culinary,
     ) {}
 
     /**
@@ -135,6 +137,23 @@ final class AssistantToolRegistry
                 'keywords' => ['anomalies', 'unusual', 'discrepanc', 'what looks wrong', 'operational risks', 'delays summary'],
                 'examples' => ['Are there any unusual operational patterns this week?'],
                 'handler' => fn (array $params): array => $this->anomalySummary($params),
+            ],
+            // Culinary intelligence tools. Read-only and grounded in the local
+            // reference set plus the restaurant's own menu; they never change a
+            // recipe or publish a menu.
+            'culinary.recommendations' => [
+                'label' => 'Culinary menu ideas',
+                'permissions' => ['business_intelligence.view'],
+                'keywords' => ['menu idea', 'menu ideas', 'menu suggestion', 'suggest a menu', 'dish ideas', 'what should we cook', 'culinary', 'local menu', 'ghanaian menu', 'chinese menu', 'italian menu', 'vegetarian menu', 'continental menu'],
+                'examples' => ['Suggest a Ghanaian lunch menu'],
+                'handler' => fn (array $params): array => $this->culinaryRecommendations($params),
+            ],
+            'culinary.recipe' => [
+                'label' => 'Recipe reference',
+                'permissions' => ['business_intelligence.view'],
+                'keywords' => ['recipe', 'recipes', 'how do i cook', 'how to cook', 'ingredients for', 'cooking method', 'how do i make'],
+                'examples' => ['Give me a recipe for Kung Pao chicken'],
+                'handler' => fn (array $params): array => $this->culinaryRecipe($params),
             ],
         ];
     }
@@ -627,6 +646,46 @@ final class AssistantToolRegistry
             'basis' => ['Each indicator compares the last 7 days with the preceding 28 days.'],
             'assumptions' => [],
             'limitations' => $result['limitations'],
+            'warnings' => [],
+        ];
+    }
+
+    /** @param array<string, mixed> $params */
+    private function culinaryRecommendations(array $params): array
+    {
+        $answer = $this->culinary->research((string) ($params['question'] ?? 'suggest a menu'));
+        $dishes = $answer['dishes'] ?? [];
+
+        return [
+            'status' => ($answer['status'] ?? 'answered') === 'answered' ? 'ok' : 'insufficient_data',
+            'answer' => (string) ($answer['summary'] ?? 'No culinary ideas matched that request.'),
+            'figures' => ['dishes' => count($dishes), 'names' => array_column($dishes, 'name')],
+            'currency' => 'GHS',
+            'period' => null,
+            'sources' => [['type' => 'local_knowledge_base', 'description' => 'Shipped culinary reference set']],
+            'basis' => ['Menu ideas come from the local culinary reference set, grounded with the restaurant menu.'],
+            'assumptions' => [],
+            'limitations' => $answer['limitations'] ?? ['Suggestions are advisory and need kitchen review.'],
+            'warnings' => [],
+        ];
+    }
+
+    /** @param array<string, mixed> $params */
+    private function culinaryRecipe(array $params): array
+    {
+        $answer = $this->culinary->research((string) ($params['question'] ?? ''));
+        $dish = $answer['dish'] ?? null;
+
+        return [
+            'status' => $dish === null ? 'insufficient_data' : 'ok',
+            'answer' => (string) ($answer['summary'] ?? 'No recipe matched that dish.'),
+            'figures' => $dish === null ? [] : ['dish' => $dish['name'], 'servings' => $dish['servings'], 'minutes' => $dish['total_minutes']],
+            'currency' => 'GHS',
+            'period' => null,
+            'sources' => [['type' => 'local_knowledge_base', 'description' => 'Shipped culinary reference set']],
+            'basis' => ['Recipe details come from the local culinary reference set.'],
+            'assumptions' => [],
+            'limitations' => $answer['limitations'] ?? ['Confirm ingredients, quantities and allergens in the kitchen before service.'],
             'warnings' => [],
         ];
     }

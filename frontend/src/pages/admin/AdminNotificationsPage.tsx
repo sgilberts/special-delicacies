@@ -22,6 +22,7 @@ const CATEGORY_FILTERS = [
   { key: "payment", label: "Payments" },
   { key: "refund", label: "Refunds" },
   { key: "customer", label: "Customers" },
+  { key: "organisation", label: "Organisations" },
   { key: "support", label: "Support" },
 ];
 

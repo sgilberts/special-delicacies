@@ -1,8 +1,12 @@
 ﻿import { Routes, Route } from "react-router-dom";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import ChatWidget from "@/components/public/ChatWidget";
 import PublicLayout from "@/components/public/PublicLayout";
+import BrandedPageLoader from "@/components/ui/BrandedPageLoader";
+import { useAuth } from "@/app/providers/useAuth";
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { preloadRoute } from "@/lib/routePreload";
 const HomePage = lazy(() => import("@/pages/public/HomePage"));
 const AboutPage = lazy(() => import("@/pages/public/AboutPage"));
 const MenuPage = lazy(() => import("@/pages/public/MenuPage"));
@@ -96,6 +100,7 @@ const SchoolOrdersPage = lazy(() => import("@/pages/customer/SchoolOrdersPage"))
 const SchoolOrderDetailPage = lazy(() => import("@/pages/customer/SchoolOrderDetailPage"));
 const AdminWeeklyMenusPage = lazy(() => import("@/pages/admin/AdminWeeklyMenusPage"));
 const AdminCorporateOrdersPage = lazy(() => import("@/pages/admin/AdminCorporateOrdersPage"));
+const AdminOrganisationDetailPage = lazy(() => import("@/pages/admin/AdminOrganisationDetailPage"));
 const AdminSchoolsPage = lazy(() => import("@/pages/admin/AdminSchoolsPage"));
 const AdminSchoolOrdersPage = lazy(() => import("@/pages/admin/AdminSchoolOrdersPage"));
 const AdminSchoolProductionPage = lazy(() => import("@/pages/admin/AdminSchoolProductionPage"));
@@ -154,9 +159,43 @@ const AdminSalesInsightPage = lazy(() => import("@/pages/admin/AdminSalesInsight
 const AdminReservationTrendsPage = lazy(() => import("@/pages/admin/AdminReservationTrendsPage"));
 const AdminAnomaliesPage = lazy(() => import("@/pages/admin/AdminAnomaliesPage"));
 const AdminIntelligenceAssistantPage = lazy(() => import("@/pages/admin/AdminIntelligenceAssistantPage"));
+const AdminCulinaryIntelligencePage = lazy(() => import("@/pages/admin/AdminCulinaryIntelligencePage"));
 
 function App() {
   const location = useLocation();
+  const { content, loading: contentLoading, reload } = useRestaurantContent();
+  const { loading: authLoading } = useAuth();
+  const [bootTimedOut, setBootTimedOut] = useState(false);
+
+  // Warm the module for the current route while the shell boots, so the first
+  // paint does not wait for a second chunk download.
+  useEffect(() => {
+    preloadRoute(location.pathname);
+  }, [location.pathname]);
+
+  // Never leave anyone on an indefinite loading screen.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setBootTimedOut(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const loaderEnabled = content.page_loader_enabled !== false;
+  const booting = contentLoading || authLoading;
+
+  if (loaderEnabled && booting) {
+    return (
+      <BrandedPageLoader
+        logoUrl={content.restaurant_logo}
+        restaurantName={content.restaurant_name}
+        state={bootTimedOut ? "stalled" : "loading"}
+        onRetry={() => {
+          setBootTimedOut(false);
+          reload();
+        }}
+      />
+    );
+  }
+
   return (
     <>
     <Suspense fallback={<div className="min-h-[50vh] p-6 text-center text-sm text-[var(--color-text-secondary)]">Loading page…</div>}>
@@ -321,12 +360,17 @@ function App() {
         <Route path="intelligence/reservations" element={<ProtectedRoute requiredPermissions={["business_intelligence.reservations.view", "business_intelligence.events.view"]}><AdminReservationTrendsPage /></ProtectedRoute>} />
         <Route path="intelligence/anomalies" element={<ProtectedRoute requiredPermissions={["business_intelligence.anomalies.view"]}><AdminAnomaliesPage /></ProtectedRoute>} />
         <Route path="intelligence/assistant" element={<ProtectedRoute requiredPermissions={["business_intelligence.ai_assistant.use"]}><AdminIntelligenceAssistantPage /></ProtectedRoute>} />
+        {/* AI Culinary Intelligence: local, location-aware menu research and recipes. */}
+        <Route path="intelligence/culinary" element={<ProtectedRoute requiredPermissions={["business_intelligence.view"]}><AdminCulinaryIntelligencePage /></ProtectedRoute>} />
         <Route path="customer-credit" element={<ProtectedRoute requiredPermissions={["financials.deposits.view", "financials.deposits.manage", "financials.customer_credit.view", "financials.customer_credit.manage"]}><AdminCustomerCreditPage /></ProtectedRoute>} />
         <Route path="commercial-documents" element={<ProtectedRoute requiredPermissions={["commercial_documents.view"]}><AdminCommercialDocumentsPage /></ProtectedRoute>} />
         <Route path="catering" element={<ProtectedRoute requiredPermissions={["catering.requests.view", "catering.orders.view", "catering.production.view", "catering.quotations.manage"]}><AdminCateringPage /></ProtectedRoute>} />
         <Route path="catering/production" element={<ProtectedRoute requiredPermissions={["catering.production.view", "catering.fulfilment.manage", "catering.orders.view"]}><AdminCateringProductionPage /></ProtectedRoute>} />
         <Route path="weekly-menus" element={<ProtectedRoute requiredPermissions={["weekly_menus.view", "weekly_menus.manage"]}><AdminWeeklyMenusPage /></ProtectedRoute>} />
         <Route path="corporate-orders" element={<ProtectedRoute requiredPermissions={["corporate_orders.view", "corporate_orders.manage", "corporate_orders.approve"]}><AdminCorporateOrdersPage /></ProtectedRoute>} />
+        {/* Staff destination for organisation notifications. Read-only; the owning
+            module (corporate orders or school accounts) keeps its own controls. */}
+        <Route path="organisations/:organisationId" element={<ProtectedRoute requiredPermissions={["customers.view", "corporate_orders.view", "corporate_orders.manage", "corporate_orders.approve", "school_accounts.view", "school_accounts.manage"]}><AdminOrganisationDetailPage /></ProtectedRoute>} />
         <Route path="schools" element={<ProtectedRoute requiredPermissions={["school_accounts.view", "school_accounts.manage"]}><AdminSchoolsPage /></ProtectedRoute>} />
         <Route path="school-orders" element={<ProtectedRoute requiredPermissions={["school_orders.view", "school_orders.manage", "school_orders.approve"]}><AdminSchoolOrdersPage /></ProtectedRoute>} />
         <Route path="school-orders/production" element={<ProtectedRoute requiredPermissions={["school_orders.production.view"]}><AdminSchoolProductionPage /></ProtectedRoute>} />

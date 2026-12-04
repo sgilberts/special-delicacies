@@ -42,6 +42,7 @@ use App\Http\Controllers\Api\V1\Admin\KitchenController;
 use App\Http\Controllers\Api\V1\Admin\ProductionController;
 use App\Http\Controllers\Api\V1\Admin\ReportingController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\AnomalyController as IntelligenceAnomalyController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\CulinaryIntelligenceController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\ForecastController as IntelligenceForecastController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\IntelligenceDashboardController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\ManagementAssistantController;
@@ -1169,9 +1170,14 @@ Route::prefix('v1')->group(function () {
             Route::post('/{corporateOrder}/quotation/promote', [AdminCorporateOrderController::class, 'promoteQuotation'])->whereNumber('corporateOrder')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
         });
 
-        // Phase 13: staff management of the corporate approval policy.
+        // Phase 13: staff management of the corporate approval policy, plus the
+        // organisation detail destination used by staff notifications. The
+        // controller narrows the route permission to the organisation's type.
         Route::prefix('admin/organisations')->group(function () {
+            $organisationView = 'permission:customers.view,corporate_orders.view,corporate_orders.manage,corporate_orders.approve,school_accounts.view,school_accounts.manage';
             Route::get('/', [AdminCorporateOrganisationController::class, 'index'])->middleware('permission:corporate_orders.manage');
+            Route::get('/{organisation}', [AdminCorporateOrganisationController::class, 'show'])
+                ->whereNumber('organisation')->middleware($organisationView);
             Route::put('/{organisation}/approval-policy', [AdminCorporateOrganisationController::class, 'updateApprovalPolicy'])
                 ->whereNumber('organisation')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
         });
@@ -1441,6 +1447,19 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:business_intelligence.ai_assistant.use');
             Route::get('/assistant/status', [ManagementAssistantController::class, 'status'])
                 ->middleware('permission:business_intelligence.ai_assistant.use');
+
+            // AI Culinary Intelligence — local culinary reference set, menu
+            // research and culinary questions. Read-only: nothing here can
+            // publish a menu or change a recipe.
+            Route::get('/culinary/context', [CulinaryIntelligenceController::class, 'context'])
+                ->middleware('permission:business_intelligence.view');
+            Route::get('/culinary/recommendations', [CulinaryIntelligenceController::class, 'recommendations'])
+                ->middleware('permission:business_intelligence.view');
+            Route::get('/culinary/recipes/{slug}', [CulinaryIntelligenceController::class, 'recipe'])
+                ->where('slug', '[a-z0-9-]+')
+                ->middleware('permission:business_intelligence.view');
+            Route::post('/culinary/ask', [CulinaryIntelligenceController::class, 'ask'])
+                ->middleware(['permission:business_intelligence.ai_assistant.use', 'throttle:20,1']);
 
             Route::get('/forecast-history', [IntelligenceForecastController::class, 'history'])
                 ->middleware('permission:business_intelligence.view');

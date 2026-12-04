@@ -449,6 +449,68 @@ class BusinessIntelligenceTest extends TestCase
         $this->assertGreaterThanOrEqual(4, IntelligenceAssistantExchange::query()->where('user_id', $salesUser->id)->count());
     }
 
+    public function test_assistant_follow_up_reuses_the_previous_answer_without_inventing_figures(): void
+    {
+        $this->forecastJob('Jollof Rice', 5, today()->addDay());
+
+        $salesUser = $this->staffWith([
+            'business_intelligence.ai_assistant.use',
+            'business_intelligence.sales.view',
+        ]);
+
+        $first = $this->actingAs($salesUser, 'sanctum')
+            ->postJson('/api/v1/admin/intelligence/assistant/ask', ['question' => 'What were my total sales this month?'])
+            ->assertOk()
+            ->json('data');
+
+        $history = [[
+            'tool' => $first['tool'],
+            'question' => $first['question'],
+            'answer' => $first['answer'],
+            'period' => $first['period'],
+            'figures' => $first['figures'],
+        ]];
+
+        // An action-plan follow-up answers from the previous result and is
+        // labelled advisory; it does not pretend to be a new measurement.
+        $advice = $this->actingAs($salesUser, 'sanctum')
+            ->postJson('/api/v1/admin/intelligence/assistant/ask', [
+                'question' => 'What should management do next?',
+                'history' => $history,
+            ])
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame('answered', $advice['status']);
+        $this->assertSame($first['tool'], $advice['tool']);
+        $this->assertStringContainsString('advisory', strtolower(implode(' ', $advice['limitations'])));
+        $this->assertSame($first['figures'], $advice['figures']);
+        $this->assertStringContainsString($first['tool'], $advice['answer']);
+
+        // A comparison re-runs the same approved tool for last week.
+        $comparison = $this->actingAs($salesUser, 'sanctum')
+            ->postJson('/api/v1/admin/intelligence/assistant/ask', [
+                'question' => 'Compare it with last week',
+                'history' => $history,
+            ])
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame('answered', $comparison['status']);
+        $this->assertSame($first['tool'], $comparison['tool']);
+        $this->assertSame('custom', $comparison['period']['preset']);
+
+        // A follow-up without a previous tool stays unsupported.
+        $orphan = $this->actingAs($salesUser, 'sanctum')
+            ->postJson('/api/v1/admin/intelligence/assistant/ask', [
+                'question' => 'What should management do next?',
+            ])
+            ->assertOk()
+            ->json('data');
+
+        $this->assertSame('unsupported', $orphan['status']);
+    }
+
     public function test_assistant_requires_its_own_permission(): void
     {
         $user = $this->staffWith(['business_intelligence.sales.view']);

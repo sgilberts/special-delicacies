@@ -3,6 +3,7 @@ import { Menu, ShoppingBag, UserRound, Utensils } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import NotificationBell from "./NotificationBell";
 import { publicNavLinks } from "./publicNavLinks";
+import { preloadRoute } from "@/lib/routePreload";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 
@@ -146,7 +147,14 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
 
           <nav className="flex items-center gap-1 flex-1 justify-center">
             {publicNavLinks.map(({ to, label, end }) => (
-              <NavLink key={to} to={to} end={end} className={navLinkClass}>
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={navLinkClass}
+                onMouseEnter={() => preloadRoute(to)}
+                onFocus={() => preloadRoute(to)}
+              >
                 {label}
               </NavLink>
             ))}

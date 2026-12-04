@@ -14,6 +14,7 @@ import type { ApiResponse } from "@/types/api";
 import { applyFavicon, assetUrl } from "@/lib/assetUrl";
 import PaymentGatewayManagement from "@/components/admin/PaymentGatewayManagement";
 import CommunicationSettingsManagement from "@/components/admin/CommunicationSettingsManagement";
+import BrandAppearanceSettings from "@/components/admin/BrandAppearanceSettings";
 
 interface SettingItem {
   id: number;
@@ -36,12 +37,17 @@ export default function AdminSettingsPage() {
     restaurant_phone: "+233 30 123 4567",
     restaurant_email: "contact@special-delicacies.local",
     restaurant_address: "100 Gourmet Boulevard, Culinary Quarter",
+    restaurant_city: "",
+    restaurant_country: "",
     operating_hours: "11:00 - 22:00",
     opening_hours_days: "Monday - Sunday: 11:00 AM - 10:00 PM",
     dine_in_enabled: "true",
     delivery_enabled: "true",
     restaurant_logo: null as string | null,
     favicon_url: null as string | null,
+    brand_primary_color: "",
+    brand_accent_color: "",
+    page_loader_enabled: true,
   });
 
   useEffect(() => {
@@ -65,12 +71,17 @@ export default function AdminSettingsPage() {
           restaurant_phone: map.restaurant_phone ?? prev.restaurant_phone,
           restaurant_email: map.restaurant_email ?? prev.restaurant_email,
           restaurant_address: map.restaurant_address ?? prev.restaurant_address,
+          restaurant_city: map.restaurant_city ?? "",
+          restaurant_country: map.restaurant_country ?? "",
           operating_hours: map.operating_hours ?? prev.operating_hours,
           opening_hours_days: map.opening_hours_days ?? prev.opening_hours_days,
           dine_in_enabled: map.dine_in_enabled ?? "true",
           delivery_enabled: map.delivery_enabled ?? "true",
           restaurant_logo: map.restaurant_logo ?? null,
           favicon_url: map.favicon_url ?? null,
+          brand_primary_color: map.brand_primary_color ?? "",
+          brand_accent_color: map.brand_accent_color ?? "",
+          page_loader_enabled: map.page_loader_enabled !== "false",
         }));
       }
     } catch (err: unknown) {
@@ -98,6 +109,11 @@ export default function AdminSettingsPage() {
           { key: "restaurant_phone", value: settings.restaurant_phone, group: "general" },
           { key: "restaurant_email", value: settings.restaurant_email, group: "general" },
           { key: "restaurant_address", value: settings.restaurant_address, group: "general" },
+          { key: "restaurant_city", value: settings.restaurant_city || null, group: "general" },
+          { key: "restaurant_country", value: settings.restaurant_country || null, group: "general" },
+          { key: "brand_primary_color", value: settings.brand_primary_color || null, group: "theme" },
+          { key: "brand_accent_color", value: settings.brand_accent_color || null, group: "theme" },
+          { key: "page_loader_enabled", value: settings.page_loader_enabled ? "true" : "false", group: "theme" },
           { key: "operating_hours", value: settings.operating_hours, group: "operations" },
           { key: "opening_hours_days", value: settings.opening_hours_days, group: "content" },
           { key: "dine_in_enabled", value: settings.dine_in_enabled, group: "operations" },
@@ -110,6 +126,8 @@ export default function AdminSettingsPage() {
       const res = await api.put<ApiResponse<SettingItem[]>>("/admin/settings", payload);
       if (res.data.success) {
         setSuccessMessage("Restaurant settings saved and audited successfully.");
+        // Apply brand colours and the loader setting immediately — no reload.
+        window.dispatchEvent(new Event("restaurant-content-updated"));
       }
     } catch (err: any) {
       setError(err.response?.data?.message || "Failed to update restaurant settings.");
@@ -287,6 +305,35 @@ export default function AdminSettingsPage() {
                   className="w-full px-3.5 py-2 rounded-xl bg-[var(--color-background)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
                 />
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[var(--color-text)] mb-1">
+                  City
+                </label>
+                <input
+                  type="text"
+                  value={settings.restaurant_city}
+                  onChange={(e) => setSettings({ ...settings, restaurant_city: e.target.value })}
+                  placeholder="e.g. Accra"
+                  className="w-full px-3.5 py-2 rounded-xl bg-[var(--color-background)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[var(--color-text)] mb-1">
+                  Country
+                </label>
+                <input
+                  type="text"
+                  value={settings.restaurant_country}
+                  onChange={(e) => setSettings({ ...settings, restaurant_country: e.target.value })}
+                  placeholder="e.g. Ghana"
+                  className="w-full px-3.5 py-2 rounded-xl bg-[var(--color-background)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
+                />
+                <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+                  City and country power local menu research in AI Culinary Intelligence.
+                </p>
+              </div>
             </div>
 
             {/* Logo Upload */}
@@ -405,6 +452,18 @@ export default function AdminSettingsPage() {
               </div>
             </div>
           </div>
+
+          {/* 3. Global brand colours and the branded page loader */}
+          <BrandAppearanceSettings
+            values={{
+              brand_primary_color: settings.brand_primary_color,
+              brand_accent_color: settings.brand_accent_color,
+              page_loader_enabled: settings.page_loader_enabled,
+            }}
+            logoUrl={settings.restaurant_logo}
+            restaurantName={settings.restaurant_name}
+            onChange={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+          />
 
           {/* Save Button */}
           <div className="flex items-center justify-end">

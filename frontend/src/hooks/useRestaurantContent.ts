@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import { applyFavicon } from "@/lib/assetUrl";
 import type { ApiResponse, PublicContentResponse } from "@/types/api";
@@ -37,6 +37,12 @@ export function useRestaurantContent() {
   const [content, setContent] = useState<PublicContentResponse>(cachedContent ?? DEFAULT_CONTENT);
   const [loading, setLoading] = useState(!cachedContent);
   const [reloadKey, setReloadKey] = useState(0);
+
+  const reload = useCallback(() => {
+    cachedContent = null;
+    setLoading(true);
+    setReloadKey((key) => key + 1);
+  }, []);
 
   // The CMS dispatches this event after a successful save so open public pages
   // immediately request the new content instead of keeping the in-memory copy.
@@ -84,5 +90,5 @@ export function useRestaurantContent() {
     };
   }, [reloadKey]);
 
-  return { content, loading };
+  return { content, loading, reload };
 }

@@ -64,7 +64,13 @@ export default function AdminIntelligenceAssistantPage() {
     setAsking(true);
     setError("");
     try {
-      const response = await api.post("/admin/intelligence/assistant/ask", { question: trimmed });
+      // The previous answer travels with the next question so a follow-up can
+      // refer to it; the assistant re-reads it and never re-measures it.
+      const history = answer?.tool
+        ? [{ tool: answer.tool, question: answer.question, answer: answer.answer, period: answer.period, figures: answer.figures }]
+        : [];
+
+      const response = await api.post("/admin/intelligence/assistant/ask", { question: trimmed, history });
       setAnswer(response.data.data ?? null);
       const historyResponse = await api.get("/admin/intelligence/assistant/history");
       setHistory(historyResponse.data.data?.rows ?? []);

@@ -25,6 +25,7 @@ import AppearanceCustomizer from "./AppearanceCustomizer";
 import FullscreenToggle from "./FullscreenToggle";
 import { headerControlClass } from "./headerControlStyles";
 import { getNavSections } from "./adminNavigation";
+import { preloadOnIdle, preloadRoute } from "@/lib/routePreload";
 
 const COLLAPSE_KEY = "sd_admin_sidebar_collapsed";
 
@@ -70,6 +71,16 @@ export default function AdminLayout() {
   const sidebarWidth = collapsed ? 72 : 264;
   const sections = getNavSections(user);
   const brandName = content.restaurant_name || "Special Delicacies";
+
+  // Warm the modules for the pages this user may open once the browser is
+  // idle. Only permitted links are passed, so nothing they cannot reach is
+  // downloaded.
+  const permittedKey = sections.flatMap((section) => section.items.map((item) => item.to)).join("|");
+  useEffect(() => {
+    if (!user) return;
+    const cancel = preloadOnIdle(permittedKey.split("|").filter(Boolean), 16);
+    return cancel;
+  }, [permittedKey, user]);
 
   // Top mobile primary tabs derived cleanly from permitted links
   const allPermittedLinks = sections.flatMap((section) => section.items);
@@ -418,6 +429,8 @@ function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContent
                 {section.items.map((item) => {
                   const Icon = item.icon;
                   const prefetch = () => {
+                    // Warm the page module on hover/focus, then its first data page.
+                    preloadRoute(item.to);
                     const routes: Record<string, string> = {
                       "/admin": "/admin/dashboard/stats?period=today",
                       "/admin/orders": "/admin/orders?page=1&per_page=20",
@@ -437,6 +450,7 @@ function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContent
                       end={item.end}
                       onClick={onNavClick}
                       onMouseEnter={prefetch}
+                      onFocus={prefetch}
                       title={collapsed ? item.label : undefined}
                       className={({ isActive }) =>
                         `relative flex items-center gap-3 rounded-xl text-sm transition-all min-h-[40px] no-underline ${

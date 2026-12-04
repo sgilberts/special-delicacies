@@ -101,7 +101,50 @@ export function relativeLuminance(hex: string): number {
 
 /** Black or white — whichever reads better on top of `hex`. */
 export function readableInk(hex: string): string {
-  return relativeLuminance(hex) > 0.42 ? "#191512" : "#ffffff";
+  const inkDark = "#191512";
+  const inkLight = "#ffffff";
+
+  return contrastRatio(inkLight, hex) >= contrastRatio(inkDark, hex) ? inkLight : inkDark;
+}
+
+/** WCAG contrast ratio between two colours (1–21). */
+export function contrastRatio(a: string, b: string): number {
+  const first = relativeLuminance(a);
+  const second = relativeLuminance(b);
+  const lighter = Math.max(first, second);
+  const darker = Math.min(first, second);
+
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** The page backgrounds the accent is drawn against in each mode. */
+const LIGHT_BACKGROUND = "#faf7f2";
+const DARK_BACKGROUND = "#14110f";
+
+/**
+ * Nudge a brand accent until it stands out from the page background and its
+ * ink stays readable. An administrator may pick any colour, so this is what
+ * keeps an extreme choice (pure yellow, black, white) usable in both modes.
+ */
+function accessibleAccent(hex: string, mode: "light" | "dark"): string {
+  const background = mode === "light" ? LIGHT_BACKGROUND : DARK_BACKGROUND;
+  const direction = mode === "light" ? -2 : 2;
+  const base = hexToHsl(hex);
+  let lightness = base.l;
+  let candidate = hex;
+
+  for (let step = 0; step < 45; step += 1) {
+    const ink = readableInk(candidate);
+
+    if (contrastRatio(candidate, background) >= 3 && contrastRatio(ink, candidate) >= 4.5) {
+      return candidate;
+    }
+
+    lightness = clamp(lightness + direction, 6, 94);
+    candidate = hslToHex({ h: base.h, s: base.s, l: lightness });
+  }
+
+  return candidate;
 }
 
 function toRgba(hex: string, alpha: number): string {
@@ -137,36 +180,44 @@ export function buildAccentTokens(
 
   if (mode === "light") {
     const accentLightness = clamp(base.l, 36, 54);
-    const accent = hslToHex({ h: hue, s: clamp(base.s, 28, 88), l: accentLightness });
+    const accent = accessibleAccent(
+      hslToHex({ h: hue, s: clamp(base.s, 28, 88), l: accentLightness }),
+      "light",
+    );
+    const tuned = hexToHsl(accent);
 
     return {
       primary: hslToHex({ h: hue, s: clamp(base.s, 26, 68), l: clamp(base.l, 16, 28) }),
       primaryHover: hslToHex({ h: hue, s: clamp(base.s, 26, 68), l: clamp(base.l, 16, 28) + 9 }),
       accent,
       accentHover: hslToHex({
-        h: hue,
-        s: clamp(base.s, 28, 88),
-        l: Math.max(28, accentLightness - 8),
+        h: tuned.h,
+        s: tuned.s,
+        l: clamp(tuned.l - 8, 6, 94),
       }),
-      highlight: hslToHex({ h: hue, s: clamp(base.s, 30, 80), l: clamp(accentLightness + 20, 58, 74) }),
+      highlight: hslToHex({ h: tuned.h, s: clamp(tuned.s, 30, 80), l: clamp(tuned.l + 20, 30, 74) }),
       focusRing: toRgba(accent, 0.28),
       onAccent: readableInk(accent),
     };
   }
 
   const accentLightness = clamp(base.l, 60, 74);
-  const accent = hslToHex({ h: hue, s: clamp(base.s, 30, 88), l: accentLightness });
+  const accent = accessibleAccent(
+    hslToHex({ h: hue, s: clamp(base.s, 30, 88), l: accentLightness }),
+    "dark",
+  );
+  const tuned = hexToHsl(accent);
 
   return {
     primary: hslToHex({ h: hue, s: clamp(base.s, 20, 60), l: clamp(base.l, 82, 90) }),
     primaryHover: hslToHex({ h: hue, s: clamp(base.s, 20, 60), l: clamp(base.l, 82, 90) + 5 }),
     accent,
     accentHover: hslToHex({
-      h: hue,
-      s: clamp(base.s, 30, 88),
-      l: Math.min(84, accentLightness + 7),
+      h: tuned.h,
+      s: tuned.s,
+      l: clamp(tuned.l + 7, 6, 94),
     }),
-    highlight: hslToHex({ h: hue, s: clamp(base.s, 30, 80), l: clamp(accentLightness + 6, 66, 82) }),
+    highlight: hslToHex({ h: tuned.h, s: clamp(tuned.s, 30, 80), l: clamp(tuned.l + 6, 30, 88) }),
     focusRing: toRgba(accent, 0.32),
     onAccent: readableInk(accent),
   };

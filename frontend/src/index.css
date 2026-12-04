@@ -914,3 +914,40 @@ h1, h2, h3, h4, .font-display {
 /* Headings on dark hero/console surfaces: the global heading colour rule
    must not win over the surface's own ink. */
 .sd-on-dark { color: #ffffff; }
+
+/* ------------------------------------------------------------
+   Branded page loader (administrator-controlled).
+   The ring and the sweep are decorative; both stop completely for
+   reduced-motion users, leaving a static branded mark and progress bar.
+   ------------------------------------------------------------ */
+.sd-loader-ring {
+  animation: sd-loader-rotate 2.4s linear infinite;
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+}
+
+.sd-loader-bar {
+  animation: sd-loader-sweep 1.4s ease-in-out infinite;
+}
+
+.sd-loader-mark {
+  filter: drop-shadow(0 14px 28px color-mix(in srgb, var(--color-accent) 28%, transparent));
+}
+
+@keyframes sd-loader-rotate {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes sd-loader-sweep {
+  0% { transform: translateX(-110%); }
+  60% { transform: translateX(220%); }
+  100% { transform: translateX(220%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sd-loader-ring,
+  .sd-loader-bar {
+    animation: none;
+  }
+  .sd-loader-bar { width: 100%; opacity: 0.6; }
+}

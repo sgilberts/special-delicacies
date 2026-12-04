@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { ChevronRight, PackageSearch, ShoppingBag, UserRound, X } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import { publicNavLinks } from "./publicNavLinks";
+import { preloadRoute } from "@/lib/routePreload";
 import { getSpiceTileAccent } from "@/lib/hospitality";
 
 interface PublicNavDrawerProps {
@@ -130,6 +131,8 @@ export default function PublicNavDrawer({ open, onClose }: PublicNavDrawerProps)
                     to={to}
                     end={end}
                     onClick={onClose}
+                    onMouseEnter={() => preloadRoute(to)}
+                    onFocus={() => preloadRoute(to)}
                     className="flex min-h-[50px] items-center justify-between gap-3 rounded-2xl px-3 py-1.5 text-sm font-semibold no-underline transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                     style={({ isActive }) => ({
                       color: isActive ? "var(--color-accent)" : "var(--color-text)",

@@ -489,3 +489,23 @@ pm run lint):** 0 errors.
 - Browser (customer journey, disposable customer and order): sign-in, the centre listing the unread order notification with its unread count, opening the detail (which marks it read), the "View Order" action resolving the order on the tracking page, deleting the notification through the confirmation dialog, and the empty "You are all caught up." state. The order remained trackable after the notification was deleted. No console errors.
 - Not automatically verified in the browser: real-time delivery over Reverb (the sandbox runs the `log` broadcast driver; covered by channel tests) and a second concurrent staff session seeing a deletion appear.
 - Cleanup: the disposable staff account, customer, order, notification and preference rows created for acceptance were deleted; `special_delicacies` is back to its seeded staff users with no orders, customers or notifications.
+
+---
+
+## Follow-up — Organisation Notification Destination
+
+**Status:** Implemented and verified; **not merged** — independent review outstanding
+
+**Completion Date:** 2026-12-04
+
+**Branch:** `org-notification-destination` (based on `origin/main` at `37eec7b`; preserves `080de09` and `239c2ec`)
+
+- The staff notification category `organisation` existed in the model and presentation rules but had no destination and no producer. Creating an organisation now records one `organisation.created` notification for staff holding `customers.view` (Super Admin always receives it), with `action_path` `/admin/organisations/{id}` and the label **View Organisation**. The dispatch runs after the organisation and its owner membership commit, and never mutates either record.
+- Added the minimal read endpoint `GET /api/v1/admin/organisations/{organisation}`. The route accepts the existing module view permissions (`customers.view`, `corporate_orders.view|manage|approve`, `school_accounts.view|manage`); the controller then narrows access by organisation type: a corporate organisation opens for the corporate-orders permissions or `customers.view`, a school for the school-account permissions or `customers.view`. No financial permission is implied and no new permission was invented.
+- Owner and representative contact details are returned only to staff holding `customers.view`; other authorised staff receive the organisation profile, approval policy and record counts without personal contact data.
+- Added the read-only staff page `/admin/organisations/:organisationId` and the **Organisations** category filter on `/admin/notifications`. The page reuses the existing organisation model and API conventions, has no list/create/edit controls, and does not duplicate the Organisations module. The notification's View Organisation action opens the exact organisation through SPA navigation.
+- Existing notification read, individual delete, bulk delete, ownership isolation and contextual links are unchanged; deleting the notification leaves the organisation intact.
+- Verification: new `OrganisationNotificationDestinationTest` (2 tests, 34 assertions) covers dispatch, recipient scoping, exact action path, detail presentation, read marking, deletion safety and type-scoped authorisation. Notification, tracking, school-account and corporate-order regressions: 45 tests / 260 assertions, 0 failures. Full backend suite: 1,193 tests / 7,238 assertions / 7 skipped, with only the 7 pre-existing GD image-upload errors. Frontend: `npm run build` (including `tsc -b`) succeeds, `npm run lint` reports 0 errors (157 pre-existing warnings), and all four unit-test suites pass.
+- Browser (seeded super-admin, disposable organisation): the notification list showed the organisation notification; opening it marked it read; View Organisation opened `/admin/organisations/1` with the exact reference, owner and approval policy without a full page reload; deleting the notification through the confirmation dialog returned to the list and the organisation still loaded afterwards. No console errors.
+- Limitations: real-time Reverb delivery of the new notification was not re-verified in a two-session browser test (the notification service and broadcast events are covered by the existing suite); the 7 full-suite errors are the pre-existing missing GD extension for image-upload tests, unrelated to this change.
+- Cleanup: the disposable customer, organisation, membership, audit rows, token and notifications created for browser verification were deleted by their exact ids; no dangling references remain.
