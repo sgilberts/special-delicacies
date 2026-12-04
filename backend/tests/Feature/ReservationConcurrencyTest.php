@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\PaymentGateway;
 use App\Models\PaymentTransaction;
 use App\Models\Reservation;
+use App\Models\ReservationAllocation;
 use App\Models\ReservationCategory;
 use App\Services\ReservationPaymentService;
 use App\Services\ReservationService;
@@ -109,6 +110,24 @@ class ReservationConcurrencyTest extends TestCase
         $this->assertSame(1, count(array_filter($codes, fn (int $code) => $code === 0)), 'Exactly one booking may succeed.');
         $this->assertSame(1, Reservation::count());
         $this->assertSame(1, Reservation::first()->allocations()->count());
+    }
+
+    public function test_two_simultaneous_bookings_cannot_take_the_same_seating_area(): void
+    {
+        $this->reservationCategory(ReservationCategory::CODE_SEATING_AREA);
+        $area = $this->seatingArea('Concurrency Lounge', 20);
+        $payload = $this->reservationPayload([
+            'reservation_category' => ReservationCategory::CODE_SEATING_AREA,
+            'seating_area_ids' => [$area->id],
+            'party_size' => 10,
+        ]);
+
+        $attempt = fn () => app(ReservationService::class)->create($payload, null, Request::create('/api/v1/reservations', 'POST'));
+        $codes = $this->race([$attempt, $attempt]);
+
+        $this->assertSame(1, count(array_filter($codes, fn (int $code) => $code === 0)), 'Exactly one area booking may succeed.');
+        $this->assertSame(1, Reservation::count());
+        $this->assertSame(1, ReservationAllocation::where('resource_type', ReservationAllocation::TYPE_AREA)->count());
     }
 
     public function test_whole_venue_and_table_booking_racing_have_exactly_one_winner(): void

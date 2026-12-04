@@ -9,6 +9,7 @@ import CopyButton from "@/components/ui/CopyButton";
 import SelectionGrid, { type SelectableResource } from "@/components/public/reservation/SelectionGrid";
 import VenueCalendar, { VenueDayPeriods, type VenueDayResult, type VenueDateStatus } from "@/components/public/reservation/VenueCalendar";
 import api from "@/lib/api";
+import { assetUrl } from "@/lib/assetUrl";
 
 type Tab = "table" | "seating_area" | "whole_venue";
 
@@ -271,7 +272,7 @@ export default function ReservationsPage() {
 
   const areaImageById = useMemo(() => {
     const map = new Map<number, string | null>();
-    config?.areas.forEach((area) => map.set(area.id, area.primary_image_url));
+    config?.areas.forEach((area) => map.set(area.id, assetUrl(area.primary_image_url)));
     return map;
   }, [config]);
 
@@ -296,7 +297,7 @@ export default function ReservationsPage() {
       name: area.name,
       description: area.description,
       capacity: area.capacity,
-      imageUrl: area.primary_image_url,
+      imageUrl: assetUrl(area.primary_image_url),
       available: availabilityById.get(area.id) ?? true,
       meta: `${area.tables.length} table${area.tables.length === 1 ? "" : "s"}`,
     }));

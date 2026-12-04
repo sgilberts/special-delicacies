@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle, AlertCircle, Palette, Save, Sparkles, Eye } from "lucide-react";
+import { CheckCircle, AlertCircle, Palette, Save, Sparkles, Eye, Mail } from "lucide-react";
 import api, { cachedGet } from "@/lib/api";
 import type { ApiResponse } from "@/types/api";
 import { useAuth } from "@/app/providers/useAuth";
@@ -40,8 +40,25 @@ export default function BrandingAppearancePanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [previewKey, setPreviewKey] = useState(0);
+  const [previewBusy, setPreviewBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  /** Render a shared branded e-mail with sample data. Nothing is sent. */
+  const openEmailPreview = async (template: string) => {
+    setPreviewBusy(template);
+    setError(null);
+    try {
+      const res = await api.get<string>(`/admin/content/email-preview/${template}`, { responseType: "text" });
+      const url = URL.createObjectURL(new Blob([res.data], { type: "text/html" }));
+      window.open(url, "_blank", "noopener");
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      setError("The e-mail preview could not be rendered.");
+    } finally {
+      setPreviewBusy(null);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -181,6 +198,37 @@ export default function BrandingAppearancePanel() {
             <p className="mt-2 text-[11px] text-[var(--color-text-secondary)]">
               Preview uses the logo configured above — {content.restaurant_logo ? "your uploaded logo" : "the brand tile, because no logo is uploaded yet"}.
             </p>
+          </div>
+
+          {/* Shared branded e-mail templates */}
+          <div className="rounded-xl border border-[var(--color-border)] p-4">
+            <p className="flex items-center gap-2 text-xs font-bold text-[var(--color-text)]">
+              <Mail size={14} className="text-[var(--color-accent)]" aria-hidden="true" />
+              Customer e-mail templates
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--color-text-secondary)]">
+              Every customer e-mail uses the restaurant logo and accent colour above. Open a sample render — nothing is
+              sent.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {[
+                { id: "otp", label: "Verification code" },
+                { id: "password-recovery", label: "Password reset" },
+                { id: "notification", label: "Order & account" },
+                { id: "reservation", label: "Reservation" },
+              ].map((template) => (
+                <button
+                  key={template.id}
+                  type="button"
+                  disabled={previewBusy !== null}
+                  onClick={() => void openEmailPreview(template.id)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2 text-xs font-semibold text-[var(--color-text)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] disabled:opacity-60"
+                >
+                  <Eye size={13} aria-hidden="true" />
+                  {previewBusy === template.id ? "Opening…" : template.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Default brand colour */}

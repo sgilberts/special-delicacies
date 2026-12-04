@@ -3,8 +3,12 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LoaderCircle, LogIn, Utensils } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PasswordInput from "@/components/ui/PasswordInput";
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { assetUrl } from "@/lib/assetUrl";
 
 export default function CustomerLoginPage() {
+  const { content } = useRestaurantContent();
+  const brandLogo = assetUrl(content.restaurant_logo);
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || "/account";
@@ -50,12 +54,20 @@ export default function CustomerLoginPage() {
           <img src="/images/hero-jollof.jpg" alt="" className="h-full w-full object-cover opacity-55" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-black/25" />
           <div className="absolute bottom-4 left-6 flex items-center gap-2.5 text-white">
-            <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: "var(--gradient-sunset-spice)" }}>
-              <Utensils size={16} />
-            </span>
+            {brandLogo ? (
+              <img
+                src={brandLogo}
+                alt=""
+                className="h-9 w-9 shrink-0 rounded-xl border border-white/25 bg-white/95 object-contain p-1"
+              />
+            ) : (
+              <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: "var(--gradient-sunset-spice)" }}>
+                <Utensils size={16} />
+              </span>
+            )}
             <div>
               <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#F5D293]">Guest Portal</p>
-              <p className="font-display text-sm font-extrabold">Special Delicacies</p>
+              <p className="font-display text-sm font-extrabold">{content.restaurant_name}</p>
             </div>
           </div>
         </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Pencil, Plus, Search, Trash2, Users } from "lucide-react";
 import api from "@/lib/api";
+import { assetUrl } from "@/lib/assetUrl";
 import {
   EmptyState, ErrorBanner, LoadingState, Modal, PageHeader, Panel, StatCard, StatusPill,
   TableShell, Td, Th, buttonDanger, buttonPrimary, buttonSecondary, inputClass,
@@ -320,7 +321,7 @@ export default function AdminSeatingAreasPage() {
                       <Td>
                         <div className="flex items-center gap-3">
                           {area.primary_image_url ? (
-                            <img src={area.primary_image_url} alt="" className="h-10 w-10 rounded-lg object-cover" />
+                            <img src={assetUrl(area.primary_image_url) ?? undefined} alt="" className="h-10 w-10 rounded-lg object-cover" />
                           ) : (
                             <span className="grid h-10 w-10 place-items-center rounded-lg bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]">
                               <ImagePlus size={15} />
@@ -362,7 +363,7 @@ export default function AdminSeatingAreasPage() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
                       {area.primary_image_url ? (
-                        <img src={area.primary_image_url} alt="" className="h-12 w-12 rounded-lg object-cover" />
+                        <img src={assetUrl(area.primary_image_url) ?? undefined} alt="" className="h-12 w-12 rounded-lg object-cover" />
                       ) : (
                         <span className="grid h-12 w-12 place-items-center rounded-lg bg-[var(--color-surface)] text-[var(--color-text-secondary)]">
                           <ImagePlus size={16} />
@@ -469,7 +470,7 @@ export default function AdminSeatingAreasPage() {
                   <ul className="space-y-2">
                     {editing.images.map((image, index) => (
                       <li key={image.id} className="flex items-center gap-2 rounded-lg border border-[var(--color-border)] p-2">
-                        <img src={image.url} alt="" className="h-12 w-16 rounded object-cover" />
+                        <img src={assetUrl(image.url) ?? undefined} alt="" className="h-12 w-16 rounded object-cover" />
                         <span className="flex-1 text-[11px] text-[var(--color-text-secondary)]">Image {index + 1}</span>
                         <button type="button" onClick={() => void reorderImage(image.id, -1)} disabled={index === 0 || imageBusy} className="rounded border border-[var(--color-border)] p-1 disabled:opacity-40" aria-label="Move image up"><ArrowUp size={12} /></button>
                         <button type="button" onClick={() => void reorderImage(image.id, 1)} disabled={index === editing.images.length - 1 || imageBusy} className="rounded border border-[var(--color-border)] p-1 disabled:opacity-40" aria-label="Move image down"><ArrowDown size={12} /></button>

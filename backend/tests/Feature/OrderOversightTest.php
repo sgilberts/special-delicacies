@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Events\OrderStatusUpdated;
 use App\Models\Order;
+use App\Models\PaymentTransaction;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
@@ -69,7 +70,9 @@ class OrderOversightTest extends TestCase
 
     public function test_the_order_list_summarises_statuses_and_financial_totals(): void
     {
-        $this->order(['status' => Order::STATUS_CONFIRMED, 'total' => '45.00', 'grand_total' => '45.00']);
+        $paid = $this->order(['status' => Order::STATUS_CONFIRMED, 'total' => '45.00', 'grand_total' => '45.00']);
+        $this->receipt($paid, 'succeeded', '45.00');
+
         $this->order([
             'status' => Order::STATUS_PREPARING,
             'total' => '55.00',
@@ -155,5 +158,126 @@ class OrderOversightTest extends TestCase
         $this->assertTrue((bool) $channels['orders.admin']($this->staffWith(['orders.view'])));
         $this->assertTrue((bool) $channels['orders.admin']($this->staffWith(['orders.status.update'])));
         $this->assertFalse((bool) $channels['orders.admin']($this->staffWith(['inventory.view'])));
+    }
+
+    public function test_receipts_come_only_from_succeeded_payments(): void
+    {
+        $order = $this->order(['total' => '200.00', 'grand_total' => '200.00']);
+
+        $this->receipt($order, 'succeeded', '120.00');
+        $this->receipt($order, 'failed', '40.00');
+        $this->receipt($order, 'cancelled', '25.00');
+        $this->receipt($order, 'pending', '15.00');
+
+        Sanctum::actingAs($this->admin);
+        $this->getJson('/api/v1/admin/orders')
+            ->assertOk()
+            ->assertJsonPath('stats.order_value', '200.00')
+            ->assertJsonPath('stats.paid_amount', '120.00')
+            ->assertJsonPath('stats.outstanding_amount', '80.00');
+    }
+
+    public function test_a_cancelled_order_contributes_neither_value_nor_receipts(): void
+    {
+        $live = $this->order(['total' => '60.00', 'grand_total' => '60.00']);
+        $this->receipt($live, 'succeeded', '60.00');
+
+        $cancelled = $this->order([
+            'status' => Order::STATUS_CANCELLED,
+            'total' => '90.00',
+            'grand_total' => '90.00',
+        ]);
+        $this->receipt($cancelled, 'succeeded', '90.00');
+
+        Sanctum::actingAs($this->admin);
+        $this->getJson('/api/v1/admin/orders')
+            ->assertOk()
+            ->assertJsonPath('stats.total_orders', 2)
+            ->assertJsonPath('stats.by_status.cancelled', 1)
+            ->assertJsonPath('stats.order_value', '60.00')
+            ->assertJsonPath('stats.paid_amount', '60.00')
+            ->assertJsonPath('stats.outstanding_amount', '0.00');
+    }
+
+    public function test_the_summary_is_independent_of_pagination(): void
+    {
+        foreach (['40.00', '50.00', '60.00'] as $index => $total) {
+            $this->order([
+                'order_number' => 'SD-PAGE-'.$index,
+                'total' => $total,
+                'grand_total' => $total,
+            ]);
+        }
+
+        Sanctum::actingAs($this->admin);
+        $response = $this->getJson('/api/v1/admin/orders?per_page=1')->assertOk();
+
+        $response->assertJsonPath('stats.total_orders', 3)
+            ->assertJsonPath('stats.order_value', '150.00')
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.total', 3);
+    }
+
+    public function test_date_filters_scope_the_summary(): void
+    {
+        $recent = $this->order(['total' => '20.00', 'grand_total' => '20.00']);
+        $old = $this->order(['total' => '70.00', 'grand_total' => '70.00']);
+        $old->forceFill(['created_at' => now()->subDays(20), 'updated_at' => now()->subDays(20)])->save();
+
+        Sanctum::actingAs($this->admin);
+        $from = now()->subDays(5)->toDateString();
+
+        $this->getJson('/api/v1/admin/orders?from_date='.$from)
+            ->assertOk()
+            ->assertJsonPath('stats.total_orders', 1)
+            ->assertJsonPath('stats.order_value', '20.00');
+
+        $this->getJson('/api/v1/admin/orders?to_date='.now()->subDays(10)->toDateString())
+            ->assertOk()
+            ->assertJsonPath('stats.total_orders', 1)
+            ->assertJsonPath('stats.order_value', '70.00');
+    }
+
+    public function test_search_filters_the_summary(): void
+    {
+        $this->order(['customer_name' => 'Ama Boateng', 'total' => '25.00', 'grand_total' => '25.00']);
+        $this->order(['customer_name' => 'Kojo Mensah', 'total' => '75.00', 'grand_total' => '75.00']);
+
+        Sanctum::actingAs($this->admin);
+        $this->getJson('/api/v1/admin/orders?search=Boateng')
+            ->assertOk()
+            ->assertJsonPath('stats.total_orders', 1)
+            ->assertJsonPath('stats.order_value', '25.00')
+            ->assertJsonCount(1, 'data');
+    }
+
+    public function test_an_empty_dataset_returns_zeroed_statistics(): void
+    {
+        Sanctum::actingAs($this->admin);
+        $this->getJson('/api/v1/admin/orders')
+            ->assertOk()
+            ->assertJsonPath('stats.total_orders', 0)
+            ->assertJsonPath('stats.order_value', '0.00')
+            ->assertJsonPath('stats.paid_amount', '0.00')
+            ->assertJsonPath('stats.outstanding_amount', '0.00')
+            ->assertJsonPath('stats.currency', 'GHS')
+            ->assertJsonCount(0, 'data');
+    }
+
+    private function receipt(Order $order, string $status, string $amount): PaymentTransaction
+    {
+        return PaymentTransaction::create([
+            'order_id' => $order->id,
+            'payment_purpose' => 'order',
+            'transaction_reference' => 'PT-'.Str::upper(Str::random(12)),
+            'provider' => 'cash',
+            'payment_method' => 'cash',
+            'amount' => $amount,
+            'currency' => 'GHS',
+            'status' => $status,
+            'verified_at' => now(),
+            'received_at' => now(),
+            'reporting_date' => now()->toDateString(),
+        ]);
     }
 }

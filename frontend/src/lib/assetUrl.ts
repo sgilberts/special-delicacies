@@ -20,18 +20,38 @@ export function assetUrl(path?: string | null): string | null {
   return `${apiOrigin}${normalizedPath}`;
 }
 
-export function applyFavicon(path?: string | null): void {
+/**
+ * An asset URL carrying the server's branding fingerprint, so a replaced logo
+ * or favicon is requested fresh while an unchanged one stays cached.
+ */
+export function versionedAssetUrl(path?: string | null, version?: string | null): string | null {
   const href = assetUrl(path);
+  if (!href || !version) return href;
+  if (/^(data:|blob:)/i.test(href)) return href;
+  const url = new URL(href, window.location.origin);
+  url.searchParams.set("v", version);
+  return url.toString();
+}
+
+export function faviconType(href: string): string {
+  const pathname = new URL(href, window.location.origin).pathname.toLowerCase();
+  if (pathname.endsWith(".png")) return "image/png";
+  if (pathname.endsWith(".svg")) return "image/svg+xml";
+  if (pathname.endsWith(".jpg") || pathname.endsWith(".jpeg")) return "image/jpeg";
+  if (pathname.endsWith(".webp")) return "image/webp";
+  return "image/x-icon";
+}
+
+export function applyFavicon(path?: string | null, version?: string | null): void {
+  const href = versionedAssetUrl(path, version);
   if (!href) return;
-  // Keep one authoritative icon link. The app shell's default favicon must not
-  // take precedence over a favicon selected in Restaurant Settings.
+  // Keep exactly one authoritative icon link. The app shell's shipped favicon
+  // must never compete with the one configured in Restaurant Settings.
   document.querySelectorAll('link[rel~="icon"]').forEach((existing) => existing.remove());
   const icon = document.createElement("link");
+  icon.id = "app-favicon";
   icon.rel = "icon";
-  const versionedUrl = new URL(href, window.location.origin);
-  versionedUrl.searchParams.set("v", String(Date.now()));
-  icon.href = versionedUrl.toString();
-  const pathname = new URL(href, window.location.origin).pathname.toLowerCase();
-  icon.type = pathname.endsWith(".png") ? "image/png" : pathname.endsWith(".svg") ? "image/svg+xml" : "image/x-icon";
+  icon.href = href;
+  icon.type = faviconType(href);
   document.head.appendChild(icon);
 }

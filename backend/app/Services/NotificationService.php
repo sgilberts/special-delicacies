@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Contracts\SmsOtpDelivery;
 use App\Exceptions\OtpDeliveryUnavailable;
+use App\Mail\CustomerNotificationMail;
 use App\Models\Customer;
 use App\Models\CustomerNotification;
 use App\Models\NotificationDelivery;
@@ -216,22 +217,10 @@ class NotificationService
 
     private function sendEmail(CustomerNotification $notification): string
     {
-        $subject = 'Special Delicacies — '.$notification->title;
-        $lines = array_filter([
-            $notification->title.'.',
-            $notification->body,
-            $notification->subject_reference ? 'Reference: '.$notification->subject_reference : null,
-            $notification->action_path
-                ? 'View: '.rtrim((string) config('app.frontend_url', config('app.url')), '/').$notification->action_path
-                : null,
-            '',
-            'Special Delicacies',
-        ]);
-
         try {
-            Mail::raw(implode("\n", $lines), function ($message) use ($notification, $subject): void {
-                $message->to($notification->recipient_email)->subject($subject);
-            });
+            // The shared branded template reads the restaurant's configured logo
+            // and colours, so the next e-mail uses a replaced logo automatically.
+            Mail::to($notification->recipient_email)->send(new CustomerNotificationMail($notification));
             $this->recordDelivery($notification, NotificationDelivery::CHANNEL_EMAIL, NotificationDelivery::STATUS_SENT, null);
 
             return NotificationDelivery::STATUS_SENT;

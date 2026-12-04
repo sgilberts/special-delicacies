@@ -28,6 +28,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\AdminRolePermissionController;
 use App\Http\Controllers\Api\V1\Admin\AdminStaffController;
 use App\Http\Controllers\Api\V1\Admin\AdminTableQrController;
+use App\Http\Controllers\Api\V1\Admin\AdminEmailPreviewController;
 use App\Http\Controllers\Api\V1\Admin\AdminWebsiteContentController;
 use App\Http\Controllers\Api\V1\Admin\DeliveryDispatchController;
 use App\Http\Controllers\Api\V1\Admin\DeliveryFleetController;
@@ -1403,6 +1404,9 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:content.manage,settings.manage');
             Route::post('/favicon', [AdminWebsiteContentController::class, 'uploadFavicon'])
                 ->middleware('permission:content.manage,settings.manage');
+            // Sample render of the shared branded e-mail templates. Never sends.
+            Route::get('/email-preview/{template}', [AdminEmailPreviewController::class, 'show'])
+                ->middleware('permission:content.manage,settings.view');
         });
 
         // Phase 9: Administrative Audit Trail

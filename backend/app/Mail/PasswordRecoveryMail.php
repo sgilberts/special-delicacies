@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Services\MailBranding;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -21,16 +22,21 @@ class PasswordRecoveryMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Reset your Special Delicacies password');
+        return new Envelope(subject: 'Reset your '.app(MailBranding::class)->data()['name'].' password');
     }
 
     public function content(): Content
     {
-        return new Content(view: 'emails.password-recovery', with: [
-            'resetUrl' => $this->resetUrl,
-            'code' => $this->code,
-            'expiresInMinutes' => $this->expiresInMinutes,
-            'reference' => $this->reference,
-        ]);
+        return new Content(
+            view: 'emails.password-recovery',
+            text: 'emails.text.password-recovery',
+            with: [
+                'brand' => app(MailBranding::class)->data(),
+                'resetUrl' => $this->resetUrl,
+                'code' => $this->code,
+                'expiresInMinutes' => $this->expiresInMinutes,
+                'reference' => $this->reference,
+            ],
+        );
     }
 }

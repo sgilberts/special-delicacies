@@ -17,6 +17,8 @@ import { cachedGet } from "./api";
 type ModuleLoader = () => Promise<unknown>;
 
 const ROUTE_MODULES: Record<string, ModuleLoader> = {
+  "/": () => import("@/pages/public/HomePage"),
+  "/reservations": () => import("@/pages/public/ReservationsPage"),
   "/admin": () => import("@/pages/admin/AdminDashboardPage"),
   "/admin/orders": () => import("@/pages/admin/AdminOrdersPage"),
   "/admin/commercial-documents": () => import("@/pages/admin/AdminCommercialDocumentsPage"),
@@ -137,16 +139,27 @@ const ROUTE_DATA: Record<string, { url: string; ttlMs?: number }> = {
 const loadedModules = new Set<string>();
 const pendingData = new Set<string>();
 
-/** Start fetching a page's code. Safe to call repeatedly; failures stay silent. */
-export function preloadRoute(path: string): void {
+/**
+ * Start fetching a page's code and resolve once it is available. Safe to call
+ * repeatedly; failures stay silent. The branded loader awaits this so the
+ * destination component is ready before the loader hides.
+ */
+export function preloadRouteAsync(path: string): Promise<void> {
   const loader = ROUTE_MODULES[path];
-  if (!loader || loadedModules.has(path)) return;
+  if (!loader || loadedModules.has(path)) return Promise.resolve();
 
   loadedModules.add(path);
-  void loader().catch(() => {
-    // A failed preload only means the click loads it the normal way.
-    loadedModules.delete(path);
-  });
+  return loader()
+    .then(() => undefined)
+    .catch(() => {
+      // A failed preload only means the click loads it the normal way.
+      loadedModules.delete(path);
+    });
+}
+
+/** Start fetching a page's code. Safe to call repeatedly; failures stay silent. */
+export function preloadRoute(path: string): void {
+  void preloadRouteAsync(path);
 }
 
 /** Warm the first page of data a screen needs, through the shared cached GET client. */

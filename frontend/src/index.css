@@ -972,6 +972,14 @@ h1, h2, h3, h4, .font-display {
   background-image: var(--gradient-sunset-spice);
   border-color: transparent;
 }
+/* Neutral stand-in while the configured brand is still being resolved, and
+   behind a logo that is decoding. It is a shape, never a default logo. */
+.sd-loader__skeleton {
+  position: absolute;
+  inset: 24%;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-border) 65%, transparent);
+}
 .sd-loader--preview {
   gap: 12px;
   padding: 18px;

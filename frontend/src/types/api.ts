@@ -68,6 +68,8 @@ export interface PublicContentResponse {
   theme_accent?: string | null;
   /** Administrator switch for the branded bootstrap loader. */
   page_loader_enabled?: boolean;
+  /** Stable fingerprint of the configured brand; versions the logo and favicon URLs. */
+  branding_version?: string | null;
   /** Restaurant locality, the source of truth for culinary research. */
   restaurant_city?: string | null;
   restaurant_country?: string | null;

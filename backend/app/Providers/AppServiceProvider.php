@@ -6,6 +6,7 @@ use App\Contracts\SmsOtpDelivery;
 use App\Services\Communication\CommunicationSettings;
 use App\Services\Intelligence\Assistant\Contracts\AssistantNarrator;
 use App\Services\Intelligence\Assistant\DeterministicNarrator;
+use App\Services\MailBranding;
 use App\Services\Sms\ConfiguredSmsOtpDelivery;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -31,6 +32,9 @@ class AppServiceProvider extends ServiceProvider
         // Phase 27: the default assistant narrator is deterministic and local.
         // An approved external provider would bind its own implementation here.
         $this->app->bind(AssistantNarrator::class, DeterministicNarrator::class);
+
+        // One branding read per request, shared by every e-mail rendered in it.
+        $this->app->scoped(MailBranding::class, fn (): MailBranding => new MailBranding());
     }
 
     /**
