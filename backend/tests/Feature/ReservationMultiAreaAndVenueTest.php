@@ -9,6 +9,7 @@ use App\Models\SeatingAreaImage;
 use App\Services\ReservationSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Laravel\Sanctum\Sanctum;
 use Tests\Feature\Concerns\CreatesReservationFixtures;
 use Tests\TestCase;
 
@@ -182,6 +183,168 @@ class ReservationMultiAreaAndVenueTest extends TestCase
             ->assertJsonCount(1, 'data.areas.0.images');
 
         $this->assertStringEndsWith('storage/seating-areas/terrace.jpg', (string) $response->json('data.areas.0.primary_image_url'));
+    }
+
+    public function test_party_size_equal_to_the_combined_capacity_is_accepted(): void
+    {
+        $lounge = $this->seatingArea('Lounge', 4);
+        $terrace = $this->seatingArea('Terrace', 6);
+
+        $response = $this->postJson('/api/v1/reservations', $this->areaBooking([$lounge->id, $terrace->id], 10))
+            ->assertCreated();
+
+        $this->assertSame(10, (int) Reservation::where('reference', $response->json('data.reference'))->value('party_size'));
+        $this->assertSame(2, ReservationAllocation::where('resource_type', ReservationAllocation::TYPE_AREA)->count());
+    }
+
+    public function test_party_size_below_the_combined_capacity_is_accepted(): void
+    {
+        $lounge = $this->seatingArea('Lounge', 8);
+        $terrace = $this->seatingArea('Terrace', 8);
+
+        $response = $this->postJson('/api/v1/reservations', $this->areaBooking([$lounge->id, $terrace->id], 7))
+            ->assertCreated();
+
+        $this->assertSame(Reservation::STATUS_CONFIRMED, $response->json('data.status'));
+        $this->assertSame(7, (int) Reservation::where('reference', $response->json('data.reference'))->value('party_size'));
+    }
+
+    public function test_duplicate_area_identifiers_are_rejected_by_validation(): void
+    {
+        $lounge = $this->seatingArea('Lounge', 20);
+
+        $response = $this->postJson('/api/v1/reservations', $this->areaBooking([$lounge->id, $lounge->id], 6))
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        $this->assertArrayHasKey('seating_area_ids.1', $response->json('errors'));
+        $this->assertSame(0, Reservation::count());
+    }
+
+    public function test_an_empty_area_selection_is_rejected(): void
+    {
+        $this->postJson('/api/v1/reservations', $this->areaBooking([], 4))
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'Choose at least one seating area.');
+
+        $this->assertSame(0, Reservation::count());
+    }
+
+    public function test_an_inactive_area_is_rejected(): void
+    {
+        $closed = $this->seatingArea('Closed Room', 20, ['is_active' => false]);
+
+        $this->postJson('/api/v1/reservations', $this->areaBooking([$closed->id], 4))
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'One or more selected seating areas are not available.');
+    }
+
+    public function test_area_capacity_is_never_taken_from_the_request_payload(): void
+    {
+        $nook = $this->seatingArea('Nook', 4);
+
+        $this->postJson('/api/v1/reservations', $this->areaBooking([$nook->id], 20, [
+            'capacity' => 500,
+            'seating_areas' => [['id' => $nook->id, 'capacity' => 500]],
+        ]))
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'The selected seating areas seat up to 4 guests, fewer than the party size.');
+
+        $this->assertSame(0, Reservation::count());
+    }
+
+    public function test_venue_capacity_is_never_read_from_the_request_payload(): void
+    {
+        $this->reservationPolicy([
+            ReservationSettings::KEY_VENUE_ENABLED => '1',
+            ReservationSettings::KEY_VENUE_CAPACITY => '20',
+        ]);
+
+        $this->postJson('/api/v1/reservations', $this->venueBooking(50, [
+            'venue_capacity' => 500,
+            'capacity' => 500,
+        ]))
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'The whole venue seats up to 20 guests.');
+
+        $this->assertSame(0, Reservation::count());
+    }
+
+    public function test_a_venue_without_configured_capacity_reports_zero_and_never_guesses(): void
+    {
+        $this->reservationPolicy([ReservationSettings::KEY_VENUE_ENABLED => '1']);
+
+        $this->getJson('/api/v1/reservations/config')
+            ->assertOk()
+            ->assertJsonPath('data.venue.capacity', 0);
+
+        // No capacity is configured, so the backend applies no capacity limit;
+        // the public form keeps the submit control disabled until the owner
+        // sets one. This documents the existing rule rather than inventing one.
+        $this->postJson('/api/v1/reservations', $this->venueBooking(40))->assertCreated();
+    }
+
+    public function test_a_confirmed_venue_booking_blocks_a_seating_area_booking(): void
+    {
+        $date = now()->addDays(14)->toDateString();
+        $this->venueAllocation($date, '10:00', '18:00');
+
+        $area = $this->seatingArea('Garden', 20);
+
+        $this->postJson('/api/v1/reservations', $this->areaBooking([$area->id], 6, [
+            'date' => $date,
+            'start_time' => '12:00',
+            'end_time' => '14:00',
+        ]))
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'The whole venue is exclusively booked for part of that period.');
+    }
+
+    public function test_an_overlapping_venue_request_is_refused_when_staff_approve_it(): void
+    {
+        $this->reservationPolicy([
+            ReservationSettings::KEY_VENUE_ENABLED => '1',
+            ReservationSettings::KEY_VENUE_CAPACITY => '200',
+        ]);
+
+        $date = now()->addDays(12)->toDateString();
+        $this->venueAllocation($date, '09:00', '13:00');
+
+        $response = $this->postJson('/api/v1/reservations', $this->venueBooking(50, [
+            'date' => $date,
+            'start_time' => '11:00',
+            'end_date' => $date,
+            'end_time' => '15:00',
+        ]))->assertCreated();
+
+        $reservation = Reservation::where('reference', $response->json('data.reference'))->firstOrFail();
+        $this->assertSame(Reservation::STATUS_PENDING, $reservation->status);
+
+        Sanctum::actingAs($this->staffWith(['reservations.approve']));
+
+        $this->postJson('/api/v1/admin/reservations/'.$reservation->id.'/approve')
+            ->assertStatus(409)
+            ->assertJsonPath('message', 'The requested period is no longer available. Decline or propose another time.');
+
+        $this->assertSame(Reservation::STATUS_PENDING, $reservation->fresh()->status);
+    }
+
+    public function test_venue_calendar_rejects_an_inverted_or_oversized_range(): void
+    {
+        $today = now()->toDateString();
+        $earlier = now()->subDays(2)->toDateString();
+        $far = now()->addDays(90)->toDateString();
+
+        $this->getJson('/api/v1/reservations/venue-calendar?from='.$today.'&to='.$earlier)
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'The calendar range is invalid.');
+
+        $this->getJson('/api/v1/reservations/venue-calendar?from='.$today.'&to='.$far)
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Choose a calendar range of at most two months.');
+
+        $this->getJson('/api/v1/reservations/venue-calendar?from=nope&to='.$today)
+            ->assertStatus(422);
     }
 
     private function venueAllocation(string $date, string $start, string $end): Reservation

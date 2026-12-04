@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Events\OrderStatusUpdated;
 use App\Models\Order;
+use App\Models\PaymentTransaction;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
