@@ -20,6 +20,14 @@ class OrderItem extends Model
 {
     use HasFactory;
 
+    /** The stored item snapshot is exposed as `name` by existing screens. */
+    protected $appends = ['name'];
+
+    public function getNameAttribute(): ?string
+    {
+        return $this->item_name;
+    }
+
     /**
      * Get the attributes that should be cast.
      *

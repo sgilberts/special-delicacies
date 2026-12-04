@@ -170,6 +170,9 @@ Route::prefix('v1')->group(function () {
     // Static paths are declared before the {reference} lookup.
     Route::get('/reservations/config', [ReservationController::class, 'config'])->middleware('throttle:120,1');
     Route::get('/reservations/availability', [ReservationController::class, 'availability'])->middleware('throttle:120,1');
+    Route::get('/reservations/venue-calendar', [ReservationController::class, 'venueCalendar'])->middleware('throttle:120,1');
+    Route::get('/reservations/venue-day', [ReservationController::class, 'venueDay'])->middleware('throttle:120,1');
+    Route::post('/reservations/lookup', [ReservationController::class, 'lookup'])->middleware('throttle:10,1');
     Route::post('/reservations', [ReservationController::class, 'store'])->middleware('throttle:10,1');
     Route::get('/reservations/{reference}', [ReservationController::class, 'show'])->middleware('throttle:60,1');
     Route::post('/reservations/{reference}/cancel', [ReservationController::class, 'cancel'])->middleware('throttle:10,1');
@@ -1370,6 +1373,12 @@ Route::prefix('v1')->group(function () {
             Route::put('/{id}', [AdminSeatingAreaController::class, 'update'])
                 ->whereNumber('id')->middleware(['permission:reservations.resources.manage', 'throttle:30,1']);
             Route::patch('/{id}/status', [AdminSeatingAreaController::class, 'toggleStatus'])
+                ->whereNumber('id')->middleware('permission:reservations.resources.manage');
+            Route::post('/{id}/images', [AdminSeatingAreaController::class, 'storeImages'])
+                ->whereNumber('id')->middleware(['permission:reservations.resources.manage', 'throttle:30,1']);
+            Route::delete('/{id}/images/{imageId}', [AdminSeatingAreaController::class, 'destroyImage'])
+                ->whereNumber('id')->whereNumber('imageId')->middleware('permission:reservations.resources.manage');
+            Route::patch('/{id}/images/order', [AdminSeatingAreaController::class, 'reorderImages'])
                 ->whereNumber('id')->middleware('permission:reservations.resources.manage');
             Route::delete('/{id}', [AdminSeatingAreaController::class, 'destroy'])
                 ->whereNumber('id')->middleware('permission:reservations.resources.manage');

@@ -242,6 +242,9 @@ class ReservationController extends Controller
                 ReservationSettings::KEY_MAX_DURATION_MINUTES,
                 ReservationSettings::KEY_MAX_VENUE_DAYS,
                 ReservationSettings::KEY_CANCELLATION_DEADLINE_HOURS,
+                ReservationSettings::KEY_VENUE_CAPACITY,
+                ReservationSettings::KEY_VENUE_DESCRIPTION,
+                ReservationSettings::KEY_VENUE_ENABLED,
             ],
             'values' => collect([
                 ReservationSettings::KEY_HOLD_MINUTES => $this->settings->holdMinutes(),
@@ -252,6 +255,9 @@ class ReservationController extends Controller
                 ReservationSettings::KEY_MAX_DURATION_MINUTES => $this->settings->maxDurationMinutes(),
                 ReservationSettings::KEY_MAX_VENUE_DAYS => $this->settings->maxVenueDays(),
                 ReservationSettings::KEY_CANCELLATION_DEADLINE_HOURS => $this->settings->cancellationDeadlineHours(),
+                ReservationSettings::KEY_VENUE_CAPACITY => $this->settings->venueCapacity(),
+                ReservationSettings::KEY_VENUE_DESCRIPTION => $this->settings->venueDescription(),
+                ReservationSettings::KEY_VENUE_ENABLED => $this->settings->venueEnabled() ? 1 : 0,
             ]),
         ]]);
     }
@@ -267,6 +273,9 @@ class ReservationController extends Controller
             ReservationSettings::KEY_MAX_DURATION_MINUTES => ['sometimes', 'integer', 'min:15', 'max:1440'],
             ReservationSettings::KEY_MAX_VENUE_DAYS => ['sometimes', 'integer', 'min:1', 'max:90'],
             ReservationSettings::KEY_CANCELLATION_DEADLINE_HOURS => ['sometimes', 'integer', 'min:0', 'max:720'],
+            ReservationSettings::KEY_VENUE_CAPACITY => ['sometimes', 'integer', 'min:0', 'max:100000'],
+            ReservationSettings::KEY_VENUE_DESCRIPTION => ['sometimes', 'nullable', 'string', 'max:2000'],
+            ReservationSettings::KEY_VENUE_ENABLED => ['sometimes', 'boolean'],
         ]);
 
         $old = [];
@@ -319,9 +328,11 @@ class ReservationController extends Controller
 
         return [
             'today' => Reservation::query()->whereDate('starts_at', $today)->count(),
+            'total' => array_sum(array_map('intval', $counts)),
             'pending' => (int) ($counts[Reservation::STATUS_PENDING] ?? 0),
             'awaiting_payment' => (int) ($counts[Reservation::STATUS_AWAITING_PAYMENT] ?? 0),
             'confirmed' => (int) ($counts[Reservation::STATUS_CONFIRMED] ?? 0),
+            'cancelled' => (int) ($counts[Reservation::STATUS_CANCELLED] ?? 0),
             'venue_bookings' => Reservation::query()->venue()->whereIn('status', [
                 Reservation::STATUS_PENDING, Reservation::STATUS_AWAITING_PAYMENT, Reservation::STATUS_CONFIRMED,
             ])->count(),

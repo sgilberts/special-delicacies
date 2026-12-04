@@ -73,6 +73,7 @@ export interface ReservationRecord {
   contact: { name: string; phone: string; email: string | null };
   tables: ReservationTableRef[];
   seating_area: { id: number; name: string } | null;
+  seating_areas: Array<{ id: number | null; name: string | null; capacity: number | null }>;
   special_requests: string | null;
   financials?: ReservationFinancials;
   financials_restricted?: boolean;
@@ -204,6 +205,8 @@ export interface SeatingAreaRecord {
   is_active: boolean;
   display_order: number;
   tables_count: number;
+  images: Array<{ id: number; url: string; display_order: number }>;
+  primary_image_url: string | null;
   tables: Array<{
     id: number;
     table_number: string;

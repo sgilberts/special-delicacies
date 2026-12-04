@@ -47,8 +47,14 @@ class ReservationPresenter
                 'capacity' => $allocation->table?->capacity,
             ])->values();
 
-        $area = $reservation->allocations
-            ->firstWhere('resource_type', ReservationAllocation::TYPE_AREA)?->seatingArea;
+        $areas = $reservation->allocations
+            ->filter(fn (ReservationAllocation $allocation) => $allocation->resource_type === ReservationAllocation::TYPE_AREA)
+            ->map(fn (ReservationAllocation $allocation) => [
+                'id' => $allocation->seating_area_id,
+                'name' => $allocation->seatingArea?->name,
+                'capacity' => $allocation->seatingArea?->capacity,
+            ])->filter(fn (array $row) => $row['id'] !== null)->values();
+        $area = $areas->first() ? (object) $areas->first() : null;
 
         $isStaff = $view === 'staff';
 
@@ -76,6 +82,7 @@ class ReservationPresenter
             ],
             'tables' => $tables,
             'seating_area' => $area ? ['id' => $area->id, 'name' => $area->name] : null,
+            'seating_areas' => $areas,
             'special_requests' => $reservation->special_requests,
             'financials' => [
                 'currency' => $reservation->currency,

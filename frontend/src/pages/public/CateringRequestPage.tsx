@@ -4,6 +4,7 @@ import { ChefHat, CheckCircle2 } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import api from "@/lib/api";
+import CopyButton from "@/components/ui/CopyButton";
 
 export default function CateringRequestPage() {
   const { content } = useRestaurantContent();
@@ -35,19 +36,26 @@ export default function CateringRequestPage() {
     setError("");
     try {
       const res = await api.post<{ data: { reference: string } }>("/catering/requests", {
-        contact_name: contactName,
-        contact_email: contactEmail,
-        contact_phone: contactPhone,
+        request_type: "event",
+        event_name: `${eventType} enquiry`,
         event_type: eventType,
         event_date: eventDate,
         guest_count: guestCount,
-        venue_address: venueAddress,
-        service_style: serviceStyle,
-        notes,
+        venue_address: venueAddress || undefined,
+        // A quote enquiry is collected by default; staff confirm delivery and
+        // its zone when preparing the quotation.
+        fulfilment_method: "collection",
+        contact_name: contactName,
+        contact_email: contactEmail,
+        contact_phone: contactPhone,
+        additional_info: [serviceStyle, notes].filter(Boolean).join(" · "),
+        idempotency_key: `cat-${eventDate}-${contactEmail.trim().toLowerCase()}-${Date.now()}`,
       });
       setCreatedRef(res.data.data.reference);
-    } catch {
-      setError("Could not submit your catering enquiry. Please check required fields.");
+    } catch (err: unknown) {
+      const response = (err as { response?: { status?: number; data?: { message?: string; errors?: Record<string, string[]> } } })?.response;
+      const firstFieldError = response?.data?.errors ? Object.values(response.data.errors)[0]?.[0] : undefined;
+      setError(firstFieldError || response?.data?.message || "Could not submit your catering enquiry. Please check required fields.");
     } finally {
       setSubmitting(false);
     }
@@ -75,9 +83,10 @@ export default function CateringRequestPage() {
                 <h2 className="font-display text-xl font-extrabold">Catering Enquiry Submitted</h2>
               </div>
               <p className="text-sm text-[var(--color-text)]">
-                Your reference number is <strong className="font-mono">{createdRef}</strong>. Our catering coordinator will prepare a bespoke quotation shortly.
+                Your enquiry reference is <strong className="font-mono">{createdRef}</strong>. Please copy and save it — our catering coordinator will prepare a bespoke quotation shortly.
               </p>
-              <div className="flex flex-wrap gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <CopyButton value={createdRef} label="Copy Reference" />
                 <Link to={`/catering/track?ref=${encodeURIComponent(createdRef)}`} className="btn-accent">Track Status</Link>
                 <button type="button" onClick={() => setCreatedRef("")} className="btn-ghost">Submit Another</button>
               </div>

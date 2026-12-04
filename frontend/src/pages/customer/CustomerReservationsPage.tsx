@@ -2,8 +2,14 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Calendar, Plus } from "lucide-react";
 import customerApi from "@/lib/customerApi";
-import { getOrderStatusMeta } from "@/lib/hospitality";
-import type { ReservationRecord } from "@/types/api";
+import CopyButton from "@/components/ui/CopyButton";
+import type { ReservationRecord } from "@/types/reservations";
+
+function statusTone(status: string): string {
+  if (["confirmed", "completed"].includes(status)) return "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+  if (["cancelled", "declined", "expired"].includes(status)) return "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300";
+  return "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300";
+}
 
 export default function CustomerReservationsPage() {
   const [items, setItems] = useState<ReservationRecord[]>([]);
@@ -43,24 +49,29 @@ export default function CustomerReservationsPage() {
       ) : (
         <div className="space-y-3">
           {items.map((r) => {
-            const meta = getOrderStatusMeta(r.status);
+            const resources = r.resource_mode === "table"
+              ? r.tables.map((table) => table.display_name).filter(Boolean).join(", ")
+              : r.seating_areas?.map((area) => area.name).filter(Boolean).join(", ");
             return (
-              <Link
-                key={r.id}
-                to={`/account/reservations/${encodeURIComponent(r.reference)}`}
-                className="pub-card pub-card-hover flex flex-wrap items-center justify-between gap-3 p-5 no-underline"
-              >
+              <div key={r.id} className="pub-card flex flex-wrap items-center justify-between gap-3 p-5">
                 <div>
-                  <p className="font-display font-bold text-[var(--color-text)]">{r.reference} · {r.category_name}</p>
-                  <p className="mt-0.5 text-sm text-[var(--color-text-secondary)]">
-                    {r.party_size} guests · {r.seating_area_name} · {new Date(r.starts_at).toLocaleString()}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link to={`/account/reservations/${encodeURIComponent(r.reference)}`} className="font-display font-bold tabular-nums text-[var(--color-text)] no-underline hover:text-[var(--color-accent)]">
+                      {r.reference}
+                    </Link>
+                    <CopyButton value={r.reference} label="Copy" />
+                    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusTone(r.status)}`}>
+                      {r.status_label}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                    {r.category.name} · {r.party_size} guests{resources ? ` · ${resources}` : ""} · {new Date(r.starts_at).toLocaleString()}
                   </p>
                 </div>
-                <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase tracking-wider ${meta.badgeClass}`}>
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.dotColor }} />
-                  {r.status}
-                </span>
-              </Link>
+                <Link to={`/account/reservations/${encodeURIComponent(r.reference)}`} className="btn-ghost !min-h-9 !px-3.5 !text-xs no-underline">
+                  Open
+                </Link>
+              </div>
             );
           })}
         </div>

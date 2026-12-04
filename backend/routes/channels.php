@@ -26,6 +26,17 @@ Broadcast::channel('App.Models.User.{id}', function (User $user, $id) {
     return (string) $user->id === (string) $id;
 });
 
+// Order Oversight channel: any staff member allowed to view orders.
+Broadcast::channel('orders.admin', function (User $user) {
+    if (! $user->is_active) {
+        return false;
+    }
+
+    return $user->hasRole('super-admin')
+        || $user->hasPermission('orders.view')
+        || $user->hasPermission('orders.status.update');
+});
+
 // Waiter operational channel: waiters and Super Admin only
 Broadcast::channel('orders.waiter', function (User $user) {
     if (! $user->is_active) {

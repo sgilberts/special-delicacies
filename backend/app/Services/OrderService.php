@@ -456,6 +456,10 @@ class OrderService
         }
         event(new OrderTrackingUpdated($updated));
 
+        // Publish the committed status change to authorised operational
+        // screens only after the transaction has succeeded.
+        event(new \App\Events\OrderStatusUpdated($updated, $previousStatus, $note, $user?->id, $user?->name));
+
         // Phase 18: describe the committed status change to the customer. A
         // delivery problem never rolls back or blocks the operational change.
         app(LifecycleNotifier::class)->orderStatusChanged($updated, $previousStatus);
