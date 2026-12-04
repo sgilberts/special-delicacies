@@ -33,6 +33,49 @@ class CateringRequestTest extends TestCase
         $this->assertDatabaseHas('catering_request_events', ['action' => 'submitted', 'actor_type' => 'customer']);
     }
 
+    public function test_an_enquiry_can_be_submitted_without_menu_items(): void
+    {
+        $payload = $this->payload();
+        unset($payload['items']);
+
+        $response = $this->postJson('/api/v1/catering/requests', $payload)->assertCreated();
+
+        $reference = $response->json('data.reference');
+        $this->assertStringStartsWith('CAT-', $reference);
+        $this->assertDatabaseHas('catering_requests', ['reference' => $reference]);
+        $this->assertDatabaseCount('catering_request_items', 0);
+
+        // The enquiry is still visible through the secure guest lookup.
+        $this->postJson('/api/v1/catering/lookup', [
+            'reference' => $reference,
+            'email' => 'adjoa@example.test',
+        ])->assertOk()->assertJsonPath('data.reference', $reference);
+    }
+
+    public function test_required_fields_are_reported_as_field_errors(): void
+    {
+        $response = $this->postJson('/api/v1/catering/requests', [
+            'request_type' => 'event',
+            'contact_name' => '',
+            'contact_phone' => 'abc',
+            'contact_email' => 'not-an-email',
+        ])->assertStatus(422);
+
+        $response->assertJsonPath('success', false)
+            ->assertJsonValidationErrors(['event_date', 'contact_name', 'contact_phone', 'contact_email']);
+
+        $this->assertSame(0, CateringRequest::count());
+    }
+
+    public function test_supplied_menu_items_are_still_validated(): void
+    {
+        $this->postJson('/api/v1/catering/requests', $this->payload([
+            'items' => [['menu_item_id' => 999999, 'quantity' => 5]],
+        ]))->assertStatus(422)->assertJsonValidationErrors(['items.0.menu_item_id']);
+
+        $this->assertSame(0, CateringRequest::count());
+    }
+
     public function test_a_registered_customer_request_is_linked_to_the_account(): void
     {
         $customer = $this->cateringCustomer('0204000201');

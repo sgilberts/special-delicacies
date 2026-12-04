@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\PaymentTransaction;
 use App\Services\AuditService;
 use App\Services\OrderService;
 use Carbon\Carbon;
@@ -99,8 +100,17 @@ class AdminOrderController extends Controller
         $orderValue = $financialsVisible
             ? (float) (clone $summaryQuery)->where('status', '!=', Order::STATUS_CANCELLED)->sum('total')
             : null;
+        // Receipts come from the payment ledger, never from the order status:
+        // only `succeeded` transactions for non-cancelled orders are money
+        // actually received. Failed, cancelled, refunded and pending attempts
+        // never count as collected.
         $paidValue = $financialsVisible
-            ? (float) (clone $summaryQuery)->where('payment_status', Order::PAYMENT_STATUS_PAID)->sum('total')
+            ? (float) PaymentTransaction::query()
+                ->where('status', 'succeeded')
+                ->whereIn('order_id', (clone $summaryQuery)
+                    ->where('status', '!=', Order::STATUS_CANCELLED)
+                    ->select('id'))
+                ->sum('amount')
             : null;
         $stats = [
             'total_orders' => (int) $statusCounts->sum(),

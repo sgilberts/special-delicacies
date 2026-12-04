@@ -263,13 +263,16 @@ class AdminDashboardController extends Controller
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
             ->whereBetween('orders.created_at', [$from, $to])
             ->where('orders.status', '!=', Order::STATUS_CANCELLED)
-            ->selectRaw('order_items.item_name as name, SUM(order_items.quantity) as quantity, COALESCE(SUM(order_items.line_total), 0) as revenue')
+            // Select the stored snapshot under its own name: OrderItem exposes
+            // `name` through an accessor that reads `item_name`, so aliasing the
+            // column as `name` would hide `item_name` and return null.
+            ->selectRaw('order_items.item_name as item_name, SUM(order_items.quantity) as quantity, COALESCE(SUM(order_items.line_total), 0) as revenue')
             ->groupBy('order_items.item_name')
             ->orderByDesc('quantity')
             ->limit(8)
             ->get()
             ->map(fn ($row) => [
-                'name' => $row->name,
+                'name' => $row->item_name,
                 'quantity' => (int) $row->quantity,
                 'revenue' => $canViewFinancials ? $this->money($row->revenue) : null,
             ])
