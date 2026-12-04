@@ -44,6 +44,8 @@ class PublicContentController extends Controller
             'restaurant_phone' => $settings['restaurant_phone'] ?? '+233 30 123 4567',
             'restaurant_email' => $settings['restaurant_email'] ?? 'contact@special-delicacies.local',
             'restaurant_address' => $settings['restaurant_address'] ?? '100 Gourmet Boulevard, Culinary Quarter',
+            'restaurant_city' => $settings['restaurant_city'] ?? null,
+            'restaurant_country' => $settings['restaurant_country'] ?? null,
             'currency' => $settings['currency'] ?? 'GHS',
             'currency_symbol' => $settings['currency_symbol'] ?? 'GH₵',
             'operating_hours' => $settings['operating_hours'] ?? '11:00 - 22:00',
@@ -52,6 +54,12 @@ class PublicContentController extends Controller
             'delivery_enabled' => filter_var($settings['delivery_enabled'] ?? true, FILTER_VALIDATE_BOOLEAN),
             'restaurant_logo' => $settings['restaurant_logo'] ?? null,
             'favicon_url' => $settings['favicon_url'] ?? null,
+            // Administrator-configured brand colours and the branded loader
+            // setting. The public website reads these so its palette follows
+            // the same tokens as the authenticated application.
+            'brand_primary_color' => $settings['brand_primary_color'] ?? null,
+            'brand_accent_color' => $settings['brand_accent_color'] ?? null,
+            'page_loader_enabled' => filter_var($settings['page_loader_enabled'] ?? true, FILTER_VALIDATE_BOOLEAN),
             'hero_title' => $settings['hero_title'] ?? 'Special Delicacies',
             'hero_subtitle' => $settings['hero_subtitle'] ?? 'Fine Dining & Takeaway Experience',
             'hero_announcement' => $settings['hero_announcement'] ?? 'Authentic culinary craftsmanship, served daily',

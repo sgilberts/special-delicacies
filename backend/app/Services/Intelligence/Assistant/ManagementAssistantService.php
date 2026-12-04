@@ -82,6 +82,13 @@ class ManagementAssistantService
         }
 
         $params = $this->parameters($inspection['question'], $input);
+
+        // Culinary tools answer from the question text itself; the reporting
+        // tools use the resolved reporting window instead.
+        if (str_starts_with((string) $match['slug'], 'culinary.')) {
+            $params['question'] = $inspection['question'];
+        }
+
         $result = $this->registry->execute($user, $match['slug'], $params);
 
         $status = match ($result['status'] ?? 'unsupported') {

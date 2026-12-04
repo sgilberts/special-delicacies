@@ -1,8 +1,12 @@
 ﻿import { Routes, Route } from "react-router-dom";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import ChatWidget from "@/components/public/ChatWidget";
 import PublicLayout from "@/components/public/PublicLayout";
+import BrandedPageLoader from "@/components/ui/BrandedPageLoader";
+import { useAuth } from "@/app/providers/useAuth";
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { preloadRoute } from "@/lib/routePreload";
 const HomePage = lazy(() => import("@/pages/public/HomePage"));
 const AboutPage = lazy(() => import("@/pages/public/AboutPage"));
 const MenuPage = lazy(() => import("@/pages/public/MenuPage"));
@@ -155,9 +159,43 @@ const AdminSalesInsightPage = lazy(() => import("@/pages/admin/AdminSalesInsight
 const AdminReservationTrendsPage = lazy(() => import("@/pages/admin/AdminReservationTrendsPage"));
 const AdminAnomaliesPage = lazy(() => import("@/pages/admin/AdminAnomaliesPage"));
 const AdminIntelligenceAssistantPage = lazy(() => import("@/pages/admin/AdminIntelligenceAssistantPage"));
+const AdminCulinaryIntelligencePage = lazy(() => import("@/pages/admin/AdminCulinaryIntelligencePage"));
 
 function App() {
   const location = useLocation();
+  const { content, loading: contentLoading, reload } = useRestaurantContent();
+  const { loading: authLoading } = useAuth();
+  const [bootTimedOut, setBootTimedOut] = useState(false);
+
+  // Warm the module for the current route while the shell boots, so the first
+  // paint does not wait for a second chunk download.
+  useEffect(() => {
+    preloadRoute(location.pathname);
+  }, [location.pathname]);
+
+  // Never leave anyone on an indefinite loading screen.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setBootTimedOut(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const loaderEnabled = content.page_loader_enabled !== false;
+  const booting = contentLoading || authLoading;
+
+  if (loaderEnabled && booting) {
+    return (
+      <BrandedPageLoader
+        logoUrl={content.restaurant_logo}
+        restaurantName={content.restaurant_name}
+        state={bootTimedOut ? "stalled" : "loading"}
+        onRetry={() => {
+          setBootTimedOut(false);
+          reload();
+        }}
+      />
+    );
+  }
+
   return (
     <>
     <Suspense fallback={<div className="min-h-[50vh] p-6 text-center text-sm text-[var(--color-text-secondary)]">Loading page…</div>}>
@@ -322,6 +360,8 @@ function App() {
         <Route path="intelligence/reservations" element={<ProtectedRoute requiredPermissions={["business_intelligence.reservations.view", "business_intelligence.events.view"]}><AdminReservationTrendsPage /></ProtectedRoute>} />
         <Route path="intelligence/anomalies" element={<ProtectedRoute requiredPermissions={["business_intelligence.anomalies.view"]}><AdminAnomaliesPage /></ProtectedRoute>} />
         <Route path="intelligence/assistant" element={<ProtectedRoute requiredPermissions={["business_intelligence.ai_assistant.use"]}><AdminIntelligenceAssistantPage /></ProtectedRoute>} />
+        {/* AI Culinary Intelligence: local, location-aware menu research and recipes. */}
+        <Route path="intelligence/culinary" element={<ProtectedRoute requiredPermissions={["business_intelligence.view"]}><AdminCulinaryIntelligencePage /></ProtectedRoute>} />
         <Route path="customer-credit" element={<ProtectedRoute requiredPermissions={["financials.deposits.view", "financials.deposits.manage", "financials.customer_credit.view", "financials.customer_credit.manage"]}><AdminCustomerCreditPage /></ProtectedRoute>} />
         <Route path="commercial-documents" element={<ProtectedRoute requiredPermissions={["commercial_documents.view"]}><AdminCommercialDocumentsPage /></ProtectedRoute>} />
         <Route path="catering" element={<ProtectedRoute requiredPermissions={["catering.requests.view", "catering.orders.view", "catering.production.view", "catering.quotations.manage"]}><AdminCateringPage /></ProtectedRoute>} />

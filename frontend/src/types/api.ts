@@ -38,6 +38,14 @@ export interface PublicContentResponse {
   restaurant_phone: string;
   restaurant_email: string;
   restaurant_address: string;
+  /** Configured city/country — the source of truth for local culinary research. */
+  restaurant_city?: string | null;
+  restaurant_country?: string | null;
+  /** Administrator-configured global brand colours (lower-case #rrggbb). */
+  brand_primary_color?: string | null;
+  brand_accent_color?: string | null;
+  /** Administrator switch for the full-screen branded loader. */
+  page_loader_enabled?: boolean;
   currency: string;
   currency_symbol: string;
   operating_hours: string;

@@ -3,6 +3,7 @@ import { useTheme } from "./useTheme";
 import { AccentContext } from "./AccentContext";
 import { ACCENT_PRESETS, DEFAULT_ACCENT } from "@/lib/accentPalette";
 import { buildAccentTokens, normalizeHex } from "@/lib/color";
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 
 const STORAGE_KEY = "special-delicacies-accent";
 const RECENT_KEY = "special-delicacies-accent-recent";
@@ -16,13 +17,16 @@ const APPLIED_PROPERTIES = [
   "--color-highlight",
   "--color-focus-ring",
   "--color-on-accent",
+  "--brand-copper",
+  "--brand-gold",
 ] as const;
 
-function readStoredAccent(): string {
+/** A stored personal accent, or null when the user follows the brand default. */
+function readStoredAccent(): string | null {
   try {
-    return normalizeHex(localStorage.getItem(STORAGE_KEY) ?? "") ?? DEFAULT_ACCENT;
+    return normalizeHex(localStorage.getItem(STORAGE_KEY) ?? "");
   } catch {
-    return DEFAULT_ACCENT;
+    return null;
   }
 }
 
@@ -41,20 +45,29 @@ function readRecent(): string[] {
 }
 
 /**
- * Applies the chosen accent colour to the document root, so the whole
- * workspace — admin and storefront — follows the selection. The shipped brand
- * palette is left untouched while the default accent is active.
+ * Applies the workspace colour tokens.
+ *
+ * Precedence: a personal accent chosen in the appearance drawer wins; without
+ * one, the administrator's configured brand colour applies; without either, the
+ * shipped brand palette is left untouched. The brand colour comes from the
+ * restaurant settings, so changing it in admin updates the public website and
+ * every signed-in surface without a page reload.
  */
 export function AccentProvider({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
-  const [accent, setAccentState] = useState<string>(readStoredAccent);
+  const { content } = useRestaurantContent();
+  const [personalAccent, setPersonalAccentState] = useState<string | null>(readStoredAccent);
   const [recent, setRecent] = useState<string[]>(readRecent);
+
+  const brandAccent = normalizeHex(content.brand_accent_color ?? "") ?? normalizeHex(content.brand_primary_color ?? "");
+  const brandPrimary = normalizeHex(content.brand_primary_color ?? "");
+  const accent = personalAccent ?? brandAccent ?? DEFAULT_ACCENT;
 
   const setAccent = useCallback((next: string) => {
     const normalized = normalizeHex(next);
     if (!normalized) return;
 
-    setAccentState(normalized);
+    setPersonalAccentState(normalized);
 
     try {
       localStorage.setItem(STORAGE_KEY, normalized);
@@ -84,32 +97,48 @@ export function AccentProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const reset = useCallback(() => setAccent(DEFAULT_ACCENT), [setAccent]);
+  // Returning to the brand default clears the personal override entirely.
+  const reset = useCallback(() => {
+    setPersonalAccentState(null);
 
-  // Recompute whenever the accent or the resolved light/dark mode changes.
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // The session still follows the brand colour.
+    }
+  }, []);
+
+  // Recompute whenever the effective accent or the resolved light/dark mode
+  // changes. The brand colour is also written to the legacy --brand-* tokens
+  // that older surfaces still consume.
   useEffect(() => {
     const root = document.documentElement;
+    const followsBrand = personalAccent === null;
+    const hasBrandColour = brandAccent !== null || brandPrimary !== null;
 
-    if (accent === DEFAULT_ACCENT) {
+    if (followsBrand && !hasBrandColour) {
       APPLIED_PROPERTIES.forEach((property) => root.style.removeProperty(property));
       return;
     }
 
     const tokens = buildAccentTokens(accent, resolvedTheme);
+    const primaryTokens = brandPrimary !== null ? buildAccentTokens(brandPrimary, resolvedTheme) : null;
 
-    root.style.setProperty("--color-primary", tokens.primary);
-    root.style.setProperty("--color-primary-hover", tokens.primaryHover);
+    root.style.setProperty("--color-primary", primaryTokens?.primary ?? tokens.primary);
+    root.style.setProperty("--color-primary-hover", primaryTokens?.primaryHover ?? tokens.primaryHover);
     root.style.setProperty("--color-accent", tokens.accent);
     root.style.setProperty("--color-accent-hover", tokens.accentHover);
     root.style.setProperty("--color-highlight", tokens.highlight);
     root.style.setProperty("--color-focus-ring", tokens.focusRing);
     root.style.setProperty("--color-on-accent", tokens.onAccent);
-  }, [accent, resolvedTheme]);
+    root.style.setProperty("--brand-copper", tokens.accent);
+    root.style.setProperty("--brand-gold", tokens.highlight);
+  }, [accent, personalAccent, brandAccent, brandPrimary, resolvedTheme]);
 
   // Keep tabs open side by side in agreement.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY) setAccentState(readStoredAccent());
+      if (event.key === STORAGE_KEY) setPersonalAccentState(readStoredAccent());
       if (event.key === RECENT_KEY) setRecent(readRecent());
     };
 
@@ -120,14 +149,16 @@ export function AccentProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       accent,
-      isDefault: accent === DEFAULT_ACCENT,
+      isDefault: personalAccent === null,
+      followsBrand: personalAccent === null,
+      brandAccent,
       presets: ACCENT_PRESETS,
       recent,
       setAccent,
       rememberColor,
       reset,
     }),
-    [accent, recent, setAccent, rememberColor, reset],
+    [accent, personalAccent, brandAccent, recent, setAccent, rememberColor, reset],
   );
 
   return <AccentContext.Provider value={value}>{children}</AccentContext.Provider>;
