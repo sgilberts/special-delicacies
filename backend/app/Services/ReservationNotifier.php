@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\ReservationNotificationMail;
 use App\Models\Reservation;
 use App\Models\RestaurantSetting;
 use Illuminate\Support\Facades\Log;
@@ -41,7 +42,7 @@ class ReservationNotifier
             return;
         }
 
-        $this->send($email, $reservation, $event, $detail);
+        $this->send($email, $reservation, $event, $detail, 'customer');
     }
 
     public function staff(Reservation $reservation, string $event, ?string $detail = null): void
@@ -51,7 +52,7 @@ class ReservationNotifier
             return;
         }
 
-        $this->send($email, $reservation, $event, $detail);
+        $this->send($email, $reservation, $event, $detail, 'staff');
     }
 
     public function label(string $event): string
@@ -59,26 +60,12 @@ class ReservationNotifier
         return self::LABELS[$event] ?? ucfirst(str_replace('_', ' ', $event));
     }
 
-    private function send(string $email, Reservation $reservation, string $event, ?string $detail): void
+    private function send(string $email, Reservation $reservation, string $event, ?string $detail, string $audience = 'customer'): void
     {
-        $subject = 'Special Delicacies — '.$this->label($event).' ('.$reservation->reference.')';
-        $body = implode("\n", array_filter([
-            'Hello '.$reservation->contact_name.',',
-            '',
-            $this->label($event).'.',
-            'Reference: '.$reservation->reference,
-            'Date: '.$reservation->starts_at?->format('D, d M Y H:i').' – '.$reservation->ends_at?->format('D, d M Y H:i'),
-            'Party size: '.$reservation->party_size,
-            'Status: '.str_replace('_', ' ', (string) $reservation->status),
-            $detail,
-            '',
-            'Special Delicacies',
-        ]));
-
         try {
-            Mail::raw($body, function ($message) use ($email, $subject): void {
-                $message->to($email)->subject($subject);
-            });
+            // Shared branded template: the restaurant's configured logo and
+            // accent colour are read at send time, never baked into the view.
+            Mail::to($email)->send(new ReservationNotificationMail($reservation, $this->label($event), $detail, $audience));
         } catch (Throwable $exception) {
             Log::warning('Reservation notification could not be sent.', [
                 'reservation' => $reservation->reference,

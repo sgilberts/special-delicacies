@@ -2,7 +2,35 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link id="app-favicon" rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script>
+      // Apply the last branding the server confirmed before the first paint, so
+      // the document never presents the shipped default icon ahead of the
+      // restaurant's own favicon. The live /content response revalidates it.
+      (function () {
+        try {
+          var raw = window.localStorage.getItem("sd.branding.v1");
+          if (!raw) return;
+          var brand = JSON.parse(raw);
+          if (!brand || !brand.favicon) return;
+          var link = document.getElementById("app-favicon");
+          if (!link) return;
+          link.href = brand.favicon;
+          var path = String(brand.favicon).split("?")[0].toLowerCase();
+          link.type = path.endsWith(".png")
+            ? "image/png"
+            : path.endsWith(".svg")
+              ? "image/svg+xml"
+              : path.endsWith(".jpg") || path.endsWith(".jpeg")
+                ? "image/jpeg"
+                : path.endsWith(".webp")
+                  ? "image/webp"
+                  : "image/x-icon";
+        } catch (error) {
+          /* the shipped icon stays until branding is known */
+        }
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#FAF7F2" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#14110F" media="(prefers-color-scheme: dark)" />

@@ -3,11 +3,15 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, LoaderCircle, Lock, ShieldCheck, UtensilsCrossed } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { assetUrl } from "@/lib/assetUrl";
 import type { ApiResponse, AuthUser } from "@/types/api";
 import PasswordInput from "@/components/ui/PasswordInput";
 
 export default function AdminLoginPage() {
   const { login } = useAuth();
+  const { content } = useRestaurantContent();
+  const brandLogo = assetUrl(content.restaurant_logo);
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || "/admin";
@@ -52,11 +56,19 @@ export default function AdminLoginPage() {
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#14110F] via-[#14110F]/80 to-[#14110F]/55" />
           <div className="relative z-10 flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--color-accent)] text-white shadow-md">
-              <UtensilsCrossed className="h-5 w-5" />
-            </span>
+            {brandLogo ? (
+              <img
+                src={brandLogo}
+                alt=""
+                className="h-10 w-10 shrink-0 rounded-xl border border-white/20 bg-white/95 object-contain p-1 shadow-md"
+              />
+            ) : (
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--color-accent)] text-white shadow-md">
+                <UtensilsCrossed className="h-5 w-5" />
+              </span>
+            )}
             <div>
-              <p className="font-display text-sm font-extrabold tracking-tight text-white">Special Delicacies</p>
+              <p className="font-display text-sm font-extrabold tracking-tight text-white">{content.restaurant_name}</p>
               <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#D8AA65]">Operations Suite</p>
             </div>
           </div>
@@ -82,7 +94,7 @@ export default function AdminLoginPage() {
             </div>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">
-                Special Delicacies
+                {content.restaurant_name}
               </p>
               <h1 className="font-display text-2xl font-extrabold tracking-tight">Staff & Operations Portal</h1>
             </div>

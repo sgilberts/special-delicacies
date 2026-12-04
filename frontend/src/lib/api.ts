@@ -1,4 +1,5 @@
 import axios from "axios";
+import { installPrefetch } from "@/lib/prefetch";
 
 const rawBase = import.meta.env.VITE_API_BASE_URL;
 const baseURL = rawBase && !rawBase.includes("example.com") ? rawBase : "/api/v1";
@@ -10,6 +11,16 @@ const api = axios.create({
     Accept: "application/json",
   },
 });
+
+// The branded loader hands its prepared reads to the destination page.
+const { prefetch } = installPrefetch(api, () =>
+  `${sessionStorage.getItem("special_delicacies_token") || "cookie"}:${localStorage.getItem("special_delicacies_user") || ""}`,
+);
+
+/** Warm a destination route's critical GET for the page that mounts next. */
+export function prefetchGet<T = unknown>(url: string, config?: import("axios").AxiosRequestConfig) {
+  return prefetch<T>(url, config);
+}
 
 const getCache = new Map<string, { expiresAt: number; request: Promise<import("axios").AxiosResponse<unknown>> }>();
 

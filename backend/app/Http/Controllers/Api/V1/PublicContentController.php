@@ -81,6 +81,16 @@ class PublicContentController extends Controller
             'hero_items' => $heroItems,
         ];
 
+        // A stable fingerprint of the configured brand. The browser caches the
+        // last-known branding and uses this value to validate it and to version
+        // the logo / favicon URLs, so a replaced logo is never served stale.
+        $publicData['branding_version'] = substr(hash('sha256', implode('|', [
+            (string) ($publicData['restaurant_logo'] ?? ''),
+            (string) ($publicData['favicon_url'] ?? ''),
+            (string) ($publicData['restaurant_name'] ?? ''),
+            (string) ($publicData['theme_accent'] ?? ''),
+        ])), 0, 16);
+
         $etag = '"'.hash('sha256', json_encode($publicData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)).'"';
         $response = response()->json(['success' => true, 'data' => $publicData])
             ->setEtag($etag)

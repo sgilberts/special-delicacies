@@ -4,7 +4,7 @@ import { useLocation } from "react-router-dom";
 import ChatWidget from "@/components/public/ChatWidget";
 import PublicLayout from "@/components/public/PublicLayout";
 import AppBootGate from "@/components/ui/AppBootGate";
-import { RouteLoading } from "@/components/ui/BrandedLoader";
+import { RouteTransitionFallback } from "@/components/ui/BrandedLoader";
 const HomePage = lazy(() => import("@/pages/public/HomePage"));
 const AboutPage = lazy(() => import("@/pages/public/AboutPage"));
 const MenuPage = lazy(() => import("@/pages/public/MenuPage"));
@@ -163,7 +163,7 @@ function App() {
   const location = useLocation();
   return (
     <AppBootGate>
-    <Suspense fallback={<RouteLoading />}>
+    <Suspense fallback={<RouteTransitionFallback />}>
     <Routes>
       {/* Public Restaurant Website */}
       <Route path="/" element={<PublicLayout />}>
