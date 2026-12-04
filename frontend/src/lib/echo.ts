@@ -39,7 +39,13 @@ function createDisabledEcho() {
   };
 }
 
-const authEndpoint = `${(import.meta.env.VITE_API_BASE_URL as string).replace(/\/$/, '').replace(/\/api\/v1$/, '')}/api/v1/broadcasting/auth`;
+// A relative base (or none at all) is normal in development, where the API is
+// same-origin, so the auth endpoint is built without assuming an absolute URL.
+const apiBase = (import.meta.env.VITE_API_BASE_URL as string) || '/api/v1';
+const apiOrigin = /^https?:\/\//i.test(apiBase)
+  ? apiBase.replace(/\/$/, '').replace(/\/api\/v1$/, '')
+  : '';
+const authEndpoint = `${apiOrigin}/api/v1/broadcasting/auth`;
 const channelAuthorization = {
   endpoint: authEndpoint,
   transport: 'ajax' as const,
@@ -48,20 +54,30 @@ const channelAuthorization = {
     Authorization: `Bearer ${getToken()}`,
   }),
 };
-const echo = broadcaster === 'none' || broadcaster === 'null'
+const broadcasterKey =
+  broadcaster === 'pusher'
+    ? (import.meta.env.VITE_PUSHER_APP_KEY as string) || (import.meta.env.VITE_REVERB_APP_KEY as string)
+    : (import.meta.env.VITE_REVERB_APP_KEY as string);
+
+// pusher-js throws while constructing a client without a key, which would take
+// the whole app down before it mounts. Without a key there is no socket to
+// open, so the disabled client is used and pages keep their polling fallbacks.
+const realtimeDisabled = broadcaster === 'none' || broadcaster === 'null' || !broadcasterKey;
+
+const echo = realtimeDisabled
   ? (createDisabledEcho() as unknown as Echo<'reverb'>)
   : broadcaster === 'pusher'
   ? new Echo({
       broadcaster: 'pusher' as const,
-      key: (import.meta.env.VITE_PUSHER_APP_KEY as string) || (import.meta.env.VITE_REVERB_APP_KEY as string),
+      key: broadcasterKey,
       cluster: import.meta.env.VITE_PUSHER_APP_CLUSTER as string,
       forceTLS: true,
       channelAuthorization,
     })
   : new Echo({
       broadcaster: 'reverb' as const,
-      key: import.meta.env.VITE_REVERB_APP_KEY as string,
-      wsHost: (import.meta.env.VITE_REVERB_HOST as string) || new URL(import.meta.env.VITE_API_BASE_URL as string).hostname,
+      key: broadcasterKey,
+      wsHost: (import.meta.env.VITE_REVERB_HOST as string) || new URL(apiBase, window.location.origin).hostname,
       wsPort: Number(import.meta.env.VITE_REVERB_PORT ?? 8080),
       wssPort: Number(import.meta.env.VITE_REVERB_PORT ?? 443),
       forceTLS: (import.meta.env.VITE_REVERB_SCHEME as string) === 'https',
