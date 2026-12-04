@@ -1451,6 +1451,10 @@ Route::prefix('v1')->group(function () {
                 ->middleware(['permission:business_intelligence.ai_assistant.use', 'throttle:20,1']);
             Route::post('/culinary/ask', [CulinaryIntelligenceController::class, 'ask'])
                 ->middleware(['permission:business_intelligence.ai_assistant.use', 'throttle:30,1']);
+            // A single reference recipe, rescaled to the requested cover count.
+            // Read-only: it never edits a recipe or publishes a menu.
+            Route::get('/culinary/recipes/{recipe}', [CulinaryIntelligenceController::class, 'recipe'])
+                ->middleware(['permission:business_intelligence.ai_assistant.use', 'throttle:60,1']);
 
             Route::post('/assistant/ask', [ManagementAssistantController::class, 'ask'])
                 ->middleware(['permission:business_intelligence.ai_assistant.use', 'throttle:20,1']);

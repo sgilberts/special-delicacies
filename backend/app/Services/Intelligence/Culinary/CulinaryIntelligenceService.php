@@ -19,6 +19,9 @@ use Illuminate\Support\Str;
  */
 class CulinaryIntelligenceService
 {
+    /** The largest cover count a reference recipe may be scaled to. */
+    public const MAX_SERVINGS = 60;
+
     public function __construct(private readonly CulinaryKnowledgeBase $knowledge)
     {
     }
@@ -167,6 +170,118 @@ class CulinaryIntelligenceService
                 'Allergen and nutrition information is an estimate for the kitchen to confirm, not a guarantee.',
             ],
         ];
+    }
+
+    /**
+     * One recipe from the offline reference set, rescaled to a cover count.
+     *
+     * Scaling is arithmetic on the shipped reference quantities only. Units,
+     * wording and any quantity without a number ("to taste") are left alone,
+     * and preparation and cooking times are never scaled. The kitchen still
+     * confirms yields, pan sizes and seasoning.
+     *
+     * @param  int|null  $servings  Requested cover count, or null for the reference count.
+     * @return array<string, mixed>|null
+     */
+    public function recipe(string $id, ?int $servings = null): ?array
+    {
+        $recipe = $this->knowledge->find($id);
+
+        if ($recipe === null) {
+            return null;
+        }
+
+        $dish = $this->presentRecipe($recipe, 'offline_knowledge_base', $this->location());
+
+        return $this->scaleDish($dish, $servings);
+    }
+
+    /**
+     * Rescale a presented dish to another cover count.
+     *
+     * @param  array<string, mixed>  $dish
+     * @return array<string, mixed>
+     */
+    private function scaleDish(array $dish, ?int $servings): array
+    {
+        $base = max(1, (int) ($dish['servings'] ?? 0));
+        $requested = $servings === null ? $base : max(1, min($servings, self::MAX_SERVINGS));
+        $factor = round($requested / $base, 4);
+
+        $dish['base_servings'] = $base;
+        $dish['servings'] = $requested;
+        $dish['scale_factor'] = $factor;
+        $dish['scaling_note'] = $requested === $base
+            ? 'Quantities are the reference quantities for '.$base.' servings.'
+            : 'Quantities scaled from the reference '.$base.' servings to '.$requested.' servings (×'.$this->formatQuantity($factor).'). Yields, pan sizes and seasoning still need kitchen confirmation.';
+
+        if ($requested !== $base) {
+            $dish['ingredients'] = array_map(function ($ingredient) use ($factor): array {
+                $ingredient = is_array($ingredient) ? $ingredient : [];
+                $reference = (string) ($ingredient['quantity'] ?? '');
+
+                return [
+                    'item' => (string) ($ingredient['item'] ?? ''),
+                    'quantity' => $this->scaleQuantity($reference, $factor),
+                    'reference_quantity' => $reference,
+                ];
+            }, (array) ($dish['ingredients'] ?? []));
+        }
+
+        return $dish;
+    }
+
+    /**
+     * Multiply the numbers in a reference quantity, keeping the wording.
+     *
+     * Handles mixed numbers ("1 1/2"), fractions ("1/2"), ranges ("4–6") and
+     * plain numbers. A quantity with no number is returned unchanged so
+     * nothing is invented.
+     */
+    private function scaleQuantity(string $quantity, float $factor): string
+    {
+        if (preg_match('/\d/', $quantity) !== 1) {
+            return $quantity;
+        }
+
+        // One pass only: a mixed number is scaled once as a whole, so a later
+        // pass can never multiply an already-scaled figure again.
+        return preg_replace_callback(
+            '/(\d+)\s+(\d+)\/(\d+)|(\d+\/\d+)|(\d+(?:\.\d+)?)/',
+            function (array $match) use ($factor): string {
+                if (($match[1] ?? '') !== '') {
+                    $value = ((float) $match[1]) + (((float) $match[2]) / (float) $match[3]);
+
+                    return $this->formatQuantity($value * $factor);
+                }
+
+                $raw = (string) $match[0];
+
+                if (str_contains($raw, '/')) {
+                    [$numerator, $denominator] = explode('/', $raw);
+
+                    return $this->formatQuantity(((float) $numerator) / (float) $denominator * $factor);
+                }
+
+                return $this->formatQuantity(((float) $raw) * $factor);
+            },
+            $quantity,
+        ) ?? $quantity;
+    }
+
+    private function formatQuantity(float $value): string
+    {
+        if ($value <= 0) {
+            return '0';
+        }
+
+        if (abs($value - round($value)) < 0.0001) {
+            return (string) (int) round($value);
+        }
+
+        $text = number_format($value, $value >= 10 ? 1 : 2, '.', '');
+
+        return rtrim(rtrim($text, '0'), '.');
     }
 
     // ── Location and provider ────────────────────────────────────────────────

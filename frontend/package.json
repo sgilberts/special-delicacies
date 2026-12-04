@@ -11,6 +11,8 @@
     "test:customers": "node --experimental-strip-types --test tests/customer-management.test.mjs",
     "test:notifications": "node --experimental-strip-types --test tests/notification-filters.test.mjs",
     "test:reports": "node --experimental-strip-types --test tests/reporting.test.mjs",
+    "test:culinary": "node --experimental-strip-types --test tests/servings.test.mjs",
+    "test:realtime": "node --experimental-strip-types --test tests/realtime-config.test.mjs",
     "verify:spa": "node scripts/verify-spa-routes.mjs",
     "preview": "vite preview"
   },

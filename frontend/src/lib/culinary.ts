@@ -36,6 +36,8 @@ export interface CulinarySource {
 export interface CulinaryIngredient {
   item: string;
   quantity: string;
+  /** The reference quantity, present only when the recipe has been rescaled. */
+  reference_quantity?: string;
 }
 
 export interface CulinarySubstitution {
@@ -77,6 +79,10 @@ export interface CulinaryDish {
   verification: string;
   locality: string | null;
   sources: CulinarySource[];
+  /** Serving-size scaling, present on a reference recipe fetched on its own. */
+  base_servings?: number;
+  scale_factor?: number;
+  scaling_note?: string;
 }
 
 export interface CulinaryContext {
@@ -150,6 +156,18 @@ export async function requestCulinaryRecommendations(input: {
   count?: number;
 }): Promise<CulinaryRecommendation> {
   const response = await api.post<{ data: CulinaryRecommendation }>("/admin/intelligence/culinary/recommend", input);
+  return response.data.data;
+}
+
+/**
+ * One reference recipe, rescaled by the backend to the requested cover count.
+ * Omit `servings` for the reference quantities.
+ */
+export async function fetchCulinaryRecipe(id: string, servings?: number): Promise<CulinaryDish> {
+  const response = await api.get<{ data: CulinaryDish }>(
+    `/admin/intelligence/culinary/recipes/${encodeURIComponent(id)}`,
+    { params: servings === undefined ? undefined : { servings } },
+  );
   return response.data.data;
 }
 

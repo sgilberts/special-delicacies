@@ -84,6 +84,25 @@ class ManagementAssistantService
                 );
             }
 
+            // A follow-up on a previous reporting answer keeps the conversation
+            // usable without loosening the tool allowlist: the tool is read from
+            // the caller's own history and re-executed under the caller's own
+            // permissions.
+            $followUp = $this->followUp($user, $inspection['question'], $input['history'] ?? []);
+
+            if ($followUp !== null) {
+                return $this->record(
+                    $user,
+                    $inspection,
+                    $followUp['tool'],
+                    $followUp['status'],
+                    $followUp['params'],
+                    $followUp['result'],
+                    $started,
+                    $provider,
+                );
+            }
+
             return $this->record($user, $inspection, null, 'unsupported', [], [
                 'status' => 'unsupported',
                 'answer' => 'That question does not match an approved reporting tool. Try one of the example questions.',
@@ -204,10 +223,221 @@ class ManagementAssistantService
             'assumptions' => $result['assumptions'] ?? [],
             'limitations' => $result['limitations'] ?? [],
             'warnings' => $result['warnings'] ?? [],
+            // Present only for a follow-up; it states whether a comparison was
+            // actually measured or is unavailable, so no figure is ever implied.
+            'comparison' => $result['comparison'] ?? null,
             'provider' => $provider,
             'prompt_injection_flagged' => $inspection['prompt_injection'],
             'duration_ms' => $duration,
             'created_at' => $exchange->created_at?->toDateTimeString(),
+        ];
+    }
+
+    /**
+     * Resolve a follow-up against the previous answer in the caller's own
+     * history.
+     *
+     * The previous answer's tool is the only tool a follow-up may use, and it
+     * is re-executed through the registry, which re-checks authorization. A
+     * comparison is reported as measured only when that tool actually returned
+     * figures for the comparison window; otherwise it is reported as
+     * unavailable and no figure is produced.
+     *
+     * @param  mixed  $history
+     * @return array{tool:string,status:string,params:array<string,mixed>,result:array<string,mixed>}|null
+     */
+    private function followUp(User $user, string $question, mixed $history): ?array
+    {
+        if (! is_array($history) || $history === []) {
+            return null;
+        }
+
+        /** @var array<string, mixed>|null $previous */
+        $previous = null;
+
+        foreach (array_reverse($history) as $entry) {
+            if (is_array($entry) && is_string($entry['tool'] ?? null) && (string) $entry['tool'] !== '') {
+                $previous = $entry;
+                break;
+            }
+        }
+
+        if ($previous === null) {
+            return null;
+        }
+
+        $tool = (string) $previous['tool'];
+
+        // Culinary answers are resolved by the culinary workspace itself, and a
+        // history entry may only name a tool that is actually on the allowlist.
+        if (str_starts_with($tool, 'culinary.') || ! array_key_exists($tool, $this->registry->tools())) {
+            return null;
+        }
+
+        $lower = strtolower($question);
+
+        $wantsComparison = str_contains($lower, 'compare') || str_contains($lower, 'versus')
+            || str_contains($lower, ' vs ') || str_contains($lower, 'last week') || str_contains($lower, 'last month');
+        $wantsAdvice = str_contains($lower, 'what should') || str_contains($lower, 'do next')
+            || str_contains($lower, 'next step') || str_contains($lower, 'action plan') || str_contains($lower, 'recommend');
+        $wantsExplanation = str_contains($lower, 'explain') || str_contains($lower, 'what caused') || str_contains($lower, 'why');
+
+        if (! $wantsComparison && ! $wantsAdvice && ! $wantsExplanation) {
+            return null;
+        }
+
+        if ($wantsComparison) {
+            return $this->comparisonFollowUp($user, $tool, $previous);
+        }
+
+        return $this->explanationFollowUp($tool, $previous, $wantsAdvice);
+    }
+
+    /**
+     * Re-run the previous approved tool for last week and report whether the
+     * comparison was actually measured.
+     *
+     * @param  array<string, mixed>  $previous
+     * @return array{tool:string,status:string,params:array<string,mixed>,result:array<string,mixed>}
+     */
+    private function comparisonFollowUp(User $user, string $tool, array $previous): array
+    {
+        $timezone = (string) config('app.timezone', 'Africa/Accra');
+        $lastWeek = CarbonImmutable::now($timezone)->subWeek();
+
+        $params = [
+            'preset' => 'custom',
+            'from' => $lastWeek->startOfWeek(CarbonImmutable::MONDAY)->toDateString(),
+            'to' => $lastWeek->endOfWeek(CarbonImmutable::SUNDAY)->toDateString(),
+            'horizon_days' => 14,
+        ];
+
+        $previousSide = [
+            'period' => is_array($previous['period'] ?? null) ? $previous['period'] : null,
+            'figures' => is_array($previous['figures'] ?? null) ? $previous['figures'] : [],
+        ];
+
+        $result = $this->registry->execute($user, $tool, $params);
+        $outcome = (string) ($result['status'] ?? 'unsupported');
+
+        if ($outcome === 'denied') {
+            return [
+                'tool' => $tool,
+                'status' => 'denied',
+                'params' => $params,
+                'result' => [
+                    'status' => 'denied',
+                    'answer' => 'You do not have permission to run the '.$tool.' tool for the comparison period, so no comparison is shown.',
+                    'figures' => [],
+                    'currency' => 'GHS',
+                    'period' => null,
+                    'sources' => [],
+                    'basis' => ['A comparison re-runs the previous approved tool; your permissions did not allow it.'],
+                    'assumptions' => [],
+                    'limitations' => ['No comparison figure is estimated or inferred.'],
+                    'warnings' => [],
+                    'comparison' => [
+                        'status' => 'denied',
+                        'tool' => $tool,
+                        'basis' => 'not_measured',
+                        'previous' => $previousSide,
+                        'current' => null,
+                    ],
+                ],
+            ];
+        }
+
+        if ($outcome !== 'ok') {
+            return [
+                'tool' => $tool,
+                'status' => 'insufficient_data',
+                'params' => $params,
+                'result' => [
+                    'status' => 'insufficient_data',
+                    'answer' => 'A comparison needs a measured result from the '.$tool.' tool for last week, and that tool returned no usable figures for that period. No comparison figure is shown because none was calculated.',
+                    'figures' => [],
+                    'currency' => 'GHS',
+                    'period' => is_array($result['period'] ?? null) ? $result['period'] : null,
+                    'sources' => [],
+                    'basis' => ['The same approved tool was run for last week and did not produce a comparable result.'],
+                    'assumptions' => [],
+                    'limitations' => ['No comparison figure is estimated, projected or inferred.'],
+                    'warnings' => is_array($result['warnings'] ?? null) ? $result['warnings'] : [],
+                    'comparison' => [
+                        'status' => 'unavailable',
+                        'tool' => $tool,
+                        'basis' => 'not_measured',
+                        'previous' => $previousSide,
+                        'current' => null,
+                    ],
+                ],
+            ];
+        }
+
+        $result['basis'] = array_merge(
+            ['The comparison re-runs the same approved tool ('.$tool.') for last week, so both figures are measured rather than estimated.'],
+            is_array($result['basis'] ?? null) ? $result['basis'] : [],
+        );
+        $result['comparison'] = [
+            'status' => 'measured',
+            'tool' => $tool,
+            'basis' => 'measured_by_same_tool',
+            'previous' => $previousSide,
+            'current' => [
+                'period' => is_array($result['period'] ?? null) ? $result['period'] : null,
+                'figures' => is_array($result['figures'] ?? null) ? $result['figures'] : [],
+            ],
+        ];
+
+        return ['tool' => $tool, 'status' => 'answered', 'params' => $params, 'result' => $result];
+    }
+
+    /**
+     * Explain or advise on the previous answer without running a new query.
+     *
+     * @param  array<string, mixed>  $previous
+     * @return array{tool:string,status:string,params:array<string,mixed>,result:array<string,mixed>}
+     */
+    private function explanationFollowUp(string $tool, array $previous, bool $wantsAdvice): array
+    {
+        $previousAnswer = trim((string) ($previous['answer'] ?? ''));
+        $period = is_array($previous['period'] ?? null) ? trim((string) ($previous['period']['label'] ?? '')) : '';
+        $figures = is_array($previous['figures'] ?? null) ? $previous['figures'] : [];
+
+        $summary = [
+            'Your previous answer came from the '.$tool.' tool'.($period !== '' ? ' for '.$period : '').'.',
+            $previousAnswer !== '' ? 'It reported: '.Str::limit($previousAnswer, 600, '…') : null,
+            $wantsAdvice
+                ? 'Advisory next steps: confirm those figures against the underlying report, concentrate on the largest deviation it shows, and set one measurable target for the next period. This assistant cannot change a price, menu, recipe, stock level or order.'
+                : 'Re-read that answer with its calculation basis before acting on it.',
+        ];
+
+        return [
+            'tool' => $tool,
+            'status' => 'answered',
+            'params' => [],
+            'result' => [
+                'status' => 'ok',
+                'answer' => implode(' ', array_filter($summary)),
+                'figures' => $figures,
+                'currency' => 'GHS',
+                'period' => is_array($previous['period'] ?? null) ? $previous['period'] : null,
+                'sources' => [],
+                'basis' => ['Follow-up on your previous answer; no new query was run.'],
+                'assumptions' => [],
+                'limitations' => ['Advisory guidance derived from the previous measured answer — it is not a new measurement.'],
+                'warnings' => [],
+                'comparison' => [
+                    'status' => 'not_requested',
+                    'tool' => $tool,
+                    'basis' => 'previous_answer_only',
+                    'previous' => [
+                        'period' => is_array($previous['period'] ?? null) ? $previous['period'] : null,
+                        'figures' => $figures,
+                    ],
+                    'current' => null,
+                ],
+            ],
         ];
     }
 
