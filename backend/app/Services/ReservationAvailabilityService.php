@@ -319,8 +319,11 @@ class ReservationAvailabilityService
                 $dates[$cursor->toDateString()] = ['status' => 'available', 'booking_count' => 0];
                 continue;
             }
+            // Allocations are stored at minute precision, so a booking that runs
+            // to the final minute of the date covers the whole day even though
+            // the stored end is 23:59 rather than the day's last microsecond.
             $fullyBooked = $overlaps->contains(fn (ReservationAllocation $allocation) => CarbonImmutable::instance($allocation->starts_at)->lessThanOrEqualTo($dayStart)
-                && CarbonImmutable::instance($allocation->ends_at)->greaterThanOrEqualTo($dayEnd));
+                && CarbonImmutable::instance($allocation->ends_at)->greaterThanOrEqualTo($dayEnd->startOfMinute()));
             $dates[$cursor->toDateString()] = [
                 'status' => $fullyBooked ? 'fully_booked' : 'partially_booked',
                 'booking_count' => $overlaps->count(),
