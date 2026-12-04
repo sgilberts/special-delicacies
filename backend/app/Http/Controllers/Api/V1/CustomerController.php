@@ -53,6 +53,26 @@ class CustomerController extends Controller
             return response()->json(['success' => false, 'message' => 'An account with those contact details already exists.'], 409);
         }
 
+        // Staff notification centre: a registration is inbound CRM work. The
+        // customer record itself is never altered by this notification.
+        try {
+            app(\App\Services\StaffNotificationService::class)->dispatch([
+                'category' => \App\Models\StaffNotification::CATEGORY_CUSTOMER,
+                'event' => 'customer.registered',
+                'title' => 'New customer registered — '.$customer->name,
+                'body' => 'A new customer account has been created.',
+                'subject' => $customer,
+                'reference' => $customer->name,
+                'action_path' => '/admin/customers?customer='.$customer->id,
+                'action_label' => 'View Customer',
+                'customer_id' => $customer->id,
+                'permission' => 'customers.view',
+                'dedupe_key' => 'customer.'.$customer->id.'.registered',
+            ]);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
         return response()->json(['success' => true, 'message' => 'Customer account created.', 'data' => [
             'token' => $token,
             'customer' => $this->customerData($customer),

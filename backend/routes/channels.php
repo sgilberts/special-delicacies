@@ -193,3 +193,16 @@ Broadcast::channel('delivery.operations', function (User $user) {
 Broadcast::channel('delivery.driver.{userId}', function (User $user, int $userId) {
     return app(\App\Services\Delivery\DeliveryChannelAccess::class)->driver($user, $userId);
 });
+
+// Notification centres. Each recipient has a private channel of their own: the
+// signed-in staff member or customer, and nobody else. Only an identifier and an
+// unread count are broadcast on it.
+Broadcast::channel('staff.notifications.{userId}', function (User $user, int $userId) {
+    return $user->is_active && (int) $user->id === $userId;
+});
+
+Broadcast::channel('customer.notifications.{customerId}', function ($user, int $customerId) {
+    return $user instanceof \App\Models\Customer
+        && $user->is_active
+        && (int) $user->id === $customerId;
+});

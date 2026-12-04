@@ -4,7 +4,7 @@
 **Date:** 2026-12-03
 **Branch:** `full-stack-enhancements`
 **Baseline commit:** `07acdb0965` — *Add implementation report for password and tracking enhancements*
-**Status:** Implementation complete and automatically tested. Live provider delivery is **NOT VERIFIED** — no real SMTP, Arkesel or Hubtel credentials exist in this environment.
+**Status:** Implementation complete and automatically tested. A real-provider acceptance run was executed on 2026-12-04 (section 25): SMTP transport, the administrator configuration surface, the end-to-end email recovery workflow and every OTP security control were exercised successfully. Arkesel and Hubtel credentials were **not** available, so provider acceptance and real recipient delivery for both SMS providers remain **NOT VERIFIED**. Final classification: **CONDITIONALLY READY FOR OWNER REVIEW**.
 
 ---
 
@@ -307,3 +307,231 @@ No merge, deploy or pull-request merge occurred. The work remains on the `full-s
 | Credential encryption and masking | **IMPLEMENTED** · **AUTOMATED TEST VERIFIED** |
 | Admin UI and delivery monitoring | **IMPLEMENTED** · **BROWSER VERIFIED** |
 | End-to-end recovery with live providers | **NOT VERIFIED** (requires owner credentials) |
+
+---
+
+# 25. Acceptance run — real-provider configuration and delivery verification
+
+**Run date:** 2026-12-04, 04:00–04:50 UTC
+**Purpose:** Prove a real recovery code reaches a controlled recipient through each configured provider and that the complete password-reset workflow succeeds.
+
+## 25.1 Starting repository and PR state
+
+| Item | Value |
+|---|---|
+| Branch | `verify-otp-delivery` |
+| HEAD | `37c7fac` — *Merge pull request #51 from sgilberts/full-stack-enhancements* |
+| Working tree | Clean (0 modified files) before and after this run |
+| PR #51 | **MERGED before this run started** — merged 2026-12-04T03:59:57Z, head `full-stack-enhancements` → base `main`, `https://github.com/sgilberts/special-delicacies/pull/51` |
+| PR #51 merge performed by this run | **No.** The merge already existed when the run began; no merge action was taken here. |
+
+The implementation described in sections 3–13 was confirmed present in the checked-out source (communication settings service, Hubtel and configured-SMS adapters, admin controller, admin UI component, migration, and `CommunicationSettingsTest`).
+
+## 25.2 Files changed during this acceptance step
+
+Only this report. **No application source, configuration, migration or test file was modified.** The SMTP transport test used a temporary local SMTP server and a temporary CORS-enabled mailbox reader, both removed after the run; neither is part of the repository or the environment configuration.
+
+## 25.3 Credentials available
+
+| Provider | Credentials present | Result |
+|---|---|---|
+| SMTP (external provider) | None | Transport path verified against a **local** SMTP server only |
+| Arkesel | None | Provider acceptance and real delivery **NOT VERIFIED** |
+| Hubtel | None | Provider acceptance and real delivery **NOT VERIFIED** |
+
+`/run/base44/app.env` contains only the platform-injected `RENDER_SERVICE_ID`; no provider credential exists in this environment. No credential was invented, guessed or searched for, and none was written to any file, log or report.
+
+## 25.4 Administrator configuration acceptance
+
+Exercised against the running application (API + browser) as the seeded development super administrator.
+
+| # | Check | Result |
+|---|---|---|
+| 1 | Password-recovery delivery settings page opens | **Passed** — `/admin/settings` renders “Password recovery delivery” (desktop + mobile, no horizontal overflow, 0 console errors) |
+| 2 | SMTP settings can be saved | **Passed** — host, port, encryption, username, sender address/name persisted |
+| 3 | Arkesel settings can be saved | **Passed** — enable flag, sender ID and sandbox flag persist (no key to store) |
+| 4 | Hubtel settings can be saved | **Passed** — enable flag and sender ID persist (no credentials to store) |
+| 5 | Saved credentials remain masked | **Passed** — API returns only `*_configured` booleans (0 raw secret values in the payload); the secret input renders empty with “Leave blank to keep current” |
+| 6 | Non-secret settings displayed correctly | **Passed** — SMTP host/port/encryption, sender identity, mode and provider all read back correctly |
+| 7 | Recovery channel mode can be changed | **Passed** — changed to SMS-only, saved, reloaded, restored to email-only |
+| 8 | Preferred SMS provider can be changed | **Passed** — changed to Hubtel, saved, reloaded, restored to Arkesel |
+| 9 | Disabled channels are respected | **Passed** — SMS-only mode with no enabled provider: generic `202`, **no delivery attempted**, `password_recovery_channel_unavailable` recorded |
+| 10 | Missing provider configuration reported accurately | **Passed** — “Test Arkesel” with no provider configured returns a failure message, not success |
+| 11 | Invalid configuration does not produce fake success | **Passed** — the unconfigured mailer/SMS adapter path returns an explicit failure and writes a `failed` delivery row |
+| 12 | Unauthorised administrators cannot modify settings | **Passed** — waiter account: `GET` and `PUT` both `403`; no RBAC change was made |
+
+## 25.5 SMTP delivery test
+
+A temporary local SMTP server was used because no external mailbox credentials exist. This proves the application’s SMTP transport, authentication-free relay, sender identity and message formatting; it is **not** external provider delivery.
+
+| Item | Value |
+|---|---|
+| Test timestamp | 2026-12-04 ~04:10 UTC |
+| SMTP target | Local SMTP server on the Compose network, port 1025, no TLS |
+| Recipient (masked) | `o***@example.test` |
+| Application-side result | `success: true` — “The SMTP server accepted the test message.” |
+| Actual receipt | **Received** — message present in the SMTP server inbox, subject “Special Delicacies — SMTP test”, from `recovery@special-delicacies.test` |
+| Sender identity | Correct (configured sender address and display name) |
+| Formatting | Plain-text test message; the recovery email itself is branded HTML with the code block, reset link, purpose, expiry, request reference and security notice |
+| OTP in response/logs | None — the test message carries no OTP; no recovery code appears in API responses or logs |
+| Failure reporting | **Passed** — with email delivery disabled the control returns a “not configured” failure |
+
+Classification: SMTP **IMPLEMENTED · AUTOMATED TEST VERIFIED · TRANSPORT VERIFIED AGAINST A LOCAL SMTP SERVER · REAL PROVIDER RECIPIENT DELIVERY NOT VERIFIED**.
+
+## 25.6 Arkesel SMS delivery test
+
+**Not executed — credentials unavailable.** No API key or approved sender ID exists in this environment, and none was invented. The administrator test-SMS control was exercised in its unconfigured state and correctly returned a failure instead of a fake success. Adapter request shape, provider rejection and timeout handling are covered by automated tests.
+
+| Item | Value |
+|---|---|
+| Test timestamp | n/a |
+| Provider | Arkesel |
+| Recipient (masked) | n/a — no message sent |
+| Provider reference | n/a |
+| Provider acceptance | **NOT VERIFIED** |
+| Real recipient receipt | **NOT VERIFIED** |
+
+Classification: Arkesel **IMPLEMENTED · AUTOMATED TEST VERIFIED · PROVIDER ACCEPTANCE NOT VERIFIED · REAL RECIPIENT DELIVERY NOT VERIFIED**.
+
+## 25.7 Hubtel SMS delivery test
+
+**Not executed — credentials unavailable.** Same treatment as Arkesel: no client ID, client secret or approved sender exists, nothing was invented, and the unconfigured control returns a failure.
+
+| Item | Value |
+|---|---|
+| Test timestamp | n/a |
+| Provider | Hubtel |
+| Recipient (masked) | n/a — no message sent |
+| Provider reference | n/a |
+| Provider acceptance | **NOT VERIFIED** |
+| Real recipient receipt | **NOT VERIFIED** |
+
+Classification: Hubtel **IMPLEMENTED · AUTOMATED TEST VERIFIED · PROVIDER ACCEPTANCE NOT VERIFIED · REAL RECIPIENT DELIVERY NOT VERIFIED**.
+
+## 25.8 End-to-end password recovery
+
+A dedicated synthetic customer (`a***@example.test`, verified email and phone, masked) was created in the isolated sandbox database. No ordinary customer account and no production data was used.
+
+### A. Email-only recovery — **PASSED (API and browser UI)**
+
+| Step | Result |
+|---|---|
+| Mode configured | Email-only |
+| Request through the public recovery page | Generic `202` message shown |
+| Message delivered | Received by the controlled mailbox, subject “Reset your Special Delicacies password”, correct sender |
+| Code and request reference | Delivered in the message (six-digit code + 48-character reference); neither is returned by the API |
+| OTP entered through the recovery UI | **Passed** — reference + code entered on “Choose a new password”; success message “Password reset successfully” |
+| Sign in with the new password | **Passed** — landed on `/account` with the customer session created |
+| Old password rejected | **Passed** — “Invalid credentials. Check your email or telephone number and password.” |
+
+### B. SMS-only recovery (Arkesel) — **NOT VERIFIED**
+
+Requires Arkesel credentials. Channel selection was verified (SMS-only with no provider configured attempts no delivery and records `password_recovery_channel_unavailable`), but no code could be sent or received.
+
+### C. SMS-only recovery (Hubtel) — **NOT VERIFIED**
+
+Same blocker as B.
+
+### D. Email-and-SMS recovery — **AUTOMATED TEST VERIFIED, live delivery NOT VERIFIED**
+
+The automated suite proves one six-digit code is generated and delivered to both channels with each outcome recorded separately, and that the code cannot be reused. Live delivery of that single code to both controlled recipients could not be executed without SMS credentials.
+
+### E. Automatic verified-channel recovery — **PASSED for the email path, SMS path blocked by credentials**
+
+| Account state | Expected | Observed |
+|---|---|---|
+| Email verified + phone verified | Email used (email preferred) | Email delivered, `accepted` row recorded |
+| Email verified + phone unverified | Email used | Covered by the automated suite |
+| Email unverified + phone verified | SMS only; no delivery when no provider is configured | Generic `202`, no delivery attempted, `password_recovery_channel_unavailable` recorded |
+| Both unverified | No delivery | Generic `202`, no delivery attempted, event recorded |
+
+Unverified contact methods never received a code.
+
+## 25.9 Security and failure acceptance
+
+| Control | Result |
+|---|---|
+| Expired OTP rejected | **Passed** — challenge expired in the database, correct code then `422` |
+| OTP reuse rejected | **Passed** — second use of a consumed code `422` |
+| Invalid OTP rejected | **Passed** — `422` with a generic message |
+| Attempt limit enforced | **Passed** — five wrong attempts then the correct code `422` |
+| Resend cooldown enforced | **Passed** — a second request inside 60 s created no new challenge (generic `202`) |
+| Rate limiting | **Passed** — sixth request for the same identifier `429`; reset route `429` once its per-minute budget was exhausted; customer login throttle also observed |
+| Account enumeration resistance | **Passed** — known and unknown accounts return the identical generic `202` |
+| Disabled provider handling | **Passed** — no delivery attempted, audit event recorded, generic response |
+| Missing credentials handling | **Passed** — test controls report failure; no fake success |
+| Provider timeout handling | **Passed (automated)** — `Http::fake` timeout raises `OtpDeliveryUnavailable` |
+| Provider rejection handling | **Passed (automated)** — non-2xx / non-success payload raises `OtpDeliveryUnavailable` |
+| Partial email/SMS delivery failure | **Passed (automated)** — each channel records its own outcome |
+| Customer/staff authentication separation | **Passed** — customer token on an admin endpoint `401`; staff login with customer credentials `422` |
+| Session invalidation after reset | **Passed** — existing token `200` before reset, `401` after |
+| Audit history | **Passed** — `password_recovery_requested` (9), `password_recovery_code_rejected` (10), `password_recovery_completed` (4), `password_recovery_channel_unavailable` (3) |
+
+Browser success messages were never used as a substitute for backend verification: every UI result above was paired with an API or database read.
+
+## 25.10 OTP and secret exposure checks
+
+| Surface | Result |
+|---|---|
+| API responses | No OTP, challenge secret or token returned |
+| Application logs | 0 matches for recovery-code patterns |
+| Database | `secret_hash` and `otp_hash` are bcrypt hashes (`$2y$12$…`, 60 chars); no plaintext code column |
+| Delivery log | Columns are channel, provider, purpose, `recipient_hash`, status, failure category, provider reference, meta — no OTP, no full recipient (reference is a 12-character hash prefix) |
+| Browser console | 0 errors during the flows |
+| Report / screenshots | No OTP value recorded |
+
+## 25.11 Automated test results
+
+| Run | Command | Result |
+|---|---|---|
+| Focused, in-memory SQLite | `php artisan test --filter=CommunicationSettingsTest` | **16 passed, 82 assertions, 0 failed** |
+| Focused, MySQL 8.4 | `BASE44_MYSQL_TEST_DATABASE=special_delicacies_mysql_test vendor/bin/phpunit -c phpunit.mysql.xml --no-coverage --filter CommunicationSettingsTest` | **16 passed, 82 assertions, 0 failed** |
+| Full backend suite, in-memory SQLite | `vendor/bin/phpunit --no-coverage` | **1180 tests, 7177 assertions, 7 skipped, 0 failed** |
+
+Environment: Laravel 13.43.0, PHP in the `api` container, MySQL 8.4 (disposable `special_delicacies_mysql_test`) for the MySQL run and in-memory SQLite for the suite. The SQLite run is not presented as evidence of MySQL concurrency or locking behaviour.
+
+**Test database isolation:** `tests/TestCase.php` forces `APP_ENV=testing` and SQLite for the default suite, and refuses any MySQL run whose database name is not a disposable `special_delicacies_*_test` database; the protected `special_delicacies_db` is on that deny-list. The MySQL run used `special_delicacies_mysql_test` only.
+
+## 25.12 Cleanup
+
+All synthetic customers, their challenges, security events and delivery rows were deleted, and the temporary communication settings were removed, restoring the application to its prior unconfigured state (0 customers added, 0 stored communication settings, 0 delivery rows). The temporary local SMTP server and mailbox reader were removed. No test record remains.
+
+## 25.13 Known limitations
+
+- Real SMTP, Arkesel and Hubtel delivery require owner-supplied credentials and an approved sender ID entered in **Admin → Settings → Password recovery delivery**.
+- SMTP “accepted” means the server accepted the message, not that it reached an inbox; only a delivery receipt can prove handset/inbox delivery.
+- No provider reference exists for this run because no live provider request was made.
+
+## 25.14 Confirmations
+
+- **No secret was committed** to the repository or written to any report, log or screenshot.
+- **The protected owner database was not accessed.** Only the isolated sandbox Compose MySQL instance and the disposable MySQL test database were used.
+- **PR #51 was not merged by this run** — it was already merged before the run started, and no merge action was taken.
+- **No deployment occurred.**
+
+## 25.15 Final acceptance classification
+
+| Integration | Classification |
+|---|---|
+| SMTP adapter, settings and transport | **IMPLEMENTED · AUTOMATED TEST VERIFIED · TRANSPORT VERIFIED (LOCAL SMTP)** · real provider delivery **NOT VERIFIED** |
+| Arkesel adapter and settings | **IMPLEMENTED · AUTOMATED TEST VERIFIED** · provider acceptance **NOT VERIFIED** · real delivery **NOT VERIFIED** |
+| Hubtel adapter and settings | **IMPLEMENTED · AUTOMATED TEST VERIFIED** · provider acceptance **NOT VERIFIED** · real delivery **NOT VERIFIED** |
+| Recovery channel policy | **IMPLEMENTED · AUTOMATED TEST VERIFIED · BROWSER/API VERIFIED** |
+| OTP lifecycle and security controls | **IMPLEMENTED · AUTOMATED TEST VERIFIED · API/UI VERIFIED** |
+| Credential encryption and masking | **IMPLEMENTED · AUTOMATED TEST VERIFIED · API/UI VERIFIED** |
+| Admin UI and delivery monitoring | **IMPLEMENTED · BROWSER VERIFIED (desktop + mobile)** |
+| Email end-to-end recovery | **VERIFIED** (local SMTP transport) |
+| SMS end-to-end recovery | **NOT VERIFIED** (owner credentials outstanding) |
+
+## CONDITIONALLY READY FOR OWNER REVIEW
+
+Implementation, automated tests, the administrator configuration surface, the end-to-end email recovery workflow and every OTP security control pass. One or more provider credentials — Arkesel and Hubtel, plus an external SMTP mailbox for real inbox delivery — remain outstanding, so real recipient delivery for those integrations is not evidenced.
+
+### Exact configuration needed from the owner
+
+1. **SMTP:** host, port, encryption (TLS/SSL/none), username, password, sender email address and sender name for a real mailbox on the sender domain.
+2. **Arkesel:** API key and approved sender ID (and sandbox flag if testing against the Arkesel sandbox).
+3. **Hubtel:** client ID, client secret and approved sender ID.
+4. One owner-controlled mailbox and one owner-controlled Ghana mobile number to receive the acceptance test messages.
+
+Enter them in **Admin → Settings → Password recovery delivery**, save, then use “Send test email”, “Test Arkesel” and “Test Hubtel”. After that, the remaining acceptance steps are: send one test message per provider, then run the SMS-only (Arkesel and Hubtel), email-and-SMS, and automatic SMS-path workflows against a controlled synthetic account.

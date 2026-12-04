@@ -3,9 +3,11 @@ import api from "@/lib/api";
 import type { CateringRequestRecord } from "@/types/api";
 import { formatCedis } from "@/lib/hospitality";
 import { PageHeader, Panel, StatusPill, TableShell, Td, Th } from "@/components/inventory/InventoryUi";
+import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 export default function AdminCateringPage() {
   const [requests, setRequests] = useState<CateringRequestRecord[]>([]);
+  const focusedId = useFocusHighlight("request");
 
   useEffect(() => {
     api.get<{ data: CateringRequestRecord[] }>("/admin/catering/requests").then((res) => setRequests(res.data.data || []));
@@ -29,7 +31,11 @@ export default function AdminCateringPage() {
             </thead>
             <tbody className="divide-y divide-[var(--color-border)]">
               {requests.map((c) => (
-                <tr key={c.id} className="hover:bg-[var(--color-surface-secondary)]/50">
+                <tr
+                  key={c.id}
+                  data-focus-record={c.id}
+                  className={`hover:bg-[var(--color-surface-secondary)]/50 ${focusRowClass(focusedId, c.id)}`}
+                >
                   <Td className="font-mono text-xs font-bold">{c.reference}</Td>
                   <Td>
                     <p className="font-semibold">{c.contact_name}</p>
@@ -54,7 +60,11 @@ export default function AdminCateringPage() {
 
         <div className="space-y-3 md:hidden">
           {requests.map((c) => (
-            <div key={c.id} className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5 space-y-2">
+            <div
+              key={c.id}
+              data-focus-record={c.id}
+              className={`rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5 space-y-2 ${focusRowClass(focusedId, c.id)}`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-mono text-xs font-bold text-[var(--color-accent)]">{c.reference}</p>

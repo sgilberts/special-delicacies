@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { useConfirm, usePrompt } from "@/components/ui/ConfirmDialog";
+import { useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 type Payer = { type: string; id: number; name: string };
 type Refund = {
@@ -33,6 +34,7 @@ export default function AdminRefundsPage() {
   const canApprove = isSuperAdmin || permissions.includes("financials.refunds.approve");
 
   const [refunds, setRefunds] = useState<Refund[]>([]);
+  const focusedRefundId = useFocusHighlight("refund");
   const [payments, setPayments] = useState<Payment[]>([]);
   const [detail, setDetail] = useState<RefundDetail | null>(null);
   const [paymentId, setPaymentId] = useState<number | null>(null);
@@ -52,6 +54,13 @@ export default function AdminRefundsPage() {
   }, [canView, canInitiate]);
 
   useEffect(() => { void refresh().catch(() => setError("Refund information could not be loaded.")); }, [refresh]);
+
+  // A notification's contextual action opens the exact refund record.
+  useEffect(() => {
+    if (!focusedRefundId || !canView) return;
+    openDetail(focusedRefundId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedRefundId, canView]);
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true); setError(""); setMessage("");

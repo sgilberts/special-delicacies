@@ -473,3 +473,19 @@ pm run lint):** 0 errors.
 - Browser: signed in as a disposable super-admin and a disposable customer. All five admin pages and all three customer pages rendered with the expected content (rate `10.0000` with its previous→new history, the L8 redemption banner, segment counts, consent and feedback forms), no console errors, no horizontal overflow at the mobile viewport. Writing actions and non-super-admin grant visibility were covered by feature tests only.
 - Cleanup: the earlier acceptance voucher, campaign, feedback, loyalty entries, orders and receipts and the temporary acceptance accounts were deleted, together with this run's disposable accounts; the disposable MySQL schemas were dropped. `special_delicacies` keeps only seeded staff users and the seeded categories.
 
+
+---
+
+## Phase 25 — Staff and Customer Notification Centre
+
+**Status:** implemented and verified; **not accepted** — owner review outstanding
+**Completion Date:** 2026-12-04
+
+- One additive migration creates `staff_notifications`; no existing table, column or record is altered. `StaffNotificationService` records a notification per eligible staff member (fan-out keyed to module permissions) and `LifecycleNotifier` records the customer-facing counterpart for order, reservation, catering, corporate, school, document, payment, refund, customer and support events. The business record stays authoritative: deleting a notification never changes the order, invoice, booking or receipt it describes.
+- Admin endpoints (`/admin/notifications`) and customer endpoints (`/customer/notifications`) are scoped to the signed-in owner; a staff member cannot read or delete another staff member's row, and a customer cannot read another customer's row. Reverb private channels (`staff.notifications.{user}`, `customer.notifications.{customer}`) push creation and deletion to open consoles.
+- Frontend: an admin bell with an unread count, `/admin/notifications` list with category and unread filters, bulk read and delete, `/admin/notifications/{id}` detail, and the matching customer centre and detail pages. Contextual actions deep-link to the related record; the owning list highlights the row through `useFocusHighlight`.
+- **Defect found and fixed during acceptance:** notification deep links are stored as `/track-order?order_number=…`, but `OrderTrackingPage` only read `?order=` (the parameter every public link uses), so the action landed on an empty tracking form. The page now accepts both parameters; existing public links are unchanged.
+- Verification: `NotificationDetailAndDeletionTest` covers ownership isolation, fan-out, deduplication, read state, deletion and the deep-link paths. Full backend suite **1184 tests / 7245 assertions / 7 skipped / 0 failures**. Frontend: `npm run lint` 0 errors (157 warnings), `npx tsc --noEmit -p tsconfig.app.json` clean, `npm run test:notifications` 11 pass.
+- Browser (customer journey, disposable customer and order): sign-in, the centre listing the unread order notification with its unread count, opening the detail (which marks it read), the "View Order" action resolving the order on the tracking page, deleting the notification through the confirmation dialog, and the empty "You are all caught up." state. The order remained trackable after the notification was deleted. No console errors.
+- Not automatically verified in the browser: real-time delivery over Reverb (the sandbox runs the `log` broadcast driver; covered by channel tests) and a second concurrent staff session seeing a deletion appear.
+- Cleanup: the disposable staff account, customer, order, notification and preference rows created for acceptance were deleted; `special_delicacies` is back to its seeded staff users with no orders, customers or notifications.

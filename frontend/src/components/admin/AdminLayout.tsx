@@ -20,6 +20,7 @@ import { assetUrl } from "@/lib/assetUrl";
 import { cachedGet } from "@/lib/api";
 import { getSpiceTileAccent } from "@/lib/hospitality";
 import ProfileMenu from "./ProfileMenu";
+import AdminNotificationBell from "./AdminNotificationBell";
 import AppearanceCustomizer from "./AppearanceCustomizer";
 import FullscreenToggle from "./FullscreenToggle";
 import { headerControlClass } from "./headerControlStyles";
@@ -217,6 +218,7 @@ export default function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-2">
+            <AdminNotificationBell />
             <ThemeToggle />
             <button
               type="button"

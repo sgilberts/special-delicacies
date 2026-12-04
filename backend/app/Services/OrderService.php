@@ -319,6 +319,25 @@ class OrderService
                 report($e);
             }
 
+            // Staff notification centre: a new order is inbound work for the desk.
+            try {
+                app(\App\Services\StaffNotificationService::class)->dispatch([
+                    'category' => \App\Models\StaffNotification::CATEGORY_ORDER,
+                    'event' => 'order.placed',
+                    'title' => 'New order — '.$createdOrder->order_number,
+                    'body' => 'A new order has been placed and is awaiting confirmation.',
+                    'subject' => $createdOrder,
+                    'reference' => $createdOrder->order_number,
+                    'action_path' => '/admin/orders?order='.$createdOrder->id,
+                    'action_label' => 'View Order',
+                    'customer_id' => $createdOrder->customer_id,
+                    'permission' => 'orders.view',
+                    'dedupe_key' => 'order.'.$createdOrder->id.'.placed',
+                ]);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+
             return $createdOrder;
         } catch (QueryException $e) {
             // If duplicate key error caught on race condition with explicit key, gracefully return the existing order

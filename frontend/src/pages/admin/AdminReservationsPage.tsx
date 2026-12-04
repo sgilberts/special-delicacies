@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import api from "@/lib/api";
 import type { ReservationRecord } from "@/types/api";
 import { PageHeader, Panel, StatusPill, TableShell, Td, Th } from "@/components/inventory/InventoryUi";
+import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 const RESERVATION_STATUSES = ["pending", "confirmed", "seated", "completed", "cancelled", "no_show"] as const;
 
 export default function AdminReservationsPage() {
   const [rows, setRows] = useState<ReservationRecord[]>([]);
+  const focusedId = useFocusHighlight("reservation");
 
   const load = async () => {
     const res = await api.get<{ data: ReservationRecord[] }>("/admin/reservations");
@@ -43,7 +45,11 @@ export default function AdminReservationsPage() {
             </thead>
             <tbody className="divide-y divide-[var(--color-border)]">
               {rows.map((r) => (
-                <tr key={r.id} className="hover:bg-[var(--color-surface-secondary)]/50">
+                <tr
+                  key={r.id}
+                  data-focus-record={r.id}
+                  className={`hover:bg-[var(--color-surface-secondary)]/50 ${focusRowClass(focusedId, r.id)}`}
+                >
                   <Td className="font-mono text-xs font-bold">{r.reference}</Td>
                   <Td>
                     <p className="font-semibold">{r.customer_name}</p>
@@ -78,7 +84,11 @@ export default function AdminReservationsPage() {
 
         <div className="space-y-3 md:hidden">
           {rows.map((r) => (
-            <div key={r.id} className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5 space-y-2.5">
+            <div
+              key={r.id}
+              data-focus-record={r.id}
+              className={`rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5 space-y-2.5 ${focusRowClass(focusedId, r.id)}`}
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-mono text-xs font-bold text-[var(--color-accent)]">{r.reference}</p>

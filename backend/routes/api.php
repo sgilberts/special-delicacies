@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
+use App\Http\Controllers\Api\V1\Admin\AdminNotificationController;
 use App\Http\Controllers\Api\V1\Admin\AdminCommunicationSettingsController;
 use App\Http\Controllers\Api\V1\Admin\Finance\CostCentreController;
 use App\Http\Controllers\Api\V1\Admin\Finance\CustomerCreditLimitController;
@@ -195,7 +196,10 @@ Route::prefix('v1')->group(function () {
         Route::patch('/notifications/preferences', [CustomerNotificationController::class, 'updatePreferences'])->middleware('throttle:30,1');
         Route::get('/notifications', [CustomerNotificationController::class, 'index']);
         Route::post('/notifications/read-all', [CustomerNotificationController::class, 'markAllRead'])->middleware('throttle:60,1');
+        Route::post('/notifications/bulk-delete', [CustomerNotificationController::class, 'bulkDestroy'])->middleware('throttle:30,1');
+        Route::get('/notifications/{notification}', [CustomerNotificationController::class, 'show'])->whereNumber('notification');
         Route::post('/notifications/{notification}/read', [CustomerNotificationController::class, 'markRead'])->whereNumber('notification')->middleware('throttle:120,1');
+        Route::delete('/notifications/{notification}', [CustomerNotificationController::class, 'destroy'])->whereNumber('notification')->middleware('throttle:60,1');
 
         // Phase 20: the customer's own loyalty balance and history, internal
         // feedback (C2: signed-in customers only) and marketing consent, which is
@@ -388,6 +392,20 @@ Route::prefix('v1')->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::post('/auth/profile', [AuthController::class, 'updateProfile']);
+
+        // Staff notification centre. Every endpoint is scoped to the signed-in
+        // recipient by the controller; a staff member can never read or delete
+        // another staff member's notification.
+        Route::prefix('admin/notifications')->group(function () {
+            Route::get('/', [AdminNotificationController::class, 'index']);
+            Route::post('/read-all', [AdminNotificationController::class, 'markAllRead'])->middleware('throttle:60,1');
+            Route::post('/bulk-delete', [AdminNotificationController::class, 'bulkDestroy'])->middleware('throttle:30,1');
+            Route::get('/{notification}', [AdminNotificationController::class, 'show'])->whereNumber('notification');
+            Route::post('/{notification}/read', [AdminNotificationController::class, 'markRead'])
+                ->whereNumber('notification')->middleware('throttle:120,1');
+            Route::delete('/{notification}', [AdminNotificationController::class, 'destroy'])
+                ->whereNumber('notification')->middleware('throttle:60,1');
+        });
 
         Route::prefix('admin/chat')->group(function () {
             Route::get('/settings', [ChatAdminController::class, 'settings'])->middleware('permission:chat.manage_settings');

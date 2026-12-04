@@ -27,7 +27,9 @@ interface TrackPayload {
 
 export default function OrderTrackingPage() {
   const [params] = useSearchParams();
-  const [orderNumber, setOrderNumber] = useState(params.get("order") ?? "");
+  // Notification deep links carry ?order_number=, public links carry ?order=.
+  const requestedReference = params.get("order") ?? params.get("order_number") ?? "";
+  const [orderNumber, setOrderNumber] = useState(requestedReference);
   const [data, setData] = useState<TrackPayload | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -56,7 +58,7 @@ export default function OrderTrackingPage() {
   // Only look up a reference the visitor actually supplied in the URL. The old
   // page auto-searched a hardcoded example number and showed a false "not found".
   useEffect(() => {
-    const initial = params.get("order");
+    const initial = params.get("order") ?? params.get("order_number");
     if (initial?.trim()) void lookup(initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

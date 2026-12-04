@@ -135,6 +135,25 @@ class RefundService
                 'amount' => $refund->amount, 'currency' => $refund->currency, 'payment_transaction_id' => $payment->id,
             ]);
 
+            // Staff notification centre: a refund request needs a second reviewer.
+            try {
+                app(\App\Services\StaffNotificationService::class)->dispatch([
+                    'category' => \App\Models\StaffNotification::CATEGORY_REFUND,
+                    'event' => 'refund.requested',
+                    'title' => 'Refund requested — '.$refund->refund_reference,
+                    'body' => 'A refund of '.$refund->currency.' '.$refund->amount.' is awaiting review.',
+                    'subject' => $refund,
+                    'reference' => $refund->refund_reference,
+                    'action_path' => '/admin/refunds?refund='.$refund->id,
+                    'action_label' => 'View Refund',
+                    'customer_id' => $refund->customer_id,
+                    'permission' => 'financials.refunds.view',
+                    'dedupe_key' => 'refund.'.$refund->id.'.requested',
+                ]);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+
             return $refund->fresh(['payment']);
         }, 3);
     }

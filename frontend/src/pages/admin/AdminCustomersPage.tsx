@@ -6,6 +6,7 @@ import CustomerDetailModal from "@/components/admin/customers/CustomerDetailModa
 import CustomerFormModal, { type EditableCustomer } from "@/components/admin/customers/CustomerFormModal";
 import type { CustomerCapabilities } from "@/lib/customers";
 import type { CustomerSummary } from "@/types/customers";
+import { useFocusHighlight } from "@/hooks/useFocusHighlight";
 import { PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
 
 export default function AdminCustomersPage() {
@@ -24,6 +25,7 @@ export default function AdminCustomersPage() {
 
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [search, setSearch] = useState("");
+  const focusedCustomerId = useFocusHighlight("customer");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [formModal, setFormModal] = useState<{ mode: "create" | "edit"; customer?: EditableCustomer | null } | null>(null);
 
@@ -37,6 +39,11 @@ export default function AdminCustomersPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A notification's contextual action opens the exact customer profile.
+  useEffect(() => {
+    if (focusedCustomerId) setSelectedId(focusedCustomerId);
+  }, [focusedCustomerId]);
 
   return (
     <div className="space-y-6">

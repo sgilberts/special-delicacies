@@ -118,6 +118,13 @@ class LifecycleNotifier
             'email' => $catering->contact_email,
             'phone' => $catering->contact_phone,
             'dedupe_key' => 'catering.'.$catering->id.'.'.$action.'.'.($eventId ?? $to ?? 'none'),
+            ...($action === 'submitted' ? ['staff' => [
+                'permission' => 'catering.requests.view',
+                'event' => 'catering.submitted',
+                'title' => 'New catering request — '.$catering->reference,
+                'action_path' => '/admin/catering?request='.$catering->id,
+                'label' => 'View Catering Request',
+            ]] : []),
         ]);
     }
 
@@ -143,6 +150,15 @@ class LifecycleNotifier
             'phone' => $reservation->contact_phone,
             'deliver_email' => false,
             'dedupe_key' => 'reservation.'.$reservation->id.'.'.$event.'.'.substr(sha1((string) $detail), 0, 8),
+            // A booking request is inbound work for the reservations desk; the
+            // staff member's own actions (approve, decline, confirm) are not.
+            ...($event === 'submitted' ? ['staff' => [
+                'permission' => 'reservations.view',
+                'event' => 'reservation.submitted',
+                'title' => 'New reservation request — '.$reservation->reference,
+                'action_path' => '/admin/reservations?reservation='.$reservation->id,
+                'label' => 'View Reservation',
+            ]] : []),
         ]);
     }
 
@@ -164,6 +180,14 @@ class LifecycleNotifier
             // CommercialDocumentNotifier delivers the e-mail itself.
             'deliver_email' => false,
             'dedupe_key' => 'document.'.$document->id.'.issued',
+            'staff' => [
+                'permission' => 'commercial_documents.view',
+                'event' => 'document.issued',
+                'title' => $label.' '.$document->document_number.' sent to '
+                    .($document->customer?->name ?? 'the customer'),
+                'action_path' => '/admin/commercial-documents?document='.$document->id,
+                'label' => $document->document_type === CommercialDocument::TYPE_INVOICE ? 'View Invoice' : 'View Quotation',
+            ],
         ]);
     }
 
@@ -186,6 +210,13 @@ class LifecycleNotifier
             'organisation_id' => $order->organisation_id,
             'notify_organisation' => true,
             'dedupe_key' => 'corporate.'.$order->id.'.'.$action.'.'.($eventId ?? $to ?? 'none'),
+            ...($action === 'submitted' ? ['staff' => [
+                'permission' => 'corporate_orders.view',
+                'event' => 'corporate.submitted',
+                'title' => 'New corporate meal order — '.$order->reference,
+                'action_path' => '/admin/corporate-orders?order='.$order->id,
+                'label' => 'View Corporate Meal',
+            ]] : []),
         ]);
     }
 
@@ -253,6 +284,13 @@ class LifecycleNotifier
             'email' => $order?->customer_email ?? $reservation?->contact_email,
             'phone' => $order?->customer_phone ?? $reservation?->contact_phone,
             'dedupe_key' => 'payment.'.$transaction->id.'.received',
+            'staff' => [
+                'permission' => 'financials.view',
+                'event' => 'payment.received',
+                'title' => ($isDeposit ? 'Deposit received — ' : 'Payment received — ').$reference,
+                'action_path' => '/admin/financials?payment='.$transaction->id,
+                'label' => 'View Receipt',
+            ],
         ]);
     }
 
