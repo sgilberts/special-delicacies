@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Calendar, Plus } from "lucide-react";
+import CopyReference from "@/components/ui/CopyReference";
 import customerApi from "@/lib/customerApi";
 import { getOrderStatusMeta } from "@/lib/hospitality";
 import type { ReservationRecord } from "@/types/api";
@@ -45,22 +46,27 @@ export default function CustomerReservationsPage() {
           {items.map((r) => {
             const meta = getOrderStatusMeta(r.status);
             return (
-              <Link
-                key={r.id}
-                to={`/account/reservations/${encodeURIComponent(r.reference)}`}
-                className="pub-card pub-card-hover flex flex-wrap items-center justify-between gap-3 p-5 no-underline"
-              >
+              <div key={r.id} className="pub-card pub-card-hover flex flex-wrap items-center justify-between gap-3 p-5">
                 <div>
                   <p className="font-display font-bold text-[var(--color-text)]">{r.reference} · {r.category_name}</p>
                   <p className="mt-0.5 text-sm text-[var(--color-text-secondary)]">
                     {r.party_size} guests · {r.seating_area_name} · {new Date(r.starts_at).toLocaleString()}
                   </p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <CopyReference value={r.reference} label="Copy reference" />
+                    <Link
+                      to={`/account/reservations/${encodeURIComponent(r.reference)}`}
+                      className="text-xs font-bold no-underline text-[var(--color-accent)] hover:underline"
+                    >
+                      Open reservation →
+                    </Link>
+                  </div>
                 </div>
                 <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase tracking-wider ${meta.badgeClass}`}>
                   <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.dotColor }} />
                   {r.status}
                 </span>
-              </Link>
+              </div>
             );
           })}
         </div>

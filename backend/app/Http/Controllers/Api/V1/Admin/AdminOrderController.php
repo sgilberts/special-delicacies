@@ -86,6 +86,10 @@ class AdminOrderController extends Controller
             $query->where('created_at', '<=', $to);
         }
 
+        // Authoritative aggregates over the SAME filtered set, computed before
+        // pagination so the summary never depends on the current page.
+        $summary = $this->summarise(clone $query, $request);
+
         $orders = $query->latest('created_at')->paginate($request->integer('per_page', 20));
         $orders->getCollection()->each(function (Order $order) {
             $order->setAttribute('payment_details', $order->paymentDetails());
@@ -95,6 +99,7 @@ class AdminOrderController extends Controller
         return response()->json([
             'success' => true,
             'data'    => $orders->items(),
+            'summary' => $summary,
             'meta'    => [
                 'current_page' => $orders->currentPage(),
                 'last_page'    => $orders->lastPage(),
@@ -237,6 +242,52 @@ class AdminOrderController extends Controller
         } catch (DomainException $e) {
             return response()->json(['success' => false, 'message' => $e->getMessage()], 422);
         }
+    }
+
+    /**
+     * Counts and money over the whole filtered set, never just the current page.
+     *
+     * Order value is what was ordered (cancelled orders excluded); paid amount is
+     * only what the payment architecture recorded as successfully received.
+     * Monetary figures require the financial-transactions permission — without it
+     * the client is told they are unavailable rather than shown a false zero.
+     */
+    private function summarise(\Illuminate\Database\Eloquent\Builder $query, Request $request): array
+    {
+        $base = $query->reorder();
+
+        $counts = (clone $base)
+            ->select('status', \Illuminate\Support\Facades\DB::raw('count(*) as aggregate'))
+            ->groupBy('status')
+            ->pluck('aggregate', 'status')
+            ->map(fn ($value) => (int) $value)
+            ->all();
+
+        $summary = [
+            'total_orders' => array_sum($counts),
+            'counts' => $counts,
+            'financials' => null,
+        ];
+
+        if (! $request->user()?->hasPermission('financials.transactions.view')) {
+            return $summary;
+        }
+
+        $orderValue = (float) (clone $base)->where('status', '!=', Order::STATUS_CANCELLED)->sum('total');
+        $paid = (float) (clone $base)->where('payment_status', Order::PAYMENT_STATUS_PAID)->sum('total');
+        $outstanding = (float) (clone $base)
+            ->where('status', '!=', Order::STATUS_CANCELLED)
+            ->where('payment_status', '!=', Order::PAYMENT_STATUS_PAID)
+            ->sum('total');
+
+        $summary['financials'] = [
+            'currency' => 'GHS',
+            'order_value' => number_format($orderValue, 2, '.', ''),
+            'paid_amount' => number_format($paid, 2, '.', ''),
+            'outstanding_amount' => number_format($outstanding, 2, '.', ''),
+        ];
+
+        return $summary;
     }
 
     private function redactFinancialData(\Illuminate\Support\Collection $orders, Request $request): void

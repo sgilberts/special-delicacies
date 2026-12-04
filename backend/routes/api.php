@@ -163,6 +163,9 @@ Route::prefix('v1')->group(function () {
     // Phase 12: public event catering and one-off bulk-order enquiries.
     Route::get('/catering/options', [CateringController::class, 'options'])->middleware('throttle:60,1');
     Route::post('/catering/requests', [CateringController::class, 'store'])->middleware('throttle:10,1');
+    // Public quote enquiry: no menu items are chosen yet, so it is a distinct
+    // intake from a fully specified catering order.
+    Route::post('/catering/enquiries', [CateringController::class, 'enquiry'])->middleware('throttle:10,1');
     Route::post('/catering/lookup', [CateringController::class, 'lookup'])->middleware('throttle:20,1');
     Route::post('/catering/requests/{reference}/claim', [CateringController::class, 'claim'])->middleware('throttle:10,1');
 
@@ -170,6 +173,9 @@ Route::prefix('v1')->group(function () {
     // Static paths are declared before the {reference} lookup.
     Route::get('/reservations/config', [ReservationController::class, 'config'])->middleware('throttle:120,1');
     Route::get('/reservations/availability', [ReservationController::class, 'availability'])->middleware('throttle:120,1');
+    Route::get('/reservations/venue-calendar', [ReservationController::class, 'venueCalendar'])->middleware('throttle:60,1');
+    Route::get('/reservations/venue-day', [ReservationController::class, 'venueDay'])->middleware('throttle:120,1');
+    Route::post('/reservations/lookup', [ReservationController::class, 'lookup'])->middleware('throttle:10,1');
     Route::post('/reservations', [ReservationController::class, 'store'])->middleware('throttle:10,1');
     Route::get('/reservations/{reference}', [ReservationController::class, 'show'])->middleware('throttle:60,1');
     Route::post('/reservations/{reference}/cancel', [ReservationController::class, 'cancel'])->middleware('throttle:10,1');
@@ -1371,8 +1377,15 @@ Route::prefix('v1')->group(function () {
                 ->whereNumber('id')->middleware(['permission:reservations.resources.manage', 'throttle:30,1']);
             Route::patch('/{id}/status', [AdminSeatingAreaController::class, 'toggleStatus'])
                 ->whereNumber('id')->middleware('permission:reservations.resources.manage');
+            Route::delete('/{id}/image', [AdminSeatingAreaController::class, 'destroyImage'])
+                ->whereNumber('id')->middleware('permission:reservations.resources.manage');
             Route::delete('/{id}', [AdminSeatingAreaController::class, 'destroy'])
                 ->whereNumber('id')->middleware('permission:reservations.resources.manage');
+
+            // Persisted whole-venue configuration (name, capacity, status, image).
+            Route::get('/venue', [AdminSeatingAreaController::class, 'venueSettings'])->middleware($resourceView);
+            Route::post('/venue', [AdminSeatingAreaController::class, 'updateVenueSettings'])
+                ->middleware(['permission:reservations.resources.manage', 'throttle:30,1']);
         });
 
         Route::prefix('admin/reservation-categories')->group(function () {

@@ -27,6 +27,14 @@ class ReservationSettings
     public const KEY_MAX_VENUE_DAYS = 'reservation_max_venue_days';
     public const KEY_CANCELLATION_DEADLINE_HOURS = 'reservation_cancellation_deadline_hours';
 
+    // Whole-venue configuration. Capacity 0 means "not configured yet" and is
+    // reported as such; a positive value is enforced on every venue booking.
+    public const KEY_VENUE_NAME = 'venue_name';
+    public const KEY_VENUE_DESCRIPTION = 'venue_description';
+    public const KEY_VENUE_CAPACITY = 'venue_capacity';
+    public const KEY_VENUE_BOOKING_ENABLED = 'venue_booking_enabled';
+    public const KEY_VENUE_IMAGE_PATH = 'venue_image_path';
+
     public function value(string $key, string $default = ''): string
     {
         return (string) RestaurantSetting::getValue($key, $default);
@@ -36,6 +44,43 @@ class ReservationSettings
     {
         $value = RestaurantSetting::getValue($key);
         return is_numeric($value) ? (int) $value : $default;
+    }
+
+    public function bool(string $key, bool $default): bool
+    {
+        $value = RestaurantSetting::getValue($key);
+        if ($value === null || $value === '') {
+            return $default;
+        }
+
+        return filter_var($value, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    /**
+     * Persisted whole-venue configuration shown on the public reservation page.
+     * Every value is owner-editable; nothing here is hardcoded in the client.
+     */
+    public function venue(): array
+    {
+        $imagePath = $this->value(self::KEY_VENUE_IMAGE_PATH);
+
+        return [
+            'name' => $this->value(self::KEY_VENUE_NAME, 'Whole venue'),
+            'description' => $this->value(self::KEY_VENUE_DESCRIPTION),
+            'capacity' => max(0, $this->int(self::KEY_VENUE_CAPACITY, 0)),
+            'booking_enabled' => $this->bool(self::KEY_VENUE_BOOKING_ENABLED, true),
+            'image_url' => $imagePath !== '' ? \Illuminate\Support\Facades\Storage::disk('public')->url($imagePath) : null,
+        ];
+    }
+
+    public function venueCapacity(): int
+    {
+        return max(0, $this->int(self::KEY_VENUE_CAPACITY, 0));
+    }
+
+    public function venueBookingEnabled(): bool
+    {
+        return $this->bool(self::KEY_VENUE_BOOKING_ENABLED, true);
     }
 
     public function timezone(): string
@@ -125,6 +170,7 @@ class ReservationSettings
             'buffer_minutes' => $this->bufferMinutes(),
             'max_venue_days' => $this->maxVenueDays(),
             'cancellation_deadline_hours' => $this->cancellationDeadlineHours(),
+            'venue' => $this->venue(),
         ];
     }
 

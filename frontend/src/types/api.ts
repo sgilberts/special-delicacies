@@ -142,7 +142,10 @@ export interface OrderRecord {
   delivery_address?: string | null;
   delivery_fee: number;
   subtotal: number;
-  total_amount: number;
+  /** API field; the older `total_amount` alias is still read where present. */
+  total?: number;
+  grand_total?: number | null;
+  total_amount?: number;
   notes?: string | null;
   items: OrderItemRecord[];
   created_at: string;

@@ -49,6 +49,8 @@ class ReservationService
             'table_ids' => ['nullable', 'array', 'max:20'],
             'table_ids.*' => ['integer', 'distinct'],
             'seating_area_id' => ['nullable', 'integer'],
+            'seating_area_ids' => ['nullable', 'array', 'max:10'],
+            'seating_area_ids.*' => ['integer', 'distinct'],
             'organisation_id' => ['nullable', 'integer'],
             'contact_name' => ['required', 'string', 'max:120'],
             'contact_phone' => ['required', 'string', 'max:30'],
@@ -84,16 +86,15 @@ class ReservationService
             }
 
             $tables = collect();
-            $area = null;
+            $areas = collect();
             $mode = Reservation::MODE_TABLE;
 
             if ($isVenue) {
-                // Venue capacity is advisory: the request records the expected
-                // attendance for staff review rather than rejecting the enquiry.
                 $mode = Reservation::MODE_VENUE;
+                $this->assertVenueCapacity($partySize);
             } elseif ($code === ReservationCategory::CODE_SEATING_AREA) {
                 $mode = Reservation::MODE_SEATING_AREA;
-                $area = $this->resolveArea((int) ($input['seating_area_id'] ?? 0), $partySize);
+                $areas = $this->resolveAreas($this->requestedAreaIds($input), $partySize);
             } else {
                 $tables = $this->resolveTables($input['table_ids'] ?? [], $partySize, $input['seating_area_id'] ?? null);
             }
@@ -108,7 +109,7 @@ class ReservationService
             if (! $requiresApproval) {
                 $checkStart = $window['starts_at']->subMinutes($buffer);
                 $checkEnd = $window['ends_at']->addMinutes($buffer);
-                $this->assertAvailable($checkStart, $checkEnd, $tables, $area, $isVenue);
+                $this->assertAvailable($checkStart, $checkEnd, $tables, $areas, $isVenue);
             }
             $status = $requiresApproval
                 ? Reservation::STATUS_PENDING
@@ -146,7 +147,7 @@ class ReservationService
                 'confirmed_at' => $status === Reservation::STATUS_CONFIRMED ? now() : null,
             ]);
 
-            $this->writeAllocations($reservation, $window, $tables, $area, $isVenue, $buffer);
+            $this->writeAllocations($reservation, $window, $tables, $areas, $isVenue, $buffer);
             $this->recordEvent($reservation, 'submitted', null, $status, $staff ? 'staff' : 'customer', $staff?->id ?? $customer?->id, null, [
                 'resource_mode' => $mode,
                 'party_size' => $partySize,
@@ -479,14 +480,14 @@ class ReservationService
             $buffer = $this->settings->bufferMinutes();
             $start = CarbonImmutable::instance($locked->starts_at)->subMinutes($buffer);
             $end = CarbonImmutable::instance($locked->ends_at)->addMinutes($buffer);
-            $this->assertAvailable($start, $end, $tables, null, false, $locked->id);
+            $this->assertAvailable($start, $end, $tables, collect(), false, $locked->id);
 
             $old = $locked->allocations()->get()->map(fn (ReservationAllocation $allocation) => $allocation->restaurant_table_id)->filter()->values()->all();
             $locked->allocations()->delete();
             $this->writeAllocations($locked, [
                 'starts_at' => CarbonImmutable::instance($locked->starts_at),
                 'ends_at' => CarbonImmutable::instance($locked->ends_at),
-            ], $tables, null, false, $buffer);
+            ], $tables, collect(), false, $buffer);
 
             $new = $tables->pluck('id')->all();
             $this->recordEvent($locked, 'resources_reallocated', $locked->status, $locked->status, 'staff', $actor->id, null, ['from' => $old, 'to' => $new]);
@@ -622,17 +623,62 @@ class ReservationService
         return $tables;
     }
 
-    private function resolveArea(int $areaId, int $partySize): SeatingArea
+    /**
+     * Every seating area the customer asked for, as distinct integers. The
+     * legacy single `seating_area_id` is still accepted so existing clients and
+     * the admin tools keep working.
+     *
+     * @return array<int>
+     */
+    private function requestedAreaIds(array $input): array
     {
-        $area = SeatingArea::query()->bookable()->find($areaId);
-        if (! $area) {
-            throw new DomainException('That seating area is not available for reservations.');
+        $ids = $input['seating_area_ids'] ?? [];
+        if (! is_array($ids)) {
+            $ids = [];
         }
-        if ($area->capacity > 0 && $area->capacity < $partySize) {
-            throw new DomainException('That seating area seats '.$area->capacity.' guests, fewer than the party size.');
+        if (isset($input['seating_area_id']) && $input['seating_area_id'] !== '' && $input['seating_area_id'] !== null) {
+            $ids[] = $input['seating_area_id'];
         }
 
-        return $area;
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        if ($ids === []) {
+            throw new DomainException('Select at least one seating area for this reservation.');
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Resolve the selected areas from the database and validate the party size
+     * against their authoritative combined capacity.
+     *
+     * @param  array<int>  $areaIds
+     * @return \Illuminate\Support\Collection<int, SeatingArea>
+     */
+    private function resolveAreas(array $areaIds, int $partySize): \Illuminate\Support\Collection
+    {
+        $areas = SeatingArea::query()->bookable()->whereIn('id', $areaIds)->get();
+        if ($areas->count() !== count($areaIds)) {
+            throw new DomainException('One or more selected seating areas are no longer available.');
+        }
+
+        $combined = (int) $areas->sum('capacity');
+        if ($combined > 0 && $combined < $partySize) {
+            throw new DomainException('The selected seating areas seat '.$combined.' guests, fewer than the party size of '.$partySize.'.');
+        }
+
+        return $areas;
+    }
+
+    private function assertVenueCapacity(int $partySize): void
+    {
+        if (! $this->settings->venueBookingEnabled()) {
+            throw new DomainException('Whole-venue booking is not currently open.');
+        }
+        $capacity = $this->settings->venueCapacity();
+        if ($capacity > 0 && $partySize > $capacity) {
+            throw new DomainException('The whole venue seats '.$capacity.' guests, fewer than the party size of '.$partySize.'.');
+        }
     }
 
     /**
@@ -643,7 +689,7 @@ class ReservationService
         CarbonImmutable $start,
         CarbonImmutable $end,
         \Illuminate\Support\Collection $tables,
-        ?SeatingArea $area,
+        \Illuminate\Support\Collection $areas,
         bool $venue,
         ?int $excludeReservationId = null,
     ): void {
@@ -660,10 +706,12 @@ class ReservationService
             throw new DomainException('The whole venue is exclusively booked for part of that period.');
         }
 
-        if ($area !== null) {
-            $areaTableIds = RestaurantTable::query()->where('seating_area_id', $area->id)->pluck('id')->all();
-            if ($this->availability->areaIsBlocked($area->id, $blocked, $areaTableIds)) {
-                throw new DomainException('That seating area is already reserved for part of that period.');
+        if ($areas->isNotEmpty()) {
+            foreach ($areas as $area) {
+                $areaTableIds = RestaurantTable::query()->where('seating_area_id', $area->id)->pluck('id')->all();
+                if ($this->availability->areaIsBlocked($area->id, $blocked, $areaTableIds)) {
+                    throw new DomainException('The seating area '.$area->name.' is already reserved for part of that period.');
+                }
             }
             return;
         }
@@ -679,7 +727,7 @@ class ReservationService
         Reservation $reservation,
         array $window,
         \Illuminate\Support\Collection $tables,
-        ?SeatingArea $area,
+        \Illuminate\Support\Collection $areas,
         bool $venue,
         int $buffer,
     ): void {
@@ -698,16 +746,18 @@ class ReservationService
             return;
         }
 
-        if ($area !== null) {
-            ReservationAllocation::create([
-                'reservation_id' => $reservation->id,
-                'resource_type' => ReservationAllocation::TYPE_AREA,
-                'seating_area_id' => $area->id,
-                'starts_at' => $start->setTimezone((string) config('app.timezone')),
-                'ends_at' => $end->setTimezone((string) config('app.timezone')),
-                'buffer_before_minutes' => $buffer,
-                'buffer_after_minutes' => $buffer,
-            ]);
+        if ($areas->isNotEmpty()) {
+            foreach ($areas as $area) {
+                ReservationAllocation::create([
+                    'reservation_id' => $reservation->id,
+                    'resource_type' => ReservationAllocation::TYPE_AREA,
+                    'seating_area_id' => $area->id,
+                    'starts_at' => $start->setTimezone((string) config('app.timezone')),
+                    'ends_at' => $end->setTimezone((string) config('app.timezone')),
+                    'buffer_before_minutes' => $buffer,
+                    'buffer_after_minutes' => $buffer,
+                ]);
+            }
             return;
         }
 

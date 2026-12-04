@@ -64,6 +64,102 @@ class CateringRequestService
     }
 
     /**
+     * Validation for the public quote enquiry: the customer describes the event
+     * and asks for a proposal, so no menu items, delivery zone or fulfilment
+     * method are required yet. Those are agreed with staff afterwards.
+     *
+     * @return array<string, mixed>
+     */
+    public static function enquiryRules(): array
+    {
+        return [
+            'event_name' => ['nullable', 'string', 'min:2', 'max:150'],
+            'event_type' => ['nullable', 'string', 'max:60'],
+            'event_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
+            'service_time' => ['nullable', 'date_format:H:i'],
+            'guest_count' => ['required', 'integer', 'min:1', 'max:100000'],
+            'venue_name' => ['nullable', 'string', 'max:150'],
+            'venue_address' => ['nullable', 'string', 'max:500'],
+            'area' => ['nullable', 'string', 'max:120'],
+            'contact_name' => ['required', 'string', 'min:2', 'max:120'],
+            'contact_phone' => ['required', 'string', 'min:5', 'max:30', 'regex:/^[0-9+().\-\s]+$/'],
+            'contact_email' => ['required', 'email', 'max:255'],
+            'additional_info' => ['nullable', 'string', 'max:3000'],
+            'idempotency_key' => ['nullable', 'string', 'max:80'],
+        ];
+    }
+
+    /**
+     * Store a public quote enquiry as a catering request awaiting staff review.
+     * It follows exactly the same record, reference and notification path as a
+     * fully specified request, so staff find it in the existing catering queue.
+     *
+     * @return array{request: CateringRequest, access_token: ?string}
+     */
+    public function createEnquiry(array $data, ?Customer $customer, Request $request): array
+    {
+        $idempotencyKey = trim((string) ($data['idempotency_key'] ?? ''));
+        if ($idempotencyKey !== '') {
+            $existing = CateringRequest::query()->where('idempotency_key', $idempotencyKey)->first();
+            if ($existing) {
+                return ['request' => $existing->fresh(['items']), 'access_token' => null];
+            }
+        }
+
+        $eventDate = \Illuminate\Support\Carbon::parse((string) $data['event_date'])->startOfDay();
+        $leadDays = max(0, (int) RestaurantSetting::getValue('catering_min_lead_days', '0'));
+        if ($eventDate->lt(today()->addDays($leadDays))) {
+            throw new DomainException($leadDays > 0
+                ? "Catering requests must be placed at least {$leadDays} day(s) before the event date."
+                : 'Choose an event date on or after today.');
+        }
+
+        $venueAddress = trim((string) ($data['venue_address'] ?? ''));
+        $eventType = trim((string) ($data['event_type'] ?? ''));
+        $eventName = trim((string) ($data['event_name'] ?? ''));
+        if ($eventName === '') {
+            $eventName = $eventType !== '' ? $eventType : 'Catering enquiry';
+        }
+
+        return DB::transaction(function () use ($data, $customer, $request, $eventDate, $venueAddress, $eventType, $eventName, $idempotencyKey): array {
+            $token = bin2hex(random_bytes(24));
+            $catering = CateringRequest::create([
+                'reference' => $this->uniqueReference(),
+                'access_token_hash' => hash('sha256', $token),
+                'request_type' => CateringRequest::TYPE_EVENT,
+                'status' => CateringRequest::STATUS_RECEIVED,
+                'customer_id' => $customer?->id,
+                'submitted_by_customer_id' => $customer?->id,
+                'event_name' => $eventName,
+                'event_type' => $eventType !== '' ? $eventType : null,
+                'event_date' => $eventDate->toDateString(),
+                'service_time' => $data['service_time'] ?? null,
+                'guest_count' => (int) $data['guest_count'],
+                'venue_name' => $data['venue_name'] ?? null,
+                'venue_address' => $venueAddress !== '' ? $venueAddress : null,
+                // No fulfilment method has been agreed at enquiry stage; the
+                // stored default matches the column default and is confirmed
+                // with the customer during quotation.
+                'fulfilment_method' => $venueAddress !== '' ? CateringRequest::FULFILMENT_DELIVERY : CateringRequest::FULFILMENT_COLLECTION,
+                'contact_name' => trim((string) $data['contact_name']),
+                'contact_phone' => trim((string) $data['contact_phone']),
+                'contact_email' => mb_strtolower(trim((string) $data['contact_email'])),
+                'additional_info' => $data['additional_info'] ?? null,
+                'idempotency_key' => $idempotencyKey !== '' ? $idempotencyKey : null,
+                'submitted_at' => now(),
+            ]);
+
+            $this->recordEvent($catering, 'customer', $customer, 'submitted', null, $catering->status, $request, [
+                'request_type' => $catering->request_type,
+                'guest' => $customer === null,
+                'quote_enquiry' => true,
+            ]);
+
+            return ['request' => $catering->fresh(['items']), 'access_token' => $token];
+        });
+    }
+
+    /**
      * Create a guest, customer or organisation catering request.
      *
      * @return array{request: CateringRequest, access_token: ?string}

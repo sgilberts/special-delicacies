@@ -50,6 +50,16 @@ class ReservationPresenter
         $area = $reservation->allocations
             ->firstWhere('resource_type', ReservationAllocation::TYPE_AREA)?->seatingArea;
 
+        // Phase 28: a booking may reserve several seating areas at once.
+        $areas = $reservation->allocations
+            ->filter(fn (ReservationAllocation $allocation) => $allocation->resource_type === ReservationAllocation::TYPE_AREA)
+            ->map(fn (ReservationAllocation $allocation) => [
+                'id' => $allocation->seating_area_id,
+                'name' => $allocation->seatingArea?->name,
+            ])
+            ->filter(fn (array $entry) => $entry['name'] !== null)
+            ->values();
+
         $isStaff = $view === 'staff';
 
         $payload = [
@@ -76,6 +86,7 @@ class ReservationPresenter
             ],
             'tables' => $tables,
             'seating_area' => $area ? ['id' => $area->id, 'name' => $area->name] : null,
+            'seating_areas' => $areas,
             'special_requests' => $reservation->special_requests,
             'financials' => [
                 'currency' => $reservation->currency,

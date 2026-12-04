@@ -278,6 +278,162 @@ class ReservationAvailabilityService
         ]] : [];
     }
 
+    /**
+     * Whole-venue occupancy per calendar date, for the public booking calendar.
+     *
+     * A date is only reported as fully booked when a single blocking booking
+     * covers the configured opening window; one occupied period leaves the date
+     * partially booked. Past dates are reported separately.
+     *
+     * @return array<string, mixed>
+     */
+    public function venueCalendar(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $from = $from->startOfDay();
+        $to = $to->startOfDay();
+        $bookings = $this->venueBookings($from, $to->addDay());
+        $hours = $this->settings->openingHours();
+        $timezone = $this->settings->timezone();
+        $today = $this->settings->now()->startOfDay();
+
+        $dates = [];
+        for ($cursor = $from; $cursor->lessThanOrEqualTo($to); $cursor = $cursor->addDay()) {
+            $dayStart = $cursor->startOfDay();
+            $dayEnd = $cursor->addDay();
+            $dayBookings = $this->bookingsOnDate($bookings, $dayStart, $dayEnd, $timezone);
+            $window = $this->dayWindow($cursor->toDateString(), $hours);
+
+            $fullyBooked = $dayBookings->contains(fn (array $booking) => $booking['starts_at']->lessThanOrEqualTo($window['open'])
+                && $booking['ends_at']->greaterThanOrEqualTo($window['close']));
+
+            $dates[] = [
+                'date' => $cursor->toDateString(),
+                'status' => $cursor->lessThan($today)
+                    ? 'past'
+                    : ($fullyBooked ? 'booked' : ($dayBookings->isNotEmpty() ? 'partially_booked' : 'available')),
+                'bookings' => $dayBookings->map(fn (array $booking) => [
+                    'reference' => $booking['reference'],
+                    'status' => $booking['status'],
+                    'party_size' => $booking['party_size'],
+                    'starts_at' => $booking['starts_at']->toIso8601String(),
+                    'ends_at' => $booking['ends_at']->toIso8601String(),
+                ])->values()->all(),
+            ];
+        }
+
+        return [
+            'from' => $from->toDateString(),
+            'to' => $to->toDateString(),
+            'timezone' => $timezone,
+            'opening_hours' => $hours,
+            'dates' => $dates,
+        ];
+    }
+
+    /**
+     * Occupied and available periods for one whole-venue date.
+     *
+     * @return array<string, mixed>
+     */
+    public function venueDay(string $date): array
+    {
+        $timezone = $this->settings->timezone();
+        $day = CarbonImmutable::parse($date, $timezone)->startOfDay();
+        $hours = $this->settings->openingHours();
+        $window = $this->dayWindow($date, $hours);
+        $bookings = $this->bookingsOnDate($this->venueBookings($day, $day->addDay()), $day, $day->addDay(), $timezone);
+
+        $occupied = [];
+        foreach ($bookings as $booking) {
+            $start = $booking['starts_at']->max($window['open']);
+            $end = $booking['ends_at']->min($window['close']);
+            if ($end->lessThanOrEqualTo($start)) {
+                continue;
+            }
+            $occupied[] = ['starts_at' => $start->toIso8601String(), 'ends_at' => $end->toIso8601String(), 'reference' => $booking['reference'], 'status' => $booking['status']];
+        }
+        usort($occupied, fn (array $a, array $b) => $a['starts_at'] <=> $b['starts_at']);
+
+        $available = [];
+        if ($hours !== null) {
+            $cursor = $window['open']->max($this->settings->now());
+            foreach ($occupied as $period) {
+                $periodStart = CarbonImmutable::parse($period['starts_at'], $timezone);
+                if ($periodStart->greaterThan($cursor)) {
+                    $available[] = ['starts_at' => $cursor->toIso8601String(), 'ends_at' => $periodStart->toIso8601String()];
+                }
+                $periodEnd = CarbonImmutable::parse($period['ends_at'], $timezone);
+                $cursor = $periodEnd->greaterThan($cursor) ? $periodEnd : $cursor;
+            }
+            if ($cursor->lessThan($window['close'])) {
+                $available[] = ['starts_at' => $cursor->toIso8601String(), 'ends_at' => $window['close']->toIso8601String()];
+            }
+        }
+
+        return [
+            'date' => $day->toDateString(),
+            'timezone' => $timezone,
+            'opening_hours' => $hours,
+            'occupied' => $occupied,
+            'available' => $available,
+        ];
+    }
+
+    /** @return \Illuminate\Support\Collection<int, ReservationAllocation> */
+    private function venueBookings(CarbonImmutable $from, CarbonImmutable $to): \Illuminate\Support\Collection
+    {
+        return ReservationAllocation::query()
+            ->where('resource_type', ReservationAllocation::TYPE_VENUE)
+            ->whereHas('reservation', fn ($query) => $query->blocking())
+            ->where('starts_at', '<', $to)
+            ->where('ends_at', '>', $from)
+            ->with('reservation:id,reference,status,party_size,starts_at,ends_at')
+            ->orderBy('starts_at')
+            ->get();
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    private function bookingsOnDate(\Illuminate\Support\Collection $bookings, CarbonImmutable $dayStart, CarbonImmutable $dayEnd, string $timezone): \Illuminate\Support\Collection
+    {
+        return $bookings
+            ->map(fn (ReservationAllocation $allocation) => [
+                'reference' => $allocation->reservation?->reference,
+                'status' => $allocation->reservation?->status,
+                'party_size' => $allocation->reservation?->party_size,
+                'starts_at' => CarbonImmutable::instance($allocation->starts_at)->setTimezone($timezone),
+                'ends_at' => CarbonImmutable::instance($allocation->ends_at)->setTimezone($timezone),
+            ])
+            ->filter(fn (array $booking) => $booking['starts_at']->lessThan($dayEnd) && $booking['ends_at']->greaterThan($dayStart))
+            ->sortBy(fn (array $booking) => $booking['starts_at']->timestamp)
+            ->values();
+    }
+
+    /**
+     * The bookable window of a date. Without configured opening hours the whole
+     * calendar day is used and the missing rule is reported to the caller.
+     *
+     * @param  array{open: string, close: string}|null  $hours
+     * @return array{open: CarbonImmutable, close: CarbonImmutable}
+     */
+    private function dayWindow(string $date, ?array $hours): array
+    {
+        $timezone = $this->settings->timezone();
+        $dayStart = CarbonImmutable::parse($date, $timezone)->startOfDay();
+        if ($hours === null) {
+            return ['open' => $dayStart, 'close' => $dayStart->addDay()];
+        }
+
+        $open = $this->settings->at($date, $hours['open']);
+        $close = $this->settings->at($date, $hours['close']);
+        if ($close->lessThanOrEqualTo($open)) {
+            $close = $close->addDay();
+        }
+
+        return ['open' => $open, 'close' => $close];
+    }
+
     /** Does this reservation still fit its allocations without a conflict? */
     public function stillAvailable(Reservation $reservation, ?int $excludeReservationId = null): bool
     {

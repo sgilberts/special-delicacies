@@ -15,6 +15,7 @@ import {
   UtensilsCrossed,
   Wallet,
 } from "lucide-react";
+import CopyReference from "@/components/ui/CopyReference";
 import customerApi from "@/lib/customerApi";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
 import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
@@ -221,10 +222,13 @@ export default function CustomerAccountPage() {
                     <p className="mt-0.5 text-xs capitalize text-[var(--color-text-secondary)]">
                       {order.order_type.replace("_", " ")} · {new Date(order.created_at).toLocaleDateString()}
                     </p>
+                    <div className="mt-2">
+                      <CopyReference value={order.order_number} label="Copy reference" />
+                    </div>
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="tabular-nums font-extrabold text-[var(--color-text)]">
-                      {formatCedis(order.total_amount)}
+                      {formatCedis(order.total ?? order.total_amount)}
                     </span>
                     <Link
                       to={`/track-order?order=${encodeURIComponent(order.order_number)}`}

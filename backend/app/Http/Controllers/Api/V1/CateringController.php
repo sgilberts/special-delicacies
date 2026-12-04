@@ -59,6 +59,35 @@ class CateringController extends Controller
         ]], 201);
     }
 
+    /**
+     * Public quote enquiry (no menu selection yet). Returns the enquiry
+     * reference so the customer can track it immediately.
+     */
+    public function enquiry(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), CateringRequestService::enquiryRules());
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+
+        $customer = Auth::guard('sanctum')->user();
+        $customer = $customer instanceof Customer && $customer->is_active ? $customer : null;
+
+        try {
+            $result = $this->requests->createEnquiry($validator->validated(), $customer, $request);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        }
+
+        return response()->json(['success' => true, 'message' => 'Catering enquiry received.', 'data' => [
+            'reference' => $result['request']->reference,
+            'access_token' => $result['access_token'],
+            'status' => $result['request']->status,
+            'event_date' => $result['request']->event_date?->toDateString(),
+            'signed_in' => $customer !== null,
+        ]], 201);
+    }
+
     public function lookup(Request $request): JsonResponse
     {
         $validator = Validator::make($request->all(), [

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ChefHat, CheckCircle2 } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
+import CopyReference from "@/components/ui/CopyReference";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import api from "@/lib/api";
 
@@ -21,6 +22,14 @@ export default function CateringRequestPage() {
   const [submitting, setSubmitting] = useState(false);
   const [createdRef, setCreatedRef] = useState("");
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [idempotencyKey] = useState(() => {
+    try {
+      return crypto.randomUUID();
+    } catch {
+      return `cat-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+  });
 
   useEffect(() => {
     api.get<{ data: { event_types: string[]; service_styles: string[] } }>("/catering/options").then((res) => {
@@ -33,8 +42,11 @@ export default function CateringRequestPage() {
     event.preventDefault();
     setSubmitting(true);
     setError("");
+    setFieldErrors({});
     try {
-      const res = await api.post<{ data: { reference: string } }>("/catering/requests", {
+      // A quote enquiry has no chosen menu items yet, so it goes to the enquiry
+      // intake. The service style and free notes travel as the enquiry detail.
+      const res = await api.post<{ data: { reference: string } }>("/catering/enquiries", {
         contact_name: contactName,
         contact_email: contactEmail,
         contact_phone: contactPhone,
@@ -42,16 +54,19 @@ export default function CateringRequestPage() {
         event_date: eventDate,
         guest_count: guestCount,
         venue_address: venueAddress,
-        service_style: serviceStyle,
-        notes,
+        additional_info: [serviceStyle ? `Service style: ${serviceStyle}` : "", notes].filter(Boolean).join("\n") || null,
+        idempotency_key: idempotencyKey,
       });
       setCreatedRef(res.data.data.reference);
-    } catch {
-      setError("Could not submit your catering enquiry. Please check required fields.");
+    } catch (requestError) {
+      const payload = (requestError as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
+      setFieldErrors(payload?.errors ?? {});
+      setError(payload?.message ?? "Could not submit your catering enquiry. Please check the highlighted fields.");
     } finally {
       setSubmitting(false);
     }
   }
+
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10 py-10 md:py-12">
@@ -74,8 +89,16 @@ export default function CateringRequestPage() {
                 <CheckCircle2 size={24} />
                 <h2 className="font-display text-xl font-extrabold">Catering Enquiry Submitted</h2>
               </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Enquiry reference</p>
+                <p className="mt-1 select-all font-mono text-lg font-extrabold text-[var(--color-text)]">{createdRef}</p>
+                <div className="mt-2">
+                  <CopyReference value={createdRef} label="Copy reference" />
+                </div>
+              </div>
               <p className="text-sm text-[var(--color-text)]">
-                Your reference number is <strong className="font-mono">{createdRef}</strong>. Our catering coordinator will prepare a bespoke quotation shortly.
+                Please copy and save this reference. Our catering coordinator will prepare a bespoke quotation shortly, and you will need the
+                reference when tracking or discussing this enquiry.
               </p>
               <div className="flex flex-wrap gap-3">
                 <Link to={`/catering/track?ref=${encodeURIComponent(createdRef)}`} className="btn-accent">Track Status</Link>
@@ -128,6 +151,16 @@ export default function CateringRequestPage() {
               <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Menu Preferences &amp; Dietary Notes
                 <textarea rows={4} value={notes} onChange={(e) => setNotes(e.target.value)} className="pub-input mt-1.5" placeholder="Preferred dishes, vegetarian counts, beverage service..." />
               </label>
+
+              {Object.keys(fieldErrors).length > 0 && (
+                <ul className="space-y-1 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-700 dark:text-rose-300">
+                  {Object.entries(fieldErrors).map(([field, messages]) => (
+                    <li key={field}>
+                      <strong className="font-bold capitalize">{field.replace(/_/g, " ")}</strong>: {messages[0]}
+                    </li>
+                  ))}
+                </ul>
+              )}
 
               <button type="submit" disabled={submitting} className="btn-accent w-full sm:w-auto">
                 <ChefHat size={16} /> {submitting ? "Submitting..." : "Request Catering Quote"}

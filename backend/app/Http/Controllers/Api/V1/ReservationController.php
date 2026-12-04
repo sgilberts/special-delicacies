@@ -13,6 +13,7 @@ use App\Services\ReservationPaymentService;
 use App\Services\ReservationPresenter;
 use App\Services\ReservationService;
 use App\Services\ReservationSettings;
+use Carbon\CarbonImmutable;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -44,6 +45,7 @@ class ReservationController extends Controller
                 'id' => $area->id,
                 'name' => $area->name,
                 'description' => $area->description,
+                'image_url' => $area->imageUrl(),
                 'capacity' => $area->capacity,
                 'tables' => $area->tables->map(fn (RestaurantTable $table) => [
                     'id' => $table->id,
@@ -59,6 +61,7 @@ class ReservationController extends Controller
                 'id' => $table->id,
                 'table_number' => $table->table_number,
                 'display_name' => $table->display_name ?: 'Table '.$table->table_number,
+                'description' => $table->description,
                 'capacity' => $table->capacity,
                 'seating_area_id' => $table->seating_area_id,
                 'seating_area' => $table->seatingArea?->name,
@@ -78,7 +81,81 @@ class ReservationController extends Controller
             ])->values(),
             'areas' => $areas,
             'tables' => $tables,
+            'venue' => $this->settings->venue(),
         ]]);
+    }
+
+    /** Whole-venue calendar: which dates already carry blocking bookings. */
+    public function venueCalendar(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'from' => ['nullable', 'date_format:Y-m-d'],
+            'to' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+
+        $timezone = $this->settings->timezone();
+        $from = CarbonImmutable::parse($validator->validated()['from'] ?? now($timezone)->toDateString(), $timezone)->startOfDay();
+        $to = CarbonImmutable::parse($validator->validated()['to'] ?? $from->addDays(59)->toDateString(), $timezone)->startOfDay();
+        if ($to->lessThan($from)) {
+            return response()->json(['success' => false, 'message' => 'The end date must be on or after the start date.'], 422);
+        }
+        if ($from->diffInDays($to) > 120) {
+            return response()->json(['success' => false, 'message' => 'Choose a range of 120 days or fewer.'], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $this->availability->venueCalendar($from, $to)]);
+    }
+
+    /** Occupied and available periods for one whole-venue date. */
+    public function venueDay(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), ['date' => ['required', 'date_format:Y-m-d']]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+
+        return response()->json(['success' => true, 'data' => $this->availability->venueDay($validator->validated()['date'])]);
+    }
+
+    /**
+     * Reference + contact lookup for guests who did not keep their access token.
+     * The reference alone is never enough: the contact on the booking must match,
+     * and the route is rate limited to prevent enumeration.
+     */
+    public function lookup(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'reference' => ['required', 'string', 'max:32'],
+            'contact' => ['required', 'string', 'max:255'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+
+        $reservation = Reservation::query()->where('reference', strtoupper(trim((string) $validator->validated()['reference'])))->first();
+        $contact = mb_strtolower(trim((string) $validator->validated()['contact']));
+        $digits = preg_replace('/\D+/', '', $contact) ?? '';
+        $email = mb_strtolower((string) $reservation?->contact_email);
+        $phone = preg_replace('/\D+/', '', (string) $reservation?->contact_phone) ?? '';
+
+        // Telephone numbers are accepted in local or international form, so the
+        // national significant number (last 9 digits) must match either way.
+        $phoneMatches = strlen($phone) >= 9 && strlen($digits) >= 9
+            && substr($phone, -9) === substr($digits, -9);
+
+        $matches = $reservation !== null && (
+            ($email !== '' && $email === $contact)
+            || $phoneMatches
+        );
+
+        if (! $matches) {
+            return response()->json(['success' => false, 'message' => 'No reservation matches that reference and contact detail.'], 404);
+        }
+
+        return response()->json(['success' => true, 'data' => $this->presenter->present($reservation, 'public', false)]);
     }
 
     public function availability(Request $request): JsonResponse

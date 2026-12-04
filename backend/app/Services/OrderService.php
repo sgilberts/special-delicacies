@@ -456,6 +456,15 @@ class OrderService
         }
         event(new OrderTrackingUpdated($updated));
 
+        // Phase 28: publish the committed transition to every open Order
+        // Oversight dashboard. Dispatched after the transaction has committed,
+        // so a rolled-back change can never be announced.
+        try {
+            event(new \App\Events\OrderStatusChanged($updated, $previousStatus, $note, $user?->name, $user?->id));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         // Phase 18: describe the committed status change to the customer. A
         // delivery problem never rolls back or blocks the operational change.
         app(LifecycleNotifier::class)->orderStatusChanged($updated, $previousStatus);

@@ -50,6 +50,17 @@ Broadcast::channel('orders.kitchen', function (User $user) {
         || $user->hasPermission('orders.ready');
 });
 
+// Order Oversight status feed: every dashboard that may manage order status.
+Broadcast::channel('orders.oversight', function (User $user) {
+    if (! $user->is_active) {
+        return false;
+    }
+
+    return $user->hasRole('super-admin')
+        || $user->hasPermission('orders.view')
+        || $user->hasPermission('orders.status.update');
+});
+
 // Order-specific channel with strict operational authorization
 Broadcast::channel('orders.{orderId}', function (User $user, int $orderId) {
     if (! $user->is_active) {
