@@ -1169,9 +1169,14 @@ Route::prefix('v1')->group(function () {
             Route::post('/{corporateOrder}/quotation/promote', [AdminCorporateOrderController::class, 'promoteQuotation'])->whereNumber('corporateOrder')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
         });
 
-        // Phase 13: staff management of the corporate approval policy.
+        // Phase 13: staff management of the corporate approval policy, plus the
+        // organisation detail destination used by staff notifications. The
+        // controller narrows the route permission to the organisation's type.
         Route::prefix('admin/organisations')->group(function () {
+            $organisationView = 'permission:customers.view,corporate_orders.view,corporate_orders.manage,corporate_orders.approve,school_accounts.view,school_accounts.manage';
             Route::get('/', [AdminCorporateOrganisationController::class, 'index'])->middleware('permission:corporate_orders.manage');
+            Route::get('/{organisation}', [AdminCorporateOrganisationController::class, 'show'])
+                ->whereNumber('organisation')->middleware($organisationView);
             Route::put('/{organisation}/approval-policy', [AdminCorporateOrganisationController::class, 'updateApprovalPolicy'])
                 ->whereNumber('organisation')->middleware(['permission:corporate_orders.manage', 'throttle:20,1']);
         });

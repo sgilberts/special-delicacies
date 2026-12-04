@@ -96,6 +96,7 @@ const SchoolOrdersPage = lazy(() => import("@/pages/customer/SchoolOrdersPage"))
 const SchoolOrderDetailPage = lazy(() => import("@/pages/customer/SchoolOrderDetailPage"));
 const AdminWeeklyMenusPage = lazy(() => import("@/pages/admin/AdminWeeklyMenusPage"));
 const AdminCorporateOrdersPage = lazy(() => import("@/pages/admin/AdminCorporateOrdersPage"));
+const AdminOrganisationDetailPage = lazy(() => import("@/pages/admin/AdminOrganisationDetailPage"));
 const AdminSchoolsPage = lazy(() => import("@/pages/admin/AdminSchoolsPage"));
 const AdminSchoolOrdersPage = lazy(() => import("@/pages/admin/AdminSchoolOrdersPage"));
 const AdminSchoolProductionPage = lazy(() => import("@/pages/admin/AdminSchoolProductionPage"));
@@ -327,6 +328,9 @@ function App() {
         <Route path="catering/production" element={<ProtectedRoute requiredPermissions={["catering.production.view", "catering.fulfilment.manage", "catering.orders.view"]}><AdminCateringProductionPage /></ProtectedRoute>} />
         <Route path="weekly-menus" element={<ProtectedRoute requiredPermissions={["weekly_menus.view", "weekly_menus.manage"]}><AdminWeeklyMenusPage /></ProtectedRoute>} />
         <Route path="corporate-orders" element={<ProtectedRoute requiredPermissions={["corporate_orders.view", "corporate_orders.manage", "corporate_orders.approve"]}><AdminCorporateOrdersPage /></ProtectedRoute>} />
+        {/* Staff destination for organisation notifications. Read-only; the owning
+            module (corporate orders or school accounts) keeps its own controls. */}
+        <Route path="organisations/:organisationId" element={<ProtectedRoute requiredPermissions={["customers.view", "corporate_orders.view", "corporate_orders.manage", "corporate_orders.approve", "school_accounts.view", "school_accounts.manage"]}><AdminOrganisationDetailPage /></ProtectedRoute>} />
         <Route path="schools" element={<ProtectedRoute requiredPermissions={["school_accounts.view", "school_accounts.manage"]}><AdminSchoolsPage /></ProtectedRoute>} />
         <Route path="school-orders" element={<ProtectedRoute requiredPermissions={["school_orders.view", "school_orders.manage", "school_orders.approve"]}><AdminSchoolOrdersPage /></ProtectedRoute>} />
         <Route path="school-orders/production" element={<ProtectedRoute requiredPermissions={["school_orders.production.view"]}><AdminSchoolProductionPage /></ProtectedRoute>} />

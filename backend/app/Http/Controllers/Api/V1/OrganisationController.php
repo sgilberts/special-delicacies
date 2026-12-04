@@ -7,6 +7,8 @@ use App\Models\Customer;
 use App\Models\CustomerAuditLog;
 use App\Models\Organisation;
 use App\Models\OrganisationMembership;
+use App\Models\StaffNotification;
+use App\Services\StaffNotificationService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -80,6 +82,28 @@ class OrganisationController extends Controller
             });
         } catch (QueryException) {
             return response()->json(['success' => false, 'message' => 'The organisation could not be created. Please retry.'], 409);
+        }
+
+        // Staff notification centre: a new organisation is inbound CRM work for
+        // the staff who can view customer records. The action opens the
+        // organisation's staff detail destination.
+        try {
+            app(StaffNotificationService::class)->dispatch([
+                'category' => StaffNotification::CATEGORY_ORGANISATION,
+                'event' => 'organisation.created',
+                'title' => 'New organisation registered — '.$organisation->name,
+                'body' => ucfirst((string) $organisation->type).' organisation '.$organisation->reference
+                    .' was created by '.$customer->name.'.',
+                'subject' => $organisation,
+                'reference' => $organisation->reference,
+                'action_path' => '/admin/organisations/'.$organisation->id,
+                'action_label' => 'View Organisation',
+                'customer_id' => $customer->id,
+                'permission' => 'customers.view',
+                'dedupe_key' => 'organisation.'.$organisation->id.'.created',
+            ]);
+        } catch (\Throwable $exception) {
+            report($exception);
         }
 
         return response()->json(['success' => true, 'message' => 'Organisation created.', 'data' => $this->organisationData($organisation, OrganisationMembership::ROLE_OWNER)], 201);
