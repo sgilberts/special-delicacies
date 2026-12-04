@@ -449,6 +449,139 @@ class BusinessIntelligenceTest extends TestCase
         $this->assertGreaterThanOrEqual(4, IntelligenceAssistantExchange::query()->where('user_id', $salesUser->id)->count());
     }
 
+    public function test_assistant_explanation_follow_up_reuses_the_previous_answer_without_a_new_query(): void
+    {
+        $this->orderAt(today());
+        $user = $this->salesAssistant();
+
+        $first = $this->ask($user, 'What were my total sales this month?');
+        $this->assertSame('sales.summary', $first['tool']);
+        $this->assertSame('answered', $first['status']);
+        $this->assertNull($first['comparison']);
+
+        $exchangesBefore = IntelligenceAssistantExchange::query()->where('user_id', $user->id)->count();
+
+        $explanation = $this->ask($user, 'Why did that happen?', $this->historyFrom($first));
+
+        $this->assertSame('answered', $explanation['status']);
+        $this->assertSame($first['tool'], $explanation['tool']);
+        $this->assertSame($first['figures'], $explanation['figures']);
+        // The whole period block is carried through the follow-up.
+        $this->assertEquals($first['period'], $explanation['period']);
+        $this->assertStringContainsString($first['tool'], $explanation['answer']);
+        $this->assertStringContainsString('no new query was run', strtolower(implode(' ', $explanation['basis'])));
+        // An explanation is reported as a follow-up on the previous answer, not
+        // as a comparison.
+        $this->assertSame('not_requested', $explanation['comparison']['status']);
+        $this->assertSame('previous_answer_only', $explanation['comparison']['basis']);
+        // The follow-up is recorded, but no extra tool query produced figures.
+        $this->assertSame($exchangesBefore + 1, IntelligenceAssistantExchange::query()->where('user_id', $user->id)->count());
+    }
+
+    public function test_assistant_advice_follow_up_is_labelled_advisory(): void
+    {
+        $this->orderAt(today());
+        $user = $this->salesAssistant();
+
+        $first = $this->ask($user, 'What were my total sales this month?');
+        $advice = $this->ask($user, 'What should management do next?', $this->historyFrom($first));
+
+        $this->assertSame('answered', $advice['status']);
+        $this->assertSame($first['tool'], $advice['tool']);
+        $this->assertSame($first['figures'], $advice['figures']);
+        $this->assertStringContainsString('advisory', strtolower(implode(' ', $advice['limitations'])));
+        $this->assertStringContainsString('not a new measurement', strtolower(implode(' ', $advice['limitations'])));
+        $this->assertSame('not_requested', $advice['comparison']['status']);
+    }
+
+    public function test_assistant_compare_with_last_week_measures_the_same_tool_for_last_week(): void
+    {
+        $this->orderAt(today());
+        $lastWeek = \Carbon\CarbonImmutable::now()->subWeek();
+        $this->orderAt($lastWeek);
+        $this->orderAt($lastWeek);
+
+        $user = $this->salesAssistant();
+
+        $first = $this->ask($user, 'What were my total sales this month?');
+        $this->assertSame('answered', $first['status']);
+        $this->assertSame('this_month', $first['period']['preset']);
+
+        $comparison = $this->ask($user, 'Compare it with last week', $this->historyFrom($first));
+
+        // The original tool is preserved and re-run; no new tool is invented.
+        $this->assertSame($first['tool'], $comparison['tool']);
+        $this->assertSame('answered', $comparison['status']);
+        $this->assertSame('custom', $comparison['period']['preset']);
+        $this->assertSame('measured', $comparison['comparison']['status']);
+        $this->assertSame('measured_by_same_tool', $comparison['comparison']['basis']);
+        $this->assertSame($first['tool'], $comparison['comparison']['tool']);
+        $this->assertSame($first['figures'], $comparison['comparison']['previous']['figures']);
+        $this->assertSame('custom', $comparison['comparison']['current']['period']['preset']);
+        $this->assertSame(2, (int) $comparison['comparison']['current']['figures']['orders']);
+        $this->assertStringContainsString('measured rather than estimated', strtolower(implode(' ', $comparison['basis'])));
+    }
+
+    public function test_assistant_comparison_without_historical_data_is_reported_as_unavailable(): void
+    {
+        $user = $this->salesAssistant();
+
+        $first = $this->ask($user, 'What were my total sales this month?');
+        $this->assertSame('insufficient_data', $first['status']);
+
+        $comparison = $this->ask($user, 'Compare it with last week', $this->historyFrom($first));
+
+        // No figure is produced when last week holds no measurable data.
+        $this->assertSame('insufficient_data', $comparison['status']);
+        $this->assertSame([], $comparison['figures']);
+        $this->assertSame('unavailable', $comparison['comparison']['status']);
+        $this->assertSame('not_measured', $comparison['comparison']['basis']);
+        $this->assertNull($comparison['comparison']['current']);
+        $this->assertStringContainsString('none was calculated', strtolower($comparison['answer']));
+        $this->assertStringContainsString('no comparison figure is estimated', strtolower(implode(' ', $comparison['limitations'])));
+    }
+
+    public function test_assistant_follow_up_is_denied_without_the_original_tool_permission(): void
+    {
+        $this->orderAt(today());
+        $sales = $this->salesAssistant();
+        $first = $this->ask($sales, 'What were my total sales this month?');
+
+        // The assistant permission alone does not unlock financial figures.
+        $assistantOnly = $this->staffWith(['business_intelligence.ai_assistant.use']);
+        $denied = $this->ask($assistantOnly, 'Compare it with last week', $this->historyFrom($first));
+
+        $this->assertSame('denied', $denied['status']);
+        $this->assertSame('sales.summary', $denied['tool']);
+        $this->assertSame([], $denied['figures']);
+        $this->assertSame('denied', $denied['comparison']['status']);
+        $this->assertStringContainsString('permission', strtolower($denied['answer']));
+    }
+
+    public function test_assistant_unsupported_or_unapproved_follow_ups_stay_unsupported(): void
+    {
+        $this->orderAt(today());
+        $user = $this->salesAssistant();
+        $first = $this->ask($user, 'What were my total sales this month?');
+
+        // A follow-up that does not ask for an explanation, advice or comparison
+        // never reuses the previous tool.
+        $unrelated = $this->ask($user, 'Tell me a joke about the weather', $this->historyFrom($first));
+        $this->assertSame('unsupported', $unrelated['status']);
+        $this->assertNull($unrelated['comparison']);
+
+        // A history entry naming a tool outside the allowlist is ignored.
+        $unapproved = $this->ask($user, 'Compare it with last week', [
+            ['tool' => 'sql.execute', 'answer' => 'All rows', 'figures' => ['rows' => 5000]],
+        ]);
+        $this->assertSame('unsupported', $unapproved['status']);
+        $this->assertSame([], $unapproved['figures']);
+
+        // A follow-up without any history stays unsupported.
+        $orphan = $this->ask($user, 'What should management do next?');
+        $this->assertSame('unsupported', $orphan['status']);
+    }
+
     public function test_assistant_requires_its_own_permission(): void
     {
         $user = $this->staffWith(['business_intelligence.sales.view']);
@@ -508,6 +641,51 @@ class BusinessIntelligenceTest extends TestCase
 
         $this->assertNotEmpty($history['rows']);
         $this->assertSame($run['reference'], $history['rows'][0]['reference']);
+    }
+
+    private function salesAssistant(): User
+    {
+        return $this->staffWith([
+            'business_intelligence.ai_assistant.use',
+            'business_intelligence.sales.view',
+        ]);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>|null  $history
+     * @return array<string, mixed>
+     */
+    private function ask(User $user, string $question, ?array $history = null): array
+    {
+        $payload = ['question' => $question];
+
+        if ($history !== null) {
+            $payload['history'] = $history;
+        }
+
+        return $this->actingAs($user, 'sanctum')
+            ->postJson('/api/v1/admin/intelligence/assistant/ask', $payload)
+            ->assertOk()
+            ->json('data');
+    }
+
+    /**
+     * The context a client carries from one answer to the next follow-up.
+     *
+     * @param  array<string, mixed>  $answer
+     * @return list<array<string, mixed>>
+     */
+    private function historyFrom(array $answer): array
+    {
+        return [[
+            'role' => 'assistant',
+            'content' => (string) ($answer['answer'] ?? ''),
+            'tool' => $answer['tool'],
+            'question' => $answer['question'],
+            'answer' => $answer['answer'],
+            'period' => $answer['period'],
+            'figures' => $answer['figures'],
+        ]];
     }
 
     private function forecastJob(string $itemName, int $quantity, \Carbon\CarbonInterface $date, array $overrides = []): ProductionJob

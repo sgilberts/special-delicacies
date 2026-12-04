@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { ChevronDown, Clock, MapPin, Sparkles, Users, Utensils } from "lucide-react";
-import type { CulinaryDish } from "@/lib/culinary";
+import { useRef, useState } from "react";
+import { ChevronDown, Clock, Loader2, MapPin, Minus, Plus, Sparkles, Users, Utensils } from "lucide-react";
+import { fetchCulinaryRecipe, type CulinaryDish } from "@/lib/culinary";
+import { canStepServings, clampServings } from "@/lib/servings";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -13,7 +14,47 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 
 export default function CulinaryRecipeCard({ dish, onAsk }: { dish: CulinaryDish; onAsk: (dish: CulinaryDish) => void }) {
   const [open, setOpen] = useState(false);
-  const nutrition = dish.nutrition?.per_serving ?? {};
+  const [servings, setServings] = useState<number | null>(null);
+  const [scaled, setScaled] = useState<CulinaryDish | null>(null);
+  const [scaling, setScaling] = useState(false);
+  const [scaleError, setScaleError] = useState("");
+  const request = useRef(0);
+
+  // Only the offline reference can be rescaled: the backend scales a reference
+  // recipe from its own quantities, so an AI draft has nothing to scale from.
+  const scalable = dish.origin === "offline_knowledge_base";
+  const baseServings = dish.base_servings ?? dish.servings;
+  const currentServings = servings ?? baseServings;
+  const active = scaled ?? dish;
+  const nutrition = active.nutrition?.per_serving ?? {};
+
+  const changeServings = async (next: number) => {
+    if (!scalable) return;
+    const target = clampServings(next);
+    setServings(target);
+    setScaleError("");
+
+    if (target === baseServings) {
+      request.current += 1;
+      setScaled(null);
+      return;
+    }
+
+    const ticket = (request.current += 1);
+    setScaling(true);
+
+    try {
+      const result = await fetchCulinaryRecipe(dish.id, target);
+      if (ticket !== request.current) return;
+      setScaled(result);
+    } catch {
+      if (ticket !== request.current) return;
+      setScaled(null);
+      setScaleError("The scaled quantities could not be loaded, so the reference quantities are shown.");
+    } finally {
+      if (ticket === request.current) setScaling(false);
+    }
+  };
 
   return (
     <article className="overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-sm)]">
@@ -34,7 +75,7 @@ export default function CulinaryRecipeCard({ dish, onAsk }: { dish: CulinaryDish
                 <Clock className="h-3 w-3" aria-hidden="true" /> {dish.total_minutes} min
               </span>
               <span className="inline-flex items-center gap-1">
-                <Users className="h-3 w-3" aria-hidden="true" /> Serves {dish.servings || "—"}
+                <Users className="h-3 w-3" aria-hidden="true" /> Serves {currentServings || "—"}
               </span>
             </p>
           </div>
@@ -88,14 +129,68 @@ export default function CulinaryRecipeCard({ dish, onAsk }: { dish: CulinaryDish
             <span>{dish.approval} {dish.verification}</span>
           </div>
 
+          {scalable ? (
+            <Section title="Serving size">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] p-1">
+                  <button
+                    type="button"
+                    onClick={() => void changeServings(currentServings - 1)}
+                    disabled={!canStepServings(currentServings, -1) || scaling}
+                    aria-label="Decrease servings"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                  <span className="min-w-[6rem] text-center text-sm font-bold text-[var(--color-text)]" aria-live="polite">
+                    Serves {currentServings}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void changeServings(currentServings + 1)}
+                    disabled={!canStepServings(currentServings, 1) || scaling}
+                    aria-label="Increase servings"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-full text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-secondary)] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+                {currentServings !== baseServings ? (
+                  <button
+                    type="button"
+                    onClick={() => void changeServings(baseServings)}
+                    disabled={scaling}
+                    className="rounded-full border border-[var(--color-border)] px-3 py-1 text-[11px] font-bold text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] disabled:opacity-40"
+                  >
+                    Reset to {baseServings}
+                  </button>
+                ) : null}
+                {scaling ? <Loader2 className="h-4 w-4 animate-spin text-[var(--color-text-secondary)]" aria-hidden="true" /> : null}
+              </div>
+              {active.scaling_note ? (
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--color-text-secondary)]">{active.scaling_note}</p>
+              ) : null}
+              {scaleError ? (
+                <p role="alert" className="mt-1.5 text-[11px] font-semibold text-[var(--color-danger)]">
+                  {scaleError}
+                </p>
+              ) : null}
+            </Section>
+          ) : null}
+
           <Section title="Ingredients">
             <div className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
               <table className="w-full text-sm">
                 <tbody>
-                  {dish.ingredients.map((ingredient, index) => (
+                  {active.ingredients.map((ingredient, index) => (
                     <tr key={`${ingredient.item}-${index}`} className="border-b border-[var(--color-border)] last:border-0">
                       <td className="px-3 py-2 text-[var(--color-text)]">{ingredient.item}</td>
-                      <td className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">{ingredient.quantity}</td>
+                      <td className="px-3 py-2 text-right font-semibold text-[var(--color-text-secondary)]">
+                        {ingredient.quantity}
+                        {ingredient.reference_quantity ? (
+                          <span className="block text-[10px] font-normal opacity-70">reference: {ingredient.reference_quantity}</span>
+                        ) : null}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -105,34 +200,34 @@ export default function CulinaryRecipeCard({ dish, onAsk }: { dish: CulinaryDish
 
           <Section title="Method">
             <ol className="list-decimal space-y-1.5 pl-5">
-              {dish.steps.map((step, index) => (
+              {active.steps.map((step, index) => (
                 <li key={index} className="leading-relaxed">{step}</li>
               ))}
             </ol>
           </Section>
 
-          {dish.equipment.length > 0 ? (
+          {active.equipment.length > 0 ? (
             <Section title="Equipment">
-              <p>{dish.equipment.join(" · ")}</p>
+              <p>{active.equipment.join(" · ")}</p>
             </Section>
           ) : null}
 
-          {dish.plating ? (
+          {active.plating ? (
             <Section title="Plating and accompaniments">
-              <p>{dish.plating}</p>
-              {dish.accompaniments.length > 0 ? <p className="mt-1 text-[var(--color-text-secondary)]">Serve with: {dish.accompaniments.join(", ")}.</p> : null}
+              <p>{active.plating}</p>
+              {active.accompaniments.length > 0 ? <p className="mt-1 text-[var(--color-text-secondary)]">Serve with: {active.accompaniments.join(", ")}.</p> : null}
             </Section>
           ) : null}
 
-          {dish.storage ? (
+          {active.storage ? (
             <Section title="Storage">
-              <p>{dish.storage}</p>
+              <p>{active.storage}</p>
             </Section>
           ) : null}
 
           <Section title="Allergens">
-            <p>{dish.allergens.length > 0 ? dish.allergens.join(", ") : "No major allergen declared in the base recipe."}</p>
-            {dish.allergen_note ? <p className="mt-1 text-[var(--color-text-secondary)]">{dish.allergen_note}</p> : null}
+            <p>{active.allergens.length > 0 ? active.allergens.join(", ") : "No major allergen declared in the base recipe."}</p>
+            {active.allergen_note ? <p className="mt-1 text-[var(--color-text-secondary)]">{active.allergen_note}</p> : null}
           </Section>
 
           {Object.keys(nutrition).length > 0 ? (
@@ -145,24 +240,24 @@ export default function CulinaryRecipeCard({ dish, onAsk }: { dish: CulinaryDish
                   </span>
                 ))}
               </div>
-              {dish.nutrition?.note ? <p className="mt-1.5 text-[11px] text-[var(--color-text-secondary)]">{dish.nutrition.note}</p> : null}
+              {active.nutrition?.note ? <p className="mt-1.5 text-[11px] text-[var(--color-text-secondary)]">{active.nutrition.note}</p> : null}
             </Section>
           ) : null}
 
-          {dish.variations.length > 0 ? (
+          {active.variations.length > 0 ? (
             <Section title="Possible variations">
               <ul className="list-disc space-y-1 pl-5">
-                {dish.variations.map((variation, index) => (
+                {active.variations.map((variation, index) => (
                   <li key={index}>{variation}</li>
                 ))}
               </ul>
             </Section>
           ) : null}
 
-          {dish.substitutions.length > 0 ? (
+          {active.substitutions.length > 0 ? (
             <Section title="Substitutions">
               <ul className="space-y-1.5">
-                {dish.substitutions.map((entry, index) => (
+                {active.substitutions.map((entry, index) => (
                   <li key={index}>
                     <span className="font-semibold">{entry.ingredient}</span> → {entry.alternatives.join(", ")}.
                     {entry.note ? <span className="text-[var(--color-text-secondary)]"> {entry.note}</span> : null}
@@ -174,7 +269,7 @@ export default function CulinaryRecipeCard({ dish, onAsk }: { dish: CulinaryDish
 
           <Section title="References">
             <ul className="space-y-1 text-xs text-[var(--color-text-secondary)]">
-              {dish.sources.map((source, index) => (
+              {active.sources.map((source, index) => (
                 <li key={index}>{source.label}</li>
               ))}
             </ul>

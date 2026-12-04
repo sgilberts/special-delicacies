@@ -41,6 +41,27 @@ class CulinaryIntelligenceController extends Controller
         return $this->ok($service->recommend($validated));
     }
 
+    /**
+     * One reference recipe, rescaled to the requested cover count.
+     */
+    public function recipe(Request $request, string $recipe, CulinaryIntelligenceService $service): JsonResponse
+    {
+        $validated = $request->validate([
+            'servings' => ['nullable', 'integer', 'min:1', 'max:'.CulinaryIntelligenceService::MAX_SERVINGS],
+        ]);
+
+        $dish = $service->recipe($recipe, $validated['servings'] ?? null);
+
+        if ($dish === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'That recipe is not in the culinary reference set.',
+            ], 404);
+        }
+
+        return $this->ok($dish);
+    }
+
     public function ask(Request $request, CulinaryIntelligenceService $service): JsonResponse
     {
         $validated = $request->validate([

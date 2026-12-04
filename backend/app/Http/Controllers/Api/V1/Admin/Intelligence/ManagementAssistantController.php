@@ -24,16 +24,35 @@ class ManagementAssistantController extends Controller
             'question' => ['required', 'string', 'min:3', 'max:500'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
-            // Context for a follow-up in a culinary conversation. Only the
-            // dish ids and the visible turns are carried, never other users' data.
+            // Context for a follow-up. Only the visible turns are carried: the
+            // culinary workspace uses the dish ids, and a reporting follow-up
+            // uses the tool, period and figures the previous answer reported.
+            // Never another user's data.
             'dish_id' => ['nullable', 'string', 'max:80'],
             'cuisine' => ['nullable', 'string', 'max:60'],
             'meal_type' => ['nullable', 'string', 'max:40'],
             'history' => ['nullable', 'array', 'max:12'],
-            'history.*.role' => ['required_with:history', 'in:user,assistant'],
-            'history.*.content' => ['required_with:history', 'string', 'max:2000'],
+            'history.*.role' => ['nullable', 'in:user,assistant'],
+            'history.*.content' => ['nullable', 'string', 'max:2000'],
             'history.*.dish_ids' => ['nullable', 'array', 'max:6'],
             'history.*.dish_ids.*' => ['string', 'max:80'],
+            'history.*.tool' => ['nullable', 'string', 'max:80'],
+            'history.*.question' => ['nullable', 'string', 'max:500'],
+            'history.*.answer' => ['nullable', 'string', 'max:4000'],
+            // The whole period block a reporting tool returned is carried, so a
+            // follow-up reports the same period rather than a re-derived one.
+            'history.*.period' => ['nullable', 'array'],
+            'history.*.period.preset' => ['nullable', 'string', 'max:40'],
+            'history.*.period.label' => ['nullable', 'string', 'max:120'],
+            'history.*.period.from' => ['nullable', 'string', 'max:40'],
+            'history.*.period.to' => ['nullable', 'string', 'max:40'],
+            'history.*.period.days' => ['nullable', 'integer'],
+            'history.*.period.timezone' => ['nullable', 'string', 'max:64'],
+            'history.*.period.previous' => ['nullable', 'array'],
+            'history.*.period.previous.from' => ['nullable', 'string', 'max:40'],
+            'history.*.period.previous.to' => ['nullable', 'string', 'max:40'],
+            'history.*.period.previous.label' => ['nullable', 'string', 'max:120'],
+            'history.*.figures' => ['nullable', 'array'],
         ]);
 
         return $this->ok($service->ask($request->user(), $validated));

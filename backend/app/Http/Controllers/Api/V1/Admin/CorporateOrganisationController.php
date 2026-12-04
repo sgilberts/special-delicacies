@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\AuditService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -107,7 +108,11 @@ class CorporateOrganisationController extends Controller
                     'phone' => $membership->customer?->phone,
                     'role' => $membership->role,
                     'status' => $membership->status,
-                    'joined_at' => $membership->joined_at?->toIso8601String(),
+                    // `joined_at` is not cast on the model, so it may arrive as a
+                    // stored string; parse either form before formatting it.
+                    'joined_at' => $membership->joined_at === null
+                        ? null
+                        : Carbon::parse($membership->joined_at)->toIso8601String(),
                 ])->values()->all();
         }
 

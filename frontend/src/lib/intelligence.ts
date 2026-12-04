@@ -331,6 +331,24 @@ export interface AssistantStatus {
   notes: string[];
 }
 
+export interface AssistantComparisonSide {
+  period: { label: string; from: string; to: string } | null;
+  figures: Record<string, unknown>;
+}
+
+/**
+ * Present only on a follow-up. It states whether a comparison was actually
+ * measured by re-running the previous tool, so the UI never implies a figure
+ * that was not calculated.
+ */
+export interface AssistantComparison {
+  status: "measured" | "unavailable" | "denied" | "not_requested";
+  tool: string;
+  basis: "measured_by_same_tool" | "not_measured" | "previous_answer_only";
+  previous: AssistantComparisonSide | null;
+  current: AssistantComparisonSide | null;
+}
+
 export interface AssistantAnswer {
   reference: string;
   status: "answered" | "insufficient_data" | "denied" | "unsupported" | "provider_unavailable";
@@ -345,6 +363,7 @@ export interface AssistantAnswer {
   assumptions: string[];
   limitations: string[];
   warnings: Warning[];
+  comparison?: AssistantComparison | null;
   provider: AssistantProvider;
   prompt_injection_flagged: boolean;
   duration_ms: number;
