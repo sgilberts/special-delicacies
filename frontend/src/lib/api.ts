@@ -53,8 +53,14 @@ export function invalidateCachedGets(prefix?: string): void {
 
 api.interceptors.request.use((config) => {
   const staffToken = sessionStorage.getItem("special_delicacies_token");
-  const isOrderSubmission = config.method?.toLowerCase() === "post" && /\/orders\/?$/.test(config.url ?? "");
-  const customerToken = isOrderSubmission ? sessionStorage.getItem("special_delicacies_customer_token") : null;
+  const isPost = config.method?.toLowerCase() === "post";
+  const isOrderSubmission = isPost && /\/orders\/?$/.test(config.url ?? "");
+  // A signed-in customer's booking is linked to their account so it appears in
+  // their reservation history; the public endpoint treats the token as optional.
+  const isReservationSubmission = isPost && /\/reservations\/?$/.test(config.url ?? "");
+  const customerToken = isOrderSubmission || isReservationSubmission
+    ? sessionStorage.getItem("special_delicacies_customer_token") || localStorage.getItem("special_delicacies_customer_token")
+    : null;
   const token = customerToken || staffToken;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;

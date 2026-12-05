@@ -21,6 +21,9 @@ export default function CustomerFeedbackPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // The exact text already sent, so the same feedback cannot be posted twice
+  // from this page; editing the message enables the button again.
+  const [lastSent, setLastSent] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -44,6 +47,10 @@ export default function CustomerFeedbackPage() {
       setError("Please add a comment before submitting your feedback.");
       return;
     }
+    if (comment.trim() === lastSent) {
+      setError("You have already sent this feedback. Change your message before submitting it again.");
+      return;
+    }
     setBusy(true);
     setError("");
     setNotice("");
@@ -52,6 +59,7 @@ export default function CustomerFeedbackPage() {
         rating,
         comment: comment.trim(),
       });
+      setLastSent(comment.trim());
       setComment("");
       setNotice(`Thank you — feedback ${response.data.data?.reference ?? ""} has been sent to the restaurant team.`.replace("  ", " "));
       await load();
@@ -104,7 +112,7 @@ export default function CustomerFeedbackPage() {
           <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Comments</label>
           <textarea required rows={3} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Tell our culinary and service team how we did..." className="pub-input" />
         </div>
-        <button type="submit" disabled={busy || !comment.trim()} className="btn-accent disabled:cursor-not-allowed disabled:opacity-50">
+        <button type="submit" disabled={busy || !comment.trim() || comment.trim() === lastSent} className="btn-accent disabled:cursor-not-allowed disabled:opacity-50">
           {busy ? "Sending..." : "Submit Feedback"}
         </button>
       </form>

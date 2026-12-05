@@ -26,6 +26,7 @@ class PostPhase25ReservationRemediationTest extends TestCase
     {
         parent::setUp();
         $this->reservationCategory(ReservationCategory::CODE_TABLE);
+        $this->reservationCategory(ReservationCategory::CODE_SEATING_AREA);
         $this->reservationCategory(ReservationCategory::CODE_WHOLE_VENUE);
     }
 
@@ -204,6 +205,21 @@ class PostPhase25ReservationRemediationTest extends TestCase
             'reservation.submitted',
             StaffNotification::query()->where('user_id', $staff->id)->value('event'),
         );
+        $this->assertStringContainsString($reference, (string) StaffNotification::query()->where('user_id', $staff->id)->value('title'));
+    }
+
+    public function test_a_seating_area_booking_notifies_the_reservations_desk(): void
+    {
+        $staff = $this->staffWith(['reservations.view']);
+        $area = $this->seatingArea('Garden Terrace', 20);
+
+        $reference = $this->postJson('/api/v1/reservations', $this->reservationPayload([
+            'reservation_category' => ReservationCategory::CODE_SEATING_AREA,
+            'seating_area_ids' => [$area->id],
+            'party_size' => 6,
+        ]))->assertCreated()->json('data.reference');
+
+        $this->assertSame(1, StaffNotification::query()->where('user_id', $staff->id)->count());
         $this->assertStringContainsString($reference, (string) StaffNotification::query()->where('user_id', $staff->id)->value('title'));
     }
 
