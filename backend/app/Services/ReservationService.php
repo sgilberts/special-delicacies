@@ -181,11 +181,11 @@ class ReservationService
             ], $request);
 
             if ($status === Reservation::STATUS_AWAITING_PAYMENT) {
-                $this->notifier->customer($reservation, 'awaiting_payment', 'Please pay the reservation deposit to secure this booking.');
+                $this->notifier->customer($reservation, 'awaiting_payment', 'Please pay the reservation deposit to secure this booking.', true);
             } elseif ($status === Reservation::STATUS_CONFIRMED) {
-                $this->notifier->customer($reservation, 'confirmed');
+                $this->notifier->customer($reservation, 'confirmed', null, true);
             } else {
-                $this->notifier->customer($reservation, 'submitted');
+                $this->notifier->customer($reservation, 'submitted', null, true);
                 $this->notifier->staff($reservation, 'submitted', 'A new reservation request is awaiting review.');
             }
 
@@ -339,6 +339,7 @@ class ReservationService
             $locked->forceFill(['status' => Reservation::STATUS_COMPLETED, 'completed_at' => now()])->save();
             $this->recordEvent($locked, 'completed', Reservation::STATUS_CONFIRMED, $locked->status, 'staff', $actor->id);
             $this->audit->log($actor, 'reservation.completed', 'Reservation '.$locked->reference.' completed', $locked, null, ['status' => $locked->status], $request);
+            $this->notifier->customer($locked, 'completed');
 
             return $locked->fresh();
         });
