@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import customerApi from "@/lib/customerApi";
+import customerApi, { clearCustomerSession } from "@/lib/customerApi";
 
 type Organisation = {
   id: number;
@@ -39,6 +39,7 @@ export default function CorporateDashboardPage() {
       const status = (err as { response?: { status?: number; data?: { message?: string; code?: string; missing?: string[] } } })
         .response;
       if (status?.status === 401) {
+        clearCustomerSession();
         setError({ kind: "auth", message: "Your session has expired. Sign in again to view your corporate accounts." });
       } else if (status?.status === 403 && status.data?.code === "customer_verification_required") {
         setError({

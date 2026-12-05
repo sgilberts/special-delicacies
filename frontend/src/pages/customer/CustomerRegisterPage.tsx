@@ -10,11 +10,16 @@ export default function CustomerRegisterPage() {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (password !== confirmPassword) {
+      setError("The two passwords do not match.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -23,6 +28,8 @@ export default function CustomerRegisterPage() {
         email,
         phone,
         password,
+        // The API confirms the password before creating the account.
+        password_confirmation: confirmPassword,
       });
       localStorage.setItem("special_delicacies_customer_token", res.data.data.token);
       localStorage.setItem("special_delicacies_customer", JSON.stringify(res.data.data.customer));
@@ -80,7 +87,14 @@ export default function CustomerRegisterPage() {
             <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
               Password
             </label>
-            <PasswordInput required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 6 characters" className="pub-input" />
+            <PasswordInput required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 10 characters" className="pub-input" />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+              Confirm Password
+            </label>
+            <PasswordInput required minLength={10} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter your password" className="pub-input" />
           </div>
 
           <button type="submit" disabled={busy} className="btn-accent w-full">

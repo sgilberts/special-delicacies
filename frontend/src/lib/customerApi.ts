@@ -36,4 +36,17 @@ export function prefetchCustomerGet<T = unknown>(url: string, config?: import("a
   return prefetch<T>(url, config);
 }
 
+/**
+ * Drop a customer session that the API has already rejected (an expired or
+ * revoked token). Without this the protected route keeps seeing a token and
+ * the portal bounces the customer between an error and the page it cannot load.
+ */
+export function clearCustomerSession(): void {
+  if (typeof window === "undefined") return;
+  for (const store of [sessionStorage, localStorage]) {
+    store.removeItem("special_delicacies_customer_token");
+    store.removeItem("special_delicacies_customer");
+  }
+}
+
 export default customerApi;

@@ -11,11 +11,24 @@ function statusTone(status: string): string {
   return "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300";
 }
 
+/** Repeat the date on the end only when the booking runs into another day. */
+function formatRange(record: ReservationRecord): string {
+  const start = new Date(record.starts_at);
+  const end = new Date(record.ends_at);
+  const sameDay = start.toDateString() === end.toDateString();
+  const startText = start.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const endText = sameDay
+    ? end.toLocaleTimeString(undefined, { timeStyle: "short" })
+    : end.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return `${startText} – ${endText}`;
+}
+
 export default function CustomerReservationDetailPage() {
   const { reference } = useParams();
   const [record, setRecord] = useState<ReservationRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [cancelling, setCancelling] = useState(false);
 
   useEffect(() => {
     if (!reference) return;
@@ -28,12 +41,16 @@ export default function CustomerReservationDetailPage() {
 
   const cancelBooking = async () => {
     if (!record) return;
+    setError("");
+    setCancelling(true);
     try {
       const res = await customerApi.post<{ data: ReservationRecord }>(`/customer/reservations/${encodeURIComponent(record.reference)}/cancel`);
       setRecord(res.data.data);
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(message || "This reservation could not be cancelled online.");
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -79,13 +96,16 @@ export default function CustomerReservationDetailPage() {
             </div>
             <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
               <strong className="block text-[11px] uppercase tracking-wider">Date &amp; Time</strong>
-              <span className="font-bold text-[var(--color-text)]">
-                {new Date(record.starts_at).toLocaleString()} – {new Date(record.ends_at).toLocaleTimeString()}
-              </span>
+              <span className="font-bold text-[var(--color-text)]">{formatRange(record)}</span>
             </div>
           </div>
           <p className="rounded-xl border border-[var(--color-border)] p-3.5 text-sm">
             <strong className="font-bold">Payment:</strong> {record.payment_status_label}
+            {record.status === "awaiting_payment" && record.hold_expires_at && (
+              <span className="mt-1 block text-xs font-bold text-amber-600 dark:text-amber-400">
+                This booking is held until {new Date(record.hold_expires_at).toLocaleString()}.
+              </span>
+            )}
           </p>
           {record.special_requests && (
             <p className="rounded-xl bg-[var(--color-surface-secondary)] p-3.5 text-sm text-[var(--color-text)]">
@@ -93,8 +113,13 @@ export default function CustomerReservationDetailPage() {
             </p>
           )}
           {record.can_cancel && (
-            <button type="button" onClick={() => void cancelBooking()} className="btn-ghost !text-rose-500 !border-rose-500/40">
-              Cancel Reservation
+            <button
+              type="button"
+              onClick={() => void cancelBooking()}
+              disabled={cancelling}
+              className="btn-ghost !text-rose-500 !border-rose-500/40"
+            >
+              {cancelling ? "Cancelling…" : "Cancel Reservation"}
             </button>
           )}
         </div>
