@@ -268,13 +268,55 @@ class AdminWebsiteContentController extends Controller
     public function uploadFavicon(Request $request): JsonResponse
     {
         $request->validate([
-            'favicon' => ['required', 'file', 'mimes:ico,png,svg', 'max:1024'],
+            'favicon' => [
+                'required',
+                'file',
+                'max:1024',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! $value instanceof \Illuminate\Http\UploadedFile || ! $value->isValid()) {
+                        $fail('The favicon field must be a file of type: ico, png, svg.');
+                        return;
+                    }
+
+                    $ext = strtolower((string) $value->getClientOriginalExtension());
+                    $mime = strtolower((string) ($value->getMimeType() ?: $value->getClientMimeType() ?: ''));
+
+                    $pngMimes = ['image/png', 'image/apng', 'image/vnd.mozilla.apng', 'image/x-png'];
+                    $icoMimes = ['application/ico', 'image/ico', 'image/icon', 'image/vnd.microsoft.icon', 'image/x-ico', 'image/x-icon', 'text/ico'];
+                    $svgMimes = ['image/svg+xml', 'image/svg'];
+
+                    $isPng = in_array($mime, $pngMimes, true);
+                    $isIco = in_array($mime, $icoMimes, true)
+                        || ($ext === 'ico' && $mime === 'application/octet-stream');
+                    $isSvg = in_array($mime, $svgMimes, true)
+                        || ($ext === 'svg' && in_array($mime, ['text/plain', 'text/xml', 'application/xml', 'text/html'], true)
+                            && str_contains(strtolower((string) @file_get_contents($value->getRealPath())), '<svg'));
+
+                    if (! $isPng && ! $isIco && ! $isSvg) {
+                        $fail('The favicon field must be a file of type: ico, png, svg.');
+                        return;
+                    }
+
+                    if ($ext !== '' && ! in_array($ext, ['ico', 'png', 'svg', 'apng'], true)) {
+                        $fail('The favicon field must be a file of type: ico, png, svg.');
+                    }
+                },
+            ],
         ]);
 
         $file = $request->file('favicon');
-        $filename = 'favicon_' . time() . '_' . bin2hex(random_bytes(6)) . '.' . $file->getClientOriginalExtension();
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if (! in_array($ext, ['ico', 'png', 'svg'], true)) {
+            $mime = strtolower((string) ($file->getMimeType() ?: $file->getClientMimeType() ?: ''));
+            $ext = match (true) {
+                str_contains($mime, 'svg') => 'svg',
+                str_contains($mime, 'ico') || $mime === 'application/octet-stream' => 'ico',
+                default => 'png',
+            };
+        }
+        $filename = 'favicon_' . time() . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
         $path = $file->storeAs('branding', $filename, 'public');
-        $url = Storage::disk('public')->url($path);
+        $url = asset('storage/' . $path);
 
         $oldFavicon = RestaurantSetting::getValue('favicon_url');
         RestaurantSetting::setValue('favicon_url', $url, 'general');

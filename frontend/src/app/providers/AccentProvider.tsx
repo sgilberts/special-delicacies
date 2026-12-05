@@ -16,6 +16,11 @@ const APPLIED_PROPERTIES = [
   "--color-highlight",
   "--color-focus-ring",
   "--color-on-accent",
+  "--brand-copper",
+  "--brand-gold",
+  "--accent",
+  "--accent-bg",
+  "--accent-border",
 ] as const;
 
 function readStoredAccent(): string {
@@ -54,6 +59,7 @@ export function AccentProvider({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
   const [accent, setAccentState] = useState<string>(readStoredAccent);
   const [brandAccent, setBrandAccentState] = useState<string>(DEFAULT_ACCENT);
+  const [brandAccentConfigured, setBrandAccentConfigured] = useState(false);
   const [recent, setRecent] = useState<string[]>(readRecent);
 
   const setAccent = useCallback((next: string) => {
@@ -70,7 +76,9 @@ export function AccentProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setBrandAccent = useCallback((next: string | null | undefined) => {
-    setBrandAccentState(normalizeHex(next ?? "") ?? DEFAULT_ACCENT);
+    const normalized = normalizeHex(next ?? "");
+    setBrandAccentState(normalized ?? DEFAULT_ACCENT);
+    setBrandAccentConfigured(Boolean(normalized));
   }, []);
 
   const rememberColor = useCallback((next: string) => {
@@ -97,7 +105,9 @@ export function AccentProvider({ children }: { children: ReactNode }) {
   const reset = useCallback(() => setAccent(DEFAULT_ACCENT), [setAccent]);
 
   const hasPersonalAccent = accent !== DEFAULT_ACCENT;
-  const effectiveAccent = hasPersonalAccent ? accent : brandAccent;
+  // The restaurant's saved brand default is shared by the storefront and all
+  // staff portals, so it takes priority over a previously cached local accent.
+  const effectiveAccent = brandAccentConfigured ? brandAccent : accent;
 
   // Recompute whenever the effective accent or the resolved light/dark mode changes.
   useEffect(() => {
@@ -117,6 +127,11 @@ export function AccentProvider({ children }: { children: ReactNode }) {
     root.style.setProperty("--color-highlight", tokens.highlight);
     root.style.setProperty("--color-focus-ring", tokens.focusRing);
     root.style.setProperty("--color-on-accent", tokens.onAccent);
+    root.style.setProperty("--brand-copper", tokens.accent);
+    root.style.setProperty("--brand-gold", tokens.highlight);
+    root.style.setProperty("--accent", tokens.accent);
+    root.style.setProperty("--accent-bg", tokens.accentBg);
+    root.style.setProperty("--accent-border", tokens.accentBorder);
   }, [effectiveAccent, resolvedTheme]);
 
   // Keep tabs open side by side in agreement.

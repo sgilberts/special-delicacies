@@ -43,6 +43,12 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureRateLimiting();
+
+        try {
+            $this->app->make(CommunicationSettings::class)->applyMailConfiguration();
+        } catch (\Throwable) {
+            // Fall back to environment mail configuration when settings are not yet ready.
+        }
     }
 
     /**

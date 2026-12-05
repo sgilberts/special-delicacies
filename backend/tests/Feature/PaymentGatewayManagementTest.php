@@ -163,6 +163,17 @@ class PaymentGatewayManagementTest extends TestCase
         Storage::disk('public')->assertExists('branding/'.$path);
         $this->assertDatabaseHas('restaurant_settings', ['key' => 'favicon_url', 'value' => $url]);
         $this->getJson('/api/v1/content')->assertOk()->assertJsonPath('data.favicon_url', $url);
+
+        // SVG favicon detected as text/plain and invalid jpg rejection
+        $svg = UploadedFile::fake()->createWithContent('icon.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"></svg>');
+        $this->actingAs($this->superAdmin, 'sanctum')->post('/api/v1/admin/content/favicon', ['favicon' => $svg])
+            ->assertOk()->assertJsonPath('success', true);
+
+        $bad = UploadedFile::fake()->image('photo.jpg', 32, 32);
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->withHeaders(['Accept' => 'application/json'])
+            ->post('/api/v1/admin/content/favicon', ['favicon' => $bad])
+            ->assertStatus(422)->assertJsonValidationErrors(['favicon']);
     }
 
     public function test_public_order_tracking_and_admin_order_list_include_gateway_payment_details(): void

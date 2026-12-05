@@ -13,28 +13,31 @@ import {
 } from "recharts";
 import { ResponsivePie } from "@nivo/pie";
 import { useTheme } from "@/app/providers/useTheme";
+import { useAccent } from "@/app/providers/useAccent";
+import { buildAccentTokens } from "@/lib/color";
 
 type Tone = "light" | "dark";
 
-function palette(resolved: Tone) {
+function palette(resolved: Tone, accentHex: string) {
+  const tokens = buildAccentTokens(accentHex, resolved);
   return resolved === "dark"
     ? {
-        accent: "#d58c63",
+        accent: tokens.accent,
         success: "#34d399",
         warning: "#fbbf24",
         danger: "#f87171",
-        gold: "#e3b873",
+        gold: tokens.highlight,
         grid: "rgba(255,255,255,0.10)",
         text: "#b5a99e",
         surface: "#1e1916",
         border: "rgba(255,255,255,0.14)",
       }
     : {
-        accent: "#bd7048",
+        accent: tokens.accent,
         success: "#15803d",
         warning: "#d97706",
         danger: "#dc2626",
-        gold: "#b58a2f",
+        gold: tokens.highlight,
         grid: "rgba(27,20,16,0.08)",
         text: "#685b51",
         surface: "#ffffff",
@@ -60,7 +63,8 @@ export type SlicePoint = { label: string; count: number };
 
 export function SalesTrendChart({ data, showRevenue }: { data: TrendPoint[]; showRevenue: boolean }) {
   const { resolvedTheme } = useTheme();
-  const colors = palette(resolvedTheme);
+  const { accent } = useAccent();
+  const colors = palette(resolvedTheme, accent);
   const gradientId = useId().replace(/:/g, "");
   const hasData = data.some((point) => point.orders > 0);
 
@@ -113,7 +117,8 @@ const SLICE_COLORS = (colors: ReturnType<typeof palette>) => [colors.accent, col
 
 export function CompositionDonut({ data }: { data: SlicePoint[] }) {
   const { resolvedTheme } = useTheme();
-  const colors = palette(resolvedTheme);
+  const { accent } = useAccent();
+  const colors = palette(resolvedTheme, accent);
   const slices = data.filter((point) => point.count > 0).map((point, index) => ({
     id: point.label,
     label: point.label,
@@ -162,7 +167,8 @@ export function CompositionDonut({ data }: { data: SlicePoint[] }) {
 
 export function TopItemsBar({ data, showRevenue }: { data: Array<{ name: string; quantity: number; revenue: string | null }>; showRevenue: boolean }) {
   const { resolvedTheme } = useTheme();
-  const colors = palette(resolvedTheme);
+  const { accent } = useAccent();
+  const colors = palette(resolvedTheme, accent);
   if (!data.length) return <ChartEmpty message="No menu items have been ordered in this period yet." />;
 
   const chartData = data.map((item) => ({ ...item, revenueValue: Number(item.revenue ?? 0) }));
@@ -193,7 +199,8 @@ export function TopItemsBar({ data, showRevenue }: { data: Array<{ name: string;
 
 export function CategorySalesBar({ data }: { data: Array<{ category: string; quantity: number }> }) {
   const { resolvedTheme } = useTheme();
-  const colors = palette(resolvedTheme);
+  const { accent } = useAccent();
+  const colors = palette(resolvedTheme, accent);
   if (!data.length) return <ChartEmpty message="No category sales in this period yet." />;
 
   return (

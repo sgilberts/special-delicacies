@@ -50,7 +50,7 @@ export default function PublicFooter() {
                 </span>
               )}
               <div>
-                <span className="block text-[10px] font-bold tracking-[0.22em] uppercase text-[#E3B873]">
+                <span className="block text-[10px] font-bold tracking-[0.22em] uppercase text-[var(--color-highlight)]">
                   Accra · Fine Dining &amp; Delivery
                 </span>
                 <span className="font-display block text-2xl font-extrabold tracking-tight text-white">
@@ -92,7 +92,7 @@ export default function PublicFooter() {
                     href={link.href as string}
                     target="_blank"
                     rel="noreferrer noopener"
-                    className="inline-flex items-center gap-1 text-[#E3B873] hover:text-white transition-colors no-underline"
+                    className="inline-flex items-center gap-1 text-[var(--color-highlight)] hover:text-white transition-colors no-underline"
                   >
                     {link.label}
                     <ArrowUpRight size={12} />
@@ -104,7 +104,7 @@ export default function PublicFooter() {
 
           {/* Quick Links */}
           <div className="lg:col-span-3">
-            <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#E3B873] mb-4">
+            <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--color-highlight)] mb-4">
               Discover
             </h3>
             <ul className="grid grid-cols-2 md:grid-cols-1 gap-y-2.5 gap-x-4">
@@ -123,12 +123,12 @@ export default function PublicFooter() {
 
           {/* Contact Info */}
           <div className="lg:col-span-4">
-            <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[#E3B873] mb-4">
+            <h3 className="text-xs font-bold uppercase tracking-[0.16em] text-[var(--color-highlight)] mb-4">
               Visit &amp; Contact
             </h3>
             <ul className="space-y-3.5 text-sm text-[#C9BEB3]">
               <li className="flex items-start gap-3">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[#E3B873]">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[var(--color-highlight)]">
                   <MapPin size={15} />
                 </span>
                 <span className="pt-1">
@@ -136,19 +136,19 @@ export default function PublicFooter() {
                 </span>
               </li>
               <li className="flex items-center gap-3">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[#E3B873]">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[var(--color-highlight)]">
                   <Phone size={15} />
                 </span>
                 <span>{content.restaurant_phone || "+233 30 123 4567"}</span>
               </li>
               <li className="flex items-center gap-3">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[#E3B873]">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[var(--color-highlight)]">
                   <Mail size={15} />
                 </span>
                 <span>{content.restaurant_email || "contact@special-delicacies.local"}</span>
               </li>
               <li className="flex items-start gap-3">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[#E3B873]">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-white/8 text-[var(--color-highlight)]">
                   <Clock size={15} />
                 </span>
                 <span className="pt-1">
@@ -166,7 +166,7 @@ export default function PublicFooter() {
               Customer Portal
             </Link>
             <span>&bull;</span>
-            <Link to="/admin" className="hover:text-[#E3B873] transition-colors no-underline font-semibold">
+            <Link to="/admin" className="hover:text-[var(--color-highlight)] transition-colors no-underline font-semibold">
               Staff &amp; Admin Portal
             </Link>
           </div>

@@ -367,4 +367,31 @@ class CommunicationSettingsTest extends TestCase
         $this->assertStringNotContainsString('0200000701', json_encode($delivery->toArray()));
         $this->assertSame(64, strlen($delivery->recipient_hash));
     }
+
+    public function test_smtp_port_465_and_draft_test_delivery_work_as_configured(): void
+    {
+        Http::fake(['sms.arkesel.com/*' => Http::response(self::ARKESEL_OK, 200)]);
+
+        $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/admin/communication-settings/test-email', [
+            'email' => 'admin@example.test',
+            'email_enabled' => true,
+            'smtp_host' => 'smtp.gmail.com',
+            'smtp_port' => 465,
+            'smtp_encryption' => 'tls',
+            'smtp_username' => 'sender@example.test',
+            'smtp_password' => 'app-pass',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $this->assertSame('smtps', config('mail.mailers.smtp.scheme'));
+        $this->assertSame('sender@example.test', config('mail.from.address'));
+
+        $this->actingAs($this->admin, 'sanctum')->postJson('/api/v1/admin/communication-settings/test-sms', [
+            'provider' => 'arkesel',
+            'phone' => '0244000001',
+            'arkesel_enabled' => true,
+            'arkesel_api_key' => 'draft-key',
+            'arkesel_sender_id' => 'SpecialDel',
+            'arkesel_sandbox' => true,
+        ])->assertOk()->assertJsonPath('data.provider_reference', 'ark-1');
+    }
 }

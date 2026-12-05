@@ -107,6 +107,17 @@ export default function AdminRolesPage() {
     );
   };
 
+  const togglePermissionGroup = (permissions: PermissionItem[]) => {
+    if (editingRole?.slug === "super-admin") return;
+    const selectableSlugs = permissions
+      .map((permission) => permission.slug);
+    const allSelected = selectableSlugs.length > 0 && selectableSlugs.every((slug) => selectedSlugs.includes(slug));
+
+    setSelectedSlugs((current) => allSelected
+      ? current.filter((slug) => !selectableSlugs.includes(slug))
+      : [...new Set([...current, ...selectableSlugs])]);
+  };
+
   const handleSavePermissions = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingRole) return;
@@ -387,6 +398,14 @@ export default function AdminRolesPage() {
                         ({groupPerms.filter((p) => selectedSlugs.includes(p.slug)).length} /{" "}
                         {groupPerms.length})
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => togglePermissionGroup(groupPerms)}
+                        disabled={editingRole.slug === "super-admin"}
+                        className="ml-auto rounded-lg border border-[var(--color-border)] px-2 py-1 text-[10px] font-semibold text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {groupPerms.every((permission) => selectedSlugs.includes(permission.slug)) ? "Deselect all" : "Select all"}
+                      </button>
                     </h3>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

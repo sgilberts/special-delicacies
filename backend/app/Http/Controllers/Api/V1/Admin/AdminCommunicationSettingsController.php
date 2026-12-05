@@ -8,6 +8,7 @@ use App\Services\AuditService;
 use App\Services\Communication\CommunicationDeliveryLogger;
 use App\Services\Communication\CommunicationSettings;
 use App\Services\GhanaPhoneNumber;
+use App\Services\UnavailableSmsOtpDelivery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -112,6 +113,8 @@ class AdminCommunicationSettingsController extends Controller
             );
         });
 
+        $this->settings->applyMailConfiguration();
+
         return response()->json([
             'success' => true,
             'message' => 'Communication settings saved. Secrets are stored encrypted and are never returned.',
@@ -122,38 +125,81 @@ class AdminCommunicationSettingsController extends Controller
     /** Explicit administrator action — sends one test email. */
     public function testEmail(Request $request): JsonResponse
     {
-        $values = $request->validate(['email' => ['required', 'email', 'max:255']]);
+        $values = $request->validate([
+            'email' => ['required', 'email', 'max:255'],
+            'email_enabled' => ['sometimes', 'boolean'],
+            'smtp_host' => ['nullable', 'string', 'max:255'],
+            'smtp_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'smtp_encryption' => ['nullable', 'string', 'in:tls,ssl,none'],
+            'smtp_username' => ['nullable', 'string', 'max:255'],
+            'smtp_password' => ['nullable', 'string', 'max:2000'],
+            'mail_from_address' => ['nullable', 'email', 'max:255'],
+            'mail_from_name' => ['nullable', 'string', 'max:120'],
+        ]);
 
-        $this->settings->applyMailConfiguration();
-        $driver = (string) config('mail.default');
-        if (in_array($driver, ['log', 'array'], true)) {
-            $this->deliveries->record('email', 'smtp', 'test', $values['email'], 'failed', 'not_configured');
+        $draftProvided = array_key_exists('smtp_host', $values)
+            || array_key_exists('smtp_port', $values)
+            || array_key_exists('smtp_encryption', $values)
+            || array_key_exists('smtp_username', $values)
+            || array_key_exists('smtp_password', $values)
+            || array_key_exists('mail_from_address', $values)
+            || array_key_exists('mail_from_name', $values);
 
-            return response()->json([
-                'success' => false,
-                'message' => 'Email delivery is not configured. Save a valid SMTP host and enable email delivery first.',
-            ], 422);
+        if ($draftProvided) {
+            if (! $this->settings->applyMailConfigurationFrom($values)) {
+                $this->deliveries->record('email', 'smtp', 'test', $values['email'], 'failed', 'not_configured');
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Email delivery is not configured. Enter a valid SMTP host first.',
+                ], 422);
+            }
+        } else {
+            $this->settings->applyMailConfiguration();
+            $driver = (string) config('mail.default');
+            if (in_array($driver, ['log', 'array'], true)) {
+                $this->deliveries->record('email', 'smtp', 'test', $values['email'], 'failed', 'not_configured');
+
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Email delivery is not configured. Save a valid SMTP host and enable email delivery first.',
+                ], 422);
+            }
         }
 
         try {
             Mail::raw(
                 "This is a test message from Special Delicacies.\n\n"
-                ."If you received it, password-recovery email delivery is working.\n"
+                ."If you received it, email delivery is working.\n"
                 ."Sent at ".now()->toIso8601String().'.',
                 fn ($message) => $message->to($values['email'])->subject('Special Delicacies — SMTP test'),
             );
             $this->deliveries->record('email', 'smtp', 'test', $values['email'], 'accepted');
 
+            $enabled = array_key_exists('email_enabled', $values)
+                ? (bool) $values['email_enabled']
+                : $this->settings->emailEnabled();
+            $note = $enabled
+                ? ''
+                : ' Note: Email (SMTP) is currently disabled — check Enabled and save settings to activate live emails.';
+
             return response()->json([
                 'success' => true,
-                'message' => 'The SMTP server accepted the test message. Acceptance is not a guarantee of inbox delivery.',
+                'message' => 'The SMTP server accepted the test message. Acceptance is not a guarantee of inbox delivery.'.$note,
             ]);
         } catch (Throwable $exception) {
             $this->deliveries->record('email', 'smtp', 'test', $values['email'], 'failed', 'delivery_failed');
 
+            $secret = (string) ($values['smtp_password'] ?? $this->settings->get('smtp_password', ''));
+            $detail = trim($exception->getMessage());
+            if ($secret !== '') {
+                $detail = str_replace($secret, '***', $detail);
+            }
+            $suffix = $detail !== '' ? ' Details: '.mb_substr($detail, 0, 200) : '';
+
             return response()->json([
                 'success' => false,
-                'message' => 'The SMTP server rejected the test message ('.$exception::class.'). Check the host, port, encryption and credentials.',
+                'message' => 'The SMTP server rejected the test message ('.$exception::class.'). Check the host, port, encryption and credentials.'.$suffix,
             ], 422);
         }
     }
@@ -164,6 +210,14 @@ class AdminCommunicationSettingsController extends Controller
         $values = $request->validate([
             'provider' => ['required', 'string', 'in:'.implode(',', CommunicationSettings::SMS_PROVIDERS)],
             'phone' => ['required', 'string', 'max:30'],
+            'arkesel_enabled' => ['sometimes', 'boolean'],
+            'arkesel_api_key' => ['nullable', 'string', 'max:500'],
+            'arkesel_sender_id' => ['nullable', 'string', 'max:32'],
+            'arkesel_sandbox' => ['sometimes', 'boolean'],
+            'hubtel_enabled' => ['sometimes', 'boolean'],
+            'hubtel_client_id' => ['nullable', 'string', 'max:500'],
+            'hubtel_client_secret' => ['nullable', 'string', 'max:500'],
+            'hubtel_sender_id' => ['nullable', 'string', 'max:32'],
         ]);
 
         try {
@@ -172,24 +226,60 @@ class AdminCommunicationSettingsController extends Controller
             return response()->json(['success' => false, 'message' => 'Enter a valid Ghanaian phone number.'], 422);
         }
 
-        $adapter = $this->settings->smsAdapter($values['provider']);
+        $provider = $values['provider'];
+        $draftProvided = array_key_exists('arkesel_sender_id', $values)
+            || array_key_exists('arkesel_api_key', $values)
+            || array_key_exists('arkesel_sandbox', $values)
+            || array_key_exists('hubtel_sender_id', $values)
+            || array_key_exists('hubtel_client_id', $values)
+            || array_key_exists('hubtel_client_secret', $values);
+
+        if ($draftProvided) {
+            $adapter = $this->settings->smsAdapterFromValues($provider, $values);
+            if ($adapter instanceof UnavailableSmsOtpDelivery) {
+                $this->deliveries->record('sms', $provider, 'test', $phone, 'failed', 'not_configured');
+
+                return response()->json([
+                    'success' => false,
+                    'message' => ucfirst($provider).' credentials and approved sender ID are required before testing.',
+                ], 422);
+            }
+        } else {
+            if (! $this->settings->providerConfigured($provider)) {
+                $this->deliveries->record('sms', $provider, 'test', $phone, 'failed', 'not_configured');
+
+                return response()->json([
+                    'success' => false,
+                    'message' => ucfirst($provider).' SMS is not configured. Enable it and save its credentials and sender ID first.',
+                ], 422);
+            }
+            $adapter = $this->settings->smsAdapter($provider);
+        }
 
         try {
             $adapter->send($phone, 'Special Delicacies test message. If you received this, SMS delivery is working.');
             $reference = $adapter instanceof ReportsProviderReference ? $adapter->providerReference() : null;
-            $this->deliveries->record('sms', $values['provider'], 'test', $phone, 'accepted', null, $reference);
+            $this->deliveries->record('sms', $provider, 'test', $phone, 'accepted', null, $reference);
+
+            $enabledKey = $provider.'_enabled';
+            $enabled = array_key_exists($enabledKey, $values)
+                ? (bool) $values[$enabledKey]
+                : $this->settings->bool($enabledKey);
+            $note = $enabled
+                ? ''
+                : ' Note: '.ucfirst($provider).' is currently disabled — check Enabled and save settings to activate live SMS sending.';
 
             return response()->json([
                 'success' => true,
-                'message' => 'The provider accepted the test message. Acceptance is not a guarantee of handset delivery.',
+                'message' => 'The provider accepted the test message. Acceptance is not a guarantee of handset delivery.'.$note,
                 'data' => ['provider_reference' => $reference],
             ]);
         } catch (Throwable $exception) {
-            $this->deliveries->record('sms', $values['provider'], 'test', $phone, 'failed', 'delivery_failed');
+            $this->deliveries->record('sms', $provider, 'test', $phone, 'failed', 'delivery_failed');
 
             return response()->json([
                 'success' => false,
-                'message' => 'The SMS provider rejected the test message. Confirm the provider is enabled, its credentials and sender ID are complete, and the number is reachable.',
+                'message' => 'The SMS provider rejected the test message. Confirm the credentials and sender ID are valid and the number is reachable.',
             ], 422);
         }
     }

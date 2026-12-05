@@ -117,6 +117,8 @@ export interface AccentTokens {
   primaryHover: string;
   accent: string;
   accentHover: string;
+  accentBg: string;
+  accentBorder: string;
   highlight: string;
   focusRing: string;
   onAccent: string;
@@ -148,6 +150,8 @@ export function buildAccentTokens(
         s: clamp(base.s, 28, 88),
         l: Math.max(28, accentLightness - 8),
       }),
+      accentBg: toRgba(accent, 0.12),
+      accentBorder: toRgba(accent, 0.32),
       highlight: hslToHex({ h: hue, s: clamp(base.s, 30, 80), l: clamp(accentLightness + 20, 58, 74) }),
       focusRing: toRgba(accent, 0.28),
       onAccent: readableInk(accent),
@@ -166,6 +170,8 @@ export function buildAccentTokens(
       s: clamp(base.s, 30, 88),
       l: Math.min(84, accentLightness + 7),
     }),
+    accentBg: toRgba(accent, 0.16),
+    accentBorder: toRgba(accent, 0.35),
     highlight: hslToHex({ h: hue, s: clamp(base.s, 30, 80), l: clamp(accentLightness + 6, 66, 82) }),
     focusRing: toRgba(accent, 0.32),
     onAccent: readableInk(accent),

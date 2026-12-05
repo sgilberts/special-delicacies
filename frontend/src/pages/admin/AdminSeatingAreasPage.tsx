@@ -207,7 +207,9 @@ export default function AdminSeatingAreasPage() {
     } catch (err: unknown) {
       const response = (err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response;
       const firstFieldError = response?.data?.errors ? Object.values(response.data.errors)[0]?.[0] : undefined;
-      setError(firstFieldError || response?.data?.message || "The images could not be uploaded.");
+      const msg = firstFieldError || response?.data?.message || "The images could not be uploaded.";
+      setFormError(msg);
+      setError(msg);
     } finally {
       setImageBusy(false);
       if (fileInput.current) fileInput.current.value = "";
@@ -222,6 +224,7 @@ export default function AdminSeatingAreasPage() {
       applySaved(res.data.data);
       setEditing(res.data.data);
     } catch {
+      setFormError("The image could not be removed.");
       setError("The image could not be removed.");
     } finally {
       setImageBusy(false);
@@ -241,6 +244,7 @@ export default function AdminSeatingAreasPage() {
       applySaved(res.data.data);
       setEditing(res.data.data);
     } catch {
+      setFormError("The image order could not be saved.");
       setError("The image order could not be saved.");
     } finally {
       setImageBusy(false);

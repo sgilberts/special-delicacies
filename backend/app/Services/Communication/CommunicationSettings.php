@@ -145,11 +145,17 @@ class CommunicationSettings
     public function preferredSmsProvider(): ?string
     {
         $provider = strtolower((string) $this->get('sms_provider', 'arkesel'));
-        if (! in_array($provider, self::SMS_PROVIDERS, true)) {
-            return null;
+        if (in_array($provider, self::SMS_PROVIDERS, true) && $this->providerConfigured($provider)) {
+            return $provider;
         }
 
-        return $this->providerConfigured($provider) ? $provider : null;
+        foreach (self::SMS_PROVIDERS as $candidate) {
+            if ($this->providerConfigured($candidate)) {
+                return $candidate;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -219,19 +225,76 @@ class CommunicationSettings
             return;
         }
 
-        $encryption = strtolower((string) $this->get('smtp_encryption', 'tls'));
-        $scheme = $encryption === 'ssl' ? 'smtps' : 'smtp';
+        $this->applyMailConfigurationFrom([]);
+    }
+
+    /**
+     * Apply SMTP mail settings from saved values merged with optional overrides
+     * (used for live settings and pre-save test delivery).
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    public function applyMailConfigurationFrom(array $overrides): bool
+    {
+        $host = trim((string) ($overrides['smtp_host'] ?? $this->get('smtp_host', '')));
+        if ($host === '') {
+            return false;
+        }
+
+        $encryption = strtolower(trim((string) ($overrides['smtp_encryption'] ?? $this->get('smtp_encryption', 'tls'))));
+        if (! in_array($encryption, ['tls', 'ssl', 'none'], true)) {
+            $encryption = 'tls';
+        }
+
+        $port = (int) ($overrides['smtp_port'] ?? $this->get('smtp_port', '587'));
+        if ($port < 1 || $port > 65535) {
+            $port = 587;
+        }
+
+        // Port 465 always expects implicit TLS (smtps); treating "tls" on 465 as
+        // smtps prevents connection timeouts from STARTTLS vs implicit TLS confusion.
+        $scheme = ($encryption === 'ssl' || ($port === 465 && $encryption !== 'none')) ? 'smtps' : 'smtp';
+
+        $username = array_key_exists('smtp_username', $overrides)
+            ? trim((string) ($overrides['smtp_username'] ?? ''))
+            : (string) $this->get('smtp_username', '');
+        $password = filled($overrides['smtp_password'] ?? null)
+            ? (string) $overrides['smtp_password']
+            : (string) $this->get('smtp_password', '');
+
+        $fromAddress = array_key_exists('mail_from_address', $overrides)
+            ? trim((string) ($overrides['mail_from_address'] ?? ''))
+            : (string) $this->get('mail_from_address', '');
+        if ($fromAddress === '' && filter_var($username, FILTER_VALIDATE_EMAIL)) {
+            $fromAddress = $username;
+        }
+
+        $fromName = array_key_exists('mail_from_name', $overrides)
+            ? trim((string) ($overrides['mail_from_name'] ?? ''))
+            : (string) $this->get('mail_from_name', '');
 
         config([
             'mail.default' => 'smtp',
-            'mail.mailers.smtp.host' => (string) $this->get('smtp_host'),
-            'mail.mailers.smtp.port' => (int) $this->get('smtp_port', '587'),
-            'mail.mailers.smtp.username' => $this->get('smtp_username') ?: null,
-            'mail.mailers.smtp.password' => $this->get('smtp_password') ?: null,
+            'mail.mailers.smtp.host' => $host,
+            'mail.mailers.smtp.port' => $port,
+            'mail.mailers.smtp.username' => $username !== '' ? $username : null,
+            'mail.mailers.smtp.password' => $password !== '' ? $password : null,
             'mail.mailers.smtp.scheme' => $scheme,
-            'mail.from.address' => $this->get('mail_from_address') ?: config('mail.from.address'),
-            'mail.from.name' => $this->get('mail_from_name') ?: config('mail.from.name'),
+            'mail.mailers.smtp.auto_tls' => $encryption !== 'none',
+            'mail.mailers.smtp.require_tls' => $encryption === 'tls' && $port !== 465,
+            'mail.mailers.smtp.timeout' => 15,
+            'mail.from.address' => $fromAddress !== '' ? $fromAddress : config('mail.from.address'),
+            'mail.from.name' => $fromName !== '' ? $fromName : (RestaurantSetting::getValue('restaurant_name') ?: config('mail.from.name')),
         ]);
+
+        if (app()->resolved('mail.manager')) {
+            $manager = app('mail.manager');
+            if (method_exists($manager, 'purge')) {
+                $manager->purge('smtp');
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -244,28 +307,89 @@ class CommunicationSettings
         $provider = $provider ?? $this->preferredSmsProvider();
 
         if ($provider === 'arkesel' && $this->providerConfigured('arkesel')) {
-            return new ArkeselSmsOtpDelivery(
+            return $this->makeArkeselAdapter(
                 (string) $this->get('arkesel_api_key'),
                 (string) $this->get('arkesel_sender_id'),
-                (string) config('services.sms.endpoint'),
                 $this->bool('arkesel_sandbox'),
-                (int) config('services.sms.timeout', 10),
-                (int) config('services.sms.connect_timeout', 5),
             );
         }
 
         if ($provider === 'hubtel' && $this->providerConfigured('hubtel')) {
-            return new HubtelSmsOtpDelivery(
+            return $this->makeHubtelAdapter(
                 (string) $this->get('hubtel_client_id'),
                 (string) $this->get('hubtel_client_secret'),
                 (string) $this->get('hubtel_sender_id'),
-                (string) config('services.sms.hubtel.endpoint', 'https://sms.hubtel.com/v1/messages/send'),
-                (int) config('services.sms.timeout', 10),
-                (int) config('services.sms.connect_timeout', 5),
             );
         }
 
         return new UnavailableSmsOtpDelivery();
+    }
+
+    /**
+     * Build an SMS adapter from saved settings merged with optional overrides
+     * (used by admin test delivery before or after saving).
+     *
+     * @param  array<string, mixed>  $overrides
+     */
+    public function smsAdapterFromValues(string $provider, array $overrides = []): SmsOtpDelivery
+    {
+        if ($provider === 'arkesel') {
+            $apiKey = filled($overrides['arkesel_api_key'] ?? null)
+                ? trim((string) $overrides['arkesel_api_key'])
+                : trim((string) $this->get('arkesel_api_key', ''));
+            $senderId = array_key_exists('arkesel_sender_id', $overrides)
+                ? trim((string) ($overrides['arkesel_sender_id'] ?? ''))
+                : trim((string) $this->get('arkesel_sender_id', ''));
+            $sandbox = array_key_exists('arkesel_sandbox', $overrides)
+                ? filter_var($overrides['arkesel_sandbox'], FILTER_VALIDATE_BOOLEAN)
+                : $this->bool('arkesel_sandbox');
+
+            if ($apiKey !== '' && $senderId !== '') {
+                return $this->makeArkeselAdapter($apiKey, $senderId, $sandbox);
+            }
+        }
+
+        if ($provider === 'hubtel') {
+            $clientId = filled($overrides['hubtel_client_id'] ?? null)
+                ? trim((string) $overrides['hubtel_client_id'])
+                : trim((string) $this->get('hubtel_client_id', ''));
+            $clientSecret = filled($overrides['hubtel_client_secret'] ?? null)
+                ? trim((string) $overrides['hubtel_client_secret'])
+                : trim((string) $this->get('hubtel_client_secret', ''));
+            $senderId = array_key_exists('hubtel_sender_id', $overrides)
+                ? trim((string) ($overrides['hubtel_sender_id'] ?? ''))
+                : trim((string) $this->get('hubtel_sender_id', ''));
+
+            if ($clientId !== '' && $clientSecret !== '' && $senderId !== '') {
+                return $this->makeHubtelAdapter($clientId, $clientSecret, $senderId);
+            }
+        }
+
+        return new UnavailableSmsOtpDelivery();
+    }
+
+    private function makeArkeselAdapter(string $apiKey, string $senderId, bool $sandbox): ArkeselSmsOtpDelivery
+    {
+        return new ArkeselSmsOtpDelivery(
+            $apiKey,
+            $senderId,
+            (string) config('services.sms.endpoint'),
+            $sandbox,
+            (int) config('services.sms.timeout', 10),
+            (int) config('services.sms.connect_timeout', 5),
+        );
+    }
+
+    private function makeHubtelAdapter(string $clientId, string $clientSecret, string $senderId): HubtelSmsOtpDelivery
+    {
+        return new HubtelSmsOtpDelivery(
+            $clientId,
+            $clientSecret,
+            $senderId,
+            (string) config('services.sms.hubtel.endpoint', 'https://sms.hubtel.com/v1/messages/send'),
+            (int) config('services.sms.timeout', 10),
+            (int) config('services.sms.connect_timeout', 5),
+        );
     }
 
     /**

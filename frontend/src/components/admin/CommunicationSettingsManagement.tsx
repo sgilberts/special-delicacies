@@ -169,19 +169,46 @@ export default function CommunicationSettingsManagement() {
     setTesting(kind + (provider ?? "")); setTestResult(null); setError(null);
     try {
       if (kind === "email") {
-        const response = await api.post<ApiResponse<unknown>>("/admin/communication-settings/test-email", { email: testEmail });
+        const response = await api.post<ApiResponse<unknown>>("/admin/communication-settings/test-email", {
+          email: testEmail,
+          email_enabled: settings.email_enabled,
+          smtp_host: settings.smtp_host,
+          smtp_port: Number(settings.smtp_port) || 587,
+          smtp_encryption: settings.smtp_encryption,
+          smtp_username: settings.smtp_username,
+          ...(smtpPassword ? { smtp_password: smtpPassword } : {}),
+          mail_from_address: settings.mail_from_address,
+          mail_from_name: settings.mail_from_name,
+        });
         setTestResult({ ok: true, message: response.data.message ?? "Test email accepted." });
       } else {
         const response = await api.post<ApiResponse<{ provider_reference: string | null }>>(
           "/admin/communication-settings/test-sms",
-          { provider, phone: testPhone },
+          {
+            provider,
+            phone: testPhone,
+            ...(provider === "arkesel"
+              ? {
+                  arkesel_enabled: settings.arkesel_enabled,
+                  arkesel_sender_id: settings.arkesel_sender_id,
+                  arkesel_sandbox: settings.arkesel_sandbox,
+                  ...(arkeselKey ? { arkesel_api_key: arkeselKey } : {}),
+                }
+              : {
+                  hubtel_enabled: settings.hubtel_enabled,
+                  hubtel_sender_id: settings.hubtel_sender_id,
+                  ...(hubtelClientId ? { hubtel_client_id: hubtelClientId } : {}),
+                  ...(hubtelClientSecret ? { hubtel_client_secret: hubtelClientSecret } : {}),
+                }),
+          },
         );
         const reference = response.data.data?.provider_reference;
         setTestResult({ ok: true, message: `${response.data.message ?? "Test SMS accepted."}${reference ? ` Reference: ${reference}.` : ""}` });
       }
       void load();
     } catch (err: any) {
-      setTestResult({ ok: false, message: err.response?.data?.message || "The test delivery failed." });
+      const firstError = Object.values(err.response?.data?.errors ?? {})[0] as string[] | undefined;
+      setTestResult({ ok: false, message: firstError?.[0] || err.response?.data?.message || "The test delivery failed." });
     } finally {
       setTesting(null);
     }

@@ -69,12 +69,12 @@ export default function AdminLoginPage() {
             )}
             <div>
               <p className="font-display text-sm font-extrabold tracking-tight text-white">{content.restaurant_name}</p>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#D8AA65]">Operations Suite</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--color-highlight)]">Operations Suite</p>
             </div>
           </div>
 
           <div className="relative z-10 space-y-4">
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#D8AA65]">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[var(--color-highlight)]">
               <ShieldCheck className="h-3.5 w-3.5" /> Staff Command Console
             </div>
             <h2 className="font-display text-2xl font-extrabold leading-tight text-white">
