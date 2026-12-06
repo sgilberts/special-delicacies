@@ -5,6 +5,10 @@
 Date: 2026-12-05
 Branch: `reservation-system-remediation`
 HEAD at audit start: `e2eb29e25173980d213c6ce2e5925c04cb465226`
+
+> **Follow-up review (2026-12-06):** §13 reviews the current HEAD `a91f3c2`, the
+> protected-database disclosure and every remaining browser-verification gap. Its
+> §13.8 classification supersedes §12 for the current commit.
 Working tree at audit start: clean
 Working tree at audit end: modified (five files, listed in §9) — uncommitted for owner review
 
@@ -389,3 +393,219 @@ environment configuration and evidence-scope limitations, not failing
 requirements.
 
 Owner review is requested. Nothing was merged or deployed.
+
+---
+
+# 13. Follow-up acceptance readiness review — 2026-12-06
+
+Focused follow-up on the branch described in §1. This review changed **no
+production code**: it re-established the automated baseline at the current HEAD,
+corrected two date-bound test fixtures, reviewed the protected-database
+disclosure from existing evidence only, and determined the status of each
+remaining browser-verification gap.
+
+## 13.1 Repository state
+
+| Item | Value |
+| --- | --- |
+| Branch | `reservation-system-remediation` |
+| HEAD at review start | `a91f3c211344937e751686a308b18deea5eb30a7` (`a91f3c2`) |
+| HEAD named in the task brief | `e2eb29e` — one commit **behind** the current HEAD |
+| Working tree at review start | clean (`git status --porcelain` returned nothing) |
+| Working tree at review end | one modified file (§13.6) |
+| Report present | `docs/PUBLIC-CUSTOMER-RESERVATION-AND-INTEGRATION-REMEDIATION-REPORT.md` ✓ |
+
+`git diff --stat e2eb29e..HEAD` shows that `a91f3c2` ("Fix duplicate feedback and
+link customer bookings to accounts") carries exactly the changes §2 and §9 of
+this report describe: the duplicate-feedback guard, the customer-token fix on
+reservation submission, the three regression tests, and the report's move into
+`docs/`. No other source changed between the reported baseline and the current
+HEAD.
+
+No commit was rewritten, reset, rebased, amended, squashed or force-pushed. No
+branch was switched, stashed, cleaned or discarded. No merge, pull request,
+deployment, commit or push was performed by this review.
+
+## 13.2 Protected database disclosure — read-only evidence review
+
+**No access to `special_delicacies_db` was made during this review.** No query, no
+schema or table inspection, no migration, seeder or artisan command against it,
+and the running application, its API on port 8000 and the preview browser were
+not used, because all of them are connected to that database.
+
+Evidence available without touching the database:
+
+| Question | Evidence | Finding |
+| --- | --- | --- |
+| Which database was the preview connected to? | Environment Compose config sets `DB_DATABASE=special_delicacies_db` for `api`, `queue` and `reverb`; the same name is printed by `printenv DB_DATABASE` inside the running `api` container (name only, no value read). | The disclosure in §10 is accurate: the preview stack is wired to the protected database. |
+| What did the audit report doing? | §8 and §10: real UI gestures (registration, table booking, address, notifications, feedback, catering lookup, expired session, portal renders) executed through the running application. | Consistent with a browser session against the development database. |
+| Which records did it report creating and deleting? | §10: one temporary table `QA-AUDIT-1`, one customer, three reservations, one address, one feedback entry, two catering enquiries and the notifications they produced. | Enumerated by type and count only — no identifiers, no before/after row contents. |
+| Is there evidence of cleanup? | §10 reports a post-cleanup count check: `reservations=0, tables=0, seating_areas=0, customers=1 (pre-existing), addresses=0, feedback=1 (pre-existing), catering=0`. | **Self-reported only.** No independent artifact (log, dump, snapshot or query transcript) exists in the repository to corroborate it. |
+| Does it distinguish pre-existing from test records? | Only by count, with two rows labelled "(pre-existing)". | It does **not** show which customer or feedback row is pre-existing, nor prove that pre-existing rows were unmodified. |
+| What remains unverified? | Whether the reported cleanup actually ran, whether the counts hold now, and whether any pre-existing row was altered. | Cannot be resolved without accessing the database, which this review is prohibited from doing. |
+
+### Verdict
+
+**PROTECTED DATABASE IMPACT NOT INDEPENDENTLY VERIFIED**
+
+The disclosure is honest and the premise is corroborated by configuration, but
+the claim that every test record was removed and no pre-existing record was
+touched rests entirely on the auditing agent's own statement. This review does
+not claim the database was unaffected, and does not claim it was affected.
+
+### Root cause and recommendation
+
+The incident was possible because **no isolated preview database exists**: the
+single preview stack is wired to the protected development database. A related
+stale comment in `backend/tests/TestCase.php` states that a "disposable preview
+database `special_delicacies_preview_test` backs the running browser preview" —
+that database does not exist on the server (name-only server listing:
+`information_schema`, `mysql`, `performance_schema`, `special_delicacies_db`,
+`sys`). The comment overstates the isolation that exists.
+
+Recommendation for the owner: provision a disposable preview database and point
+the preview stack at it before any further browser acceptance work, and correct
+that comment. Until then, browser verification of this application necessarily
+reads and writes the protected database.
+
+## 13.3 Automated verification — actual results
+
+### 13.3.1 Baseline at HEAD `a91f3c2` (before this review's changes)
+
+```
+Tests: 1272, Assertions: 7695, Failures: 2, Skipped: 8.
+```
+
+The suite was **not** green at the audited HEAD, contrary to the reported
+"1,272 passed" baseline:
+
+```
+1) CommercialDocumentScheduleTest::test_deposit_percentage_and_balance_instalment_are_stored_in_minor_units
+   Failed asserting that two strings are identical.  -'pending'  +'overdue'
+2) CommercialDocumentScheduleTest::test_paid_and_outstanding_schedule_amounts_are_derived_from_real_allocations
+   Failed asserting that two strings are identical.  -'pending'  +'overdue'
+```
+
+**Root cause:** the two tests hardcoded `due_date => '2026-12-05'` and expected the
+instalment status `pending`. `CommercialDocumentScheduleService` (status match,
+line ~200) classifies an unpaid instalment whose due date is before today as
+`overdue`. Today is 2026-12-06, so the fixtures had expired. **The application
+behaviour is correct** — the defect was in the test fixtures, and the reported
+"1,272 passed" was only reproducible on 2026-12-05.
+
+**Fix (test-only):** the two fixtures now use relative dates
+(`now()->addDay()`, `now()->addWeeks(2)`), and a focused regression test pins the
+rule that broke them —
+`test_an_unpaid_instalment_past_its_due_date_is_reported_as_overdue` (a past-due
+unpaid instalment is `overdue`; once fully settled it is `paid`, because
+settlement outranks the date).
+
+### 13.3.2 After the fix
+
+```
+Tests: 1273, Assertions: 7716, Skipped: 8.   OK, but some tests were skipped!
+```
+
+The 8 skips are the 6 `ReservationConcurrencyTest` cases (MySQL-only) plus the 2
+pre-existing environment-dependent skips.
+
+Targeted rerun of the affected suites: `OK (17 tests, 110 assertions)`
+(`CommercialDocumentScheduleTest` + `Phase16CommercialWorkflowTest`).
+
+### 13.3.3 MySQL concurrency suite (disposable database)
+
+Created `special_delicacies_mysql_test`, ran `phpunit.mysql.xml`, dropped it:
+
+```
+OK (6 tests, 15 assertions)
+```
+
+After the drop the server lists only its original databases. The suite guard in
+`Tests\TestCase` refuses any non-`special_delicacies_*_test` name and every name
+in `PROTECTED_DATABASES`, and `phpunit.xml` forces in-memory SQLite, so no
+automated run can reach the protected database.
+
+### 13.3.4 Frontend
+
+```
+npx tsc -b     # clean, exit 0
+npm run lint   # 0 errors, 176 warnings (pre-existing)
+```
+
+## 13.4 Remaining browser-verification gaps
+
+**No browser verification was possible in this review.** The only preview stack
+is wired to the protected database, so it was not used. A disposable preview
+could not be substituted: the platform's browser automation drives the app on
+port 3000 only, and repointing that stack would mean reconfiguring the shared
+environment and replacing the owner's running preview — out of scope here.
+
+| # | Area | Status | Evidence / exact blocker |
+| --- | --- | --- | --- |
+| A1 | Staff/admin reservation **listing** (filters, search, stats, pagination) | **AUTOMATED TEST VERIFIED** | `AdminReservationController::index`; `ReservationAuthorizationTest`; source inspection of `AdminReservationsPage`. |
+| A2 | Status transition controls | **AUTOMATED TEST VERIFIED** | `test_staff_approve_decline_and_complete_reservations`; approve/decline/confirm/cancel/complete routes with per-action permissions. |
+| A3 | Lifecycle enforcement | **AUTOMATED TEST VERIFIED** | `test_a_pending_reservation_cannot_be_completed_directly`, `test_a_cancelled_booking_cannot_be_completed`, `test_the_transition_map_only_completes_from_confirmed`. |
+| A4 | Permission restrictions | **AUTOMATED TEST VERIFIED** | `test_guests_cannot_reach_staff_reservation_endpoints`, `test_staff_without_reservation_permission_cannot_list_reservations`, `test_waiter_can_view_but_cannot_approve_or_configure_deposits`, `test_financial_information_is_hidden_without_the_financial_permission`. |
+| A5 | Notifications on new bookings | **AUTOMATED TEST VERIFIED** | `test_an_immediately_confirmed_booking_notifies_the_reservations_desk`, `test_a_pending_request_notifies_the_reservations_desk_once`, `test_a_seating_area_booking_notifies_the_reservations_desk`. |
+| A6 | Availability impact after approval/confirmation | **AUTOMATED TEST VERIFIED** | `PublicReservationAvailabilityChanged` is dispatched from the single status-event writer in `ReservationService` (every transition); `test_booking_and_cancelling_announce_the_affected_availability_date`. |
+| A7 | Reservation **detail and history in the admin UI** | **NOT VERIFIED — gap** | `GET /api/v1/admin/reservations/{id}` returns `events`, `deposit_changes` and `payments` (presenter, staff view), but no admin page calls it: the only consumer of `/admin/reservations` in the frontend is the list page, whose sole modal is the decline/cancel reason dialog. Staff therefore cannot open a booking's status timeline in the interface. |
+| B | Deposits and customer credit (history, status, balance, credit history, scope, no premature credit, no cross-customer access) | **AUTOMATED TEST VERIFIED** | `Stage4bCustomerOnlineDepositTest`, `Stage4bCustomerCreditPageTest`, `Stage4bCreditAndSecurityTest`, `Stage4cCreditReversalTest`, `test_customer_cannot_read_another_customers_deposit`, `test_organisation_payer_requires_financial_membership`. Source inspection: `CustomerCreditController` and `CustomerPaymentController` scope every read to `$request->user()`. **Not browser verified:** no deposit or credit records exist for a portal account, and creating them requires a live payment provider. |
+| C | Quotations, invoices, document links, payment history, canonical status | **AUTOMATED TEST VERIFIED** | `CommercialDocumentsTest`, `Phase16CommercialWorkflowTest`, `CommercialDocumentScheduleTest`, `PaymentAllocationTest`, `test_browser_return_alone_cannot_mark_a_deposit_successful`, `test_gateway_redirect_success_does_not_mark_wrong_amount_or_currency_paid`. Source inspection: `CustomerPaymentHistoryService` lists only `status = succeeded` with `verified_at` and `received_at` set, so pending and failed payments cannot appear as successful. **Not browser verified:** no documents or payments exist for a portal account; none were invented. |
+| D | Seating-area reservations (creation, capacity, availability, conflicts, confirmation, history, notifications) | **AUTOMATED TEST VERIFIED** | `test_combining_areas_records_one_allocation_per_area`, `test_combined_area_capacity_must_seat_the_party`, `test_a_single_area_booking_accepts_a_party_at_exact_capacity`, `test_capacity_is_recomputed_by_the_backend_from_the_stored_areas`, `test_a_conflicting_area_blocks_the_whole_combination`, `test_a_seating_area_booking_notifies_the_reservations_desk`. **Not browser verified:** no bookable seating area is configured, and creating one would be an owner data change in the protected database. |
+| E | Whole-venue reservations | **BLOCKED BY OWNER CONFIGURATION** | The public page disables submission while capacity is unset (`venueCapacity === 0` → error at submission and disabled submit). Required setting: restaurant setting **`reservation_venue_capacity`** set to a positive number (with **`reservation_venue_enabled`** true), edited in Admin → Reservations → Venue settings. Capacity rules are covered by `test_venue_bookings_respect_the_configured_capacity`, `test_venue_party_size_equal_to_the_capacity_is_accepted`, `test_a_conflicting_venue_request_cannot_be_approved`. No capacity was invented. |
+| F | Venue month-calendar realtime updates | **NOT VERIFIED in a browser** | Source inspection confirms the calendar is driven by the same channel hook as the verified availability list: `useReservationAvailabilityChannel` in `ReservationsPage` calls `loadVenueCalendar` and `loadVenueDay` on every event, and the server dispatches on every status transition. No live socket was observed in this review, and whole-venue requests are paused (see E), so there is no event source to observe. |
+
+## 13.5 What was and was not verified in this review
+
+- **Verified by execution:** full backend suite, MySQL concurrency suite on a
+  disposable database, targeted suites after the fix, TypeScript, ESLint.
+- **Verified by inspection only:** the controller/service wiring cited in §13.4
+  (scoping, status filtering, event dispatch, venue gating).
+- **Not verified at all:** every browser surface listed in §13.4, for the reason
+  in §13.4's preamble. None is reported as browser-verified.
+
+## 13.6 Files modified by this review
+
+| File | Change |
+| --- | --- |
+| `backend/tests/Feature/CommercialDocumentScheduleTest.php` | Two date-bound fixtures replaced with relative dates; one regression test added for the `overdue` rule |
+| `docs/PUBLIC-CUSTOMER-RESERVATION-AND-INTEGRATION-REMEDIATION-REPORT.md` | This section and the status banner in the header |
+
+No production code, migration, seeder, route, permission or business rule was
+changed. Both files are **uncommitted**, left for owner review.
+
+## 13.7 Outstanding issues
+
+1. **Admin reservation detail/history has no UI surface** (§13.4 A7). The API and
+   its tests are complete; the staff interface cannot show a booking's status
+   timeline, deposit changes or payments. This is the one functional gap found.
+2. **Protected database impact not independently verified** (§13.2). Resolvable
+   only by the owner, or by provisioning an isolated preview database.
+3. **No isolated preview environment** (§13.2), so browser acceptance of staff
+   and financial screens remains pending.
+4. **Whole-venue bookings blocked by owner configuration** (§13.4 E).
+5. 176 pre-existing lint warnings (0 errors).
+6. The stale `special_delicacies_preview_test` comment in `Tests\TestCase`
+   overstates preview isolation.
+
+## 13.8 Final classification
+
+**CONDITIONALLY READY**
+
+The automated baseline is now green at the current HEAD and reproducible
+(1,273 tests, 7,716 assertions, 8 skipped, 0 failures; MySQL concurrency 6/6;
+TypeScript clean; lint 0 errors), and the one defect found in this review — a
+test baseline that had silently expired with the calendar — is fixed with
+regression coverage. Nothing in this review contradicts the functional evidence
+in §4.
+
+It is not **READY FOR OWNER ACCEPTANCE** because: the protected-database impact
+cannot be independently verified; no staff or financial screen has been
+browser-verified; whole-venue booking remains blocked by owner configuration; and
+the admin interface still cannot display a reservation's status history, which is
+the one functional gap that would make "staff can see complete reservation
+history" true end-to-end. None of these is a failing business rule, so the
+classification is not **NOT READY**.
+
+This review performed no merge, deployment, commit or push; the two files in
+§13.6 are left uncommitted in the working tree for owner review.
