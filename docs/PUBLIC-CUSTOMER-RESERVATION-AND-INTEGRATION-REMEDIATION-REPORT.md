@@ -609,3 +609,131 @@ classification is not **NOT READY**.
 
 This review performed no merge, deployment, commit or push; the two files in
 §13.6 are left uncommitted in the working tree for owner review.
+
+---
+
+## 14. Admin reservation detail and history completion
+
+Date: 2026-12-06
+Branch: `reservation-system-remediation`
+Starting HEAD: `6256c43` (working tree clean)
+Scope: the single functional gap in §13.4 A7 / §13.7 item 1. Nothing else in the
+reservation system was redesigned.
+
+### 14.1 Root cause
+
+The detail API was complete and authorized — `AdminReservationController::show`
+loads the reservation with `events`, `depositChanges` and `payments`, and
+`ReservationPresenter` (staff view) serializes them under
+`reservations.financials.view` gating. The gap was purely in the client:
+`frontend/src/pages/admin/AdminReservationsPage.tsx` never called
+`GET /api/v1/admin/reservations/{id}`. Its only modal was the decline/cancel
+reason dialog, so a staff member could act on a booking but could not open its
+status timeline, deposit changes or payment records. The existing
+`ReservationRecord` type already declared `events`, `deposit_changes` and
+`payments`; nothing consumed them.
+
+### 14.2 Files modified
+
+| File | Change |
+| --- | --- |
+| `frontend/src/lib/reservationDetail.ts` | **New.** Presentation helpers: event/actor/status labels, interval duration, seating designation, payment status tone (pending/failed never success), history and financial-visibility predicates, deposit-change summary. |
+| `frontend/src/components/admin/reservations/ReservationDetailModal.tsx` | **New.** Staff detail surface reading the authorized detail endpoint; loading, forbidden, error, refresh and empty-history states. |
+| `frontend/src/pages/admin/AdminReservationsPage.tsx` | Adds a **Details** action to the desktop table and mobile card, opens the modal in place, refreshes open details after a status action, and opens the linked booking for `?reservation=<id>` deep links. List, filters, pagination and status actions are unchanged. |
+| `frontend/src/components/inventory/InventoryUi.tsx` | Shared `Modal` gains `role="dialog"`, `aria-modal`, `aria-label` and Escape-to-close. No visual or layout change. |
+| `frontend/src/types/reservations.ts` | `updated_at` added to `ReservationRecord`. |
+| `backend/app/Services/ReservationPresenter.php` | Additive `updated_at` field (creation/update timestamps requirement). No other field or rule changed. |
+| `backend/tests/Feature/AdminReservationDetailTest.php` | **New.** 7 focused tests (see §14.6). |
+| `frontend/tests/reservation-detail.test.mjs` | **New.** 10 presentation-rule tests (see §14.6). |
+
+### 14.3 API endpoints
+
+- **Reused, no new endpoint:** `GET /api/v1/admin/reservations/{id}`. It already
+  returns reference, contact, category, resource mode/allocations, party size,
+  start/end, status, `events`, `deposit_changes`, `payments` and `financials`
+  for staff. The only backend change is the additive `updated_at` field.
+- No route, middleware, permission, migration, seeder or business rule was
+  added or altered.
+
+### 14.4 Authorization and privacy behaviour
+
+- The route sits behind `auth:sanctum`, `EnsureStaffAccount` and
+  `permission:reservations.view,reservations.manage`; a direct API call cannot
+  bypass the interface.
+- Customer tokens are rejected by `EnsureStaffAccount` (403); guests receive 401.
+- `reservations.financials.view` still controls financial data:
+  `ReservationPresenter` removes `financials`, `price_breakdown`, `quotation`,
+  `deposit_changes` and `payments` and sets `financials_restricted` for staff
+  without it. Lifecycle events remain visible, as before.
+- Payment records are exposed as canonical ledger fields only
+  (`transaction_reference`, `provider`, `payment_method`, `amount`, `currency`,
+  `status`, `verified_at`, `created_at`); no gateway payload, credential or
+  provider metadata is returned.
+- The interface renders financial sections only when the API returned them and
+  performs no independent balance or credit calculation.
+- An actor is displayed only as recorded (`actor_type` + `actor_id`); no name or
+  timestamp is inferred, and no history entry is fabricated.
+
+### 14.5 Interface behaviour
+
+- Details open in a modal over the existing list — no navigation, no full-page
+  reload; the list keeps its scroll, filters and page.
+- Loading, access-denied, load-failure with retry, and empty-history/empty-payment
+  states are explicit. A Refresh control re-reads the detail endpoint.
+- Opening a booking's details after a status action re-reads the record.
+- Escape closes the modal; the dialog carries `role="dialog"`, `aria-modal` and
+  an accessible name.
+- Layout uses the existing design system and CSS variables, so light, dark and
+  system themes are inherited; the grid collapses to one column on mobile.
+
+### 14.6 Test coverage and results
+
+**Backend — `AdminReservationDetailTest` (7 tests, 92 assertions, all passing):**
+
+- authorized staff receive the detail payload with history;
+- history records the real transition, actor, note and timestamp;
+- deposit changes and payment records are returned for financial staff, and a
+  pending payment stays `pending` with `verified_at: null`;
+- guest 401, wrong-permission staff 403, unknown reservation 404;
+- financial sections hidden without `reservations.financials.view`, events kept;
+- a customer token cannot reach the staff endpoint;
+- the detail response contains only the requested reservation's customer.
+
+Command (isolated in-memory SQLite via `phpunit.xml`, disposable test key):
+`vendor/bin/phpunit --filter=AdminReservationDetailTest` → **OK (7 tests, 92 assertions)**.
+
+Whole reservation filter (includes the suites sharing the presenter change):
+`vendor/bin/phpunit --filter="Reservation"` → **104 tests, 476 assertions, 6 skipped, 0 failures**
+(the 6 skips are the pre-existing MySQL-only concurrency cases).
+
+**Frontend — `tests/reservation-detail.test.mjs` (10 tests, all passing):**
+duration derivation, date rendering, event vocabulary, recorded-actor display,
+status-change text, pending/failed payment tones, empty vs. loaded history,
+financial visibility, deposit-change summary, seating designation.
+
+**Static checks:** `tsc -b` clean; `oxlint` 0 errors, 178 warnings (baseline 176;
+the two additions are the standard `set-state-in-effect` data-fetch warnings this
+codebase already carries throughout). Vite transformed both changed modules with
+HTTP 200, so the page and modal compile in the dev server.
+
+### 14.7 Browser verification
+
+**Not performed.** The running preview stack is bound to the protected
+development database and the owner directed that it not be used, and no approved
+isolated browser environment exists. The detail surface is therefore verified by
+API tests, presentation tests, type-checking, linting and dev-server module
+compilation only. It is **not** reported as browser-verified, and the staff UI
+has not been exercised end-to-end by a person or automation in this change.
+
+### 14.8 Remaining limitations
+
+1. No browser verification of the staff detail surface (see §14.7).
+2. Visual checks of the deposit/payment sections need a reservation carrying
+   real deposit-change and payment rows in an approved environment; none was
+   created here.
+3. The protected-database question in §13.2 is unchanged and still owner-owned.
+4. The classification stays **CONDITIONALLY READY**. This change closes the one
+   functional gap in §13.4 A7; it does not supply the browser evidence §13.4 and
+   §13.7 require, so the classification is not upgraded.
+
+No merge, deployment, commit or push was performed by this work.

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { AlertCircle, Loader2, X } from "lucide-react";
 import type { PageMeta, Tone } from "@/lib/inventory";
 
@@ -180,8 +180,21 @@ export function Td({ children, className = "" }: { children?: ReactNode; classNa
 }
 
 export function Modal({ title, onClose, children, footer, wide = false }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center overflow-y-auto p-0 sm:p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center overflow-y-auto p-0 sm:p-4"
+    >
       <div className="sd-fade-in fixed inset-0 bg-black/55 backdrop-blur-xs" onClick={onClose} />
       <div
         className={`sd-sheet-up relative z-10 flex max-h-[92vh] sm:max-h-[88vh] w-full flex-col rounded-t-3xl sm:rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl ${wide ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
