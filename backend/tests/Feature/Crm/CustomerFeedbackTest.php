@@ -64,6 +64,32 @@ class CustomerFeedbackTest extends TestCase
         $this->postJson('/api/v1/customer/feedback', [])->assertStatus(422);
     }
 
+    public function test_an_identical_feedback_submission_is_rejected_as_a_duplicate(): void
+    {
+        $customer = $this->customer('0244002012');
+        Sanctum::actingAs($customer);
+        $payload = ['rating' => 4, 'comment' => 'Great food, slow dessert.'];
+
+        $this->postJson('/api/v1/customer/feedback', $payload)->assertCreated();
+
+        $this->postJson('/api/v1/customer/feedback', $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('comment');
+
+        $this->assertSame(1, CustomerFeedback::query()->where('customer_id', $customer->id)->count());
+    }
+
+    public function test_a_changed_message_is_accepted_after_a_submission(): void
+    {
+        $customer = $this->customer('0244002013');
+        Sanctum::actingAs($customer);
+
+        $this->postJson('/api/v1/customer/feedback', ['rating' => 4, 'comment' => 'Great food.'])->assertCreated();
+        $this->postJson('/api/v1/customer/feedback', ['rating' => 5, 'comment' => 'The dessert was better the second time.'])->assertCreated();
+
+        $this->assertSame(2, CustomerFeedback::query()->where('customer_id', $customer->id)->count());
+    }
+
     public function test_an_order_reference_belonging_to_another_customer_is_rejected(): void
     {
         $owner = $this->customer('0244002005');

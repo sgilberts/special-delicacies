@@ -81,6 +81,7 @@ export interface ReservationRecord {
   hold_expires_at: string | null;
   quotation?: { document_number: string; status: string; total: string | null } | null;
   created_at: string | null;
+  updated_at?: string | null;
   confirmed_at: string | null;
   can_pay_deposit: boolean;
   can_cancel: boolean;

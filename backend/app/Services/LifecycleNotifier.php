@@ -132,10 +132,22 @@ class LifecycleNotifier
      * The reservation notifier has already sent the e-mail for this event, so
      * only the in-app record and (where configured) SMS are produced here.
      */
-    public function reservationEvent(Reservation $reservation, string $event, ?string $detail = null): void
+    public function reservationEvent(Reservation $reservation, string $event, ?string $detail = null, bool $notifyStaff = false): void
     {
         $label = TrackingTimeline::RESERVATION_EVENT_LABELS[$event]
             ?? ucfirst(str_replace('_', ' ', $event));
+
+        // Every newly created reservation is inbound work for the reservations
+        // desk, including a table or seating-area booking that is confirmed
+        // immediately because its category needs no approval. Staff actions on
+        // an existing booking are not echoed back to staff.
+        $staffNotification = ($event === 'submitted' || $notifyStaff) ? ['staff' => [
+            'permission' => 'reservations.view',
+            'event' => 'reservation.submitted',
+            'title' => 'New reservation — '.$reservation->reference,
+            'action_path' => '/admin/reservations?reservation='.$reservation->id,
+            'label' => 'View Reservation',
+        ]] : [];
 
         $this->notifications->dispatch([
             'category' => CustomerNotification::CATEGORY_RESERVATION,
@@ -150,15 +162,7 @@ class LifecycleNotifier
             'phone' => $reservation->contact_phone,
             'deliver_email' => false,
             'dedupe_key' => 'reservation.'.$reservation->id.'.'.$event.'.'.substr(sha1((string) $detail), 0, 8),
-            // A booking request is inbound work for the reservations desk; the
-            // staff member's own actions (approve, decline, confirm) are not.
-            ...($event === 'submitted' ? ['staff' => [
-                'permission' => 'reservations.view',
-                'event' => 'reservation.submitted',
-                'title' => 'New reservation request — '.$reservation->reference,
-                'action_path' => '/admin/reservations?reservation='.$reservation->id,
-                'label' => 'View Reservation',
-            ]] : []),
+            ...$staffNotification,
         ]);
     }
 

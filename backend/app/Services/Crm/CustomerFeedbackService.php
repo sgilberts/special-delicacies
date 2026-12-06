@@ -24,6 +24,9 @@ use Illuminate\Validation\ValidationException;
  */
 class CustomerFeedbackService
 {
+    /** An identical submission inside this window is a duplicate, not new feedback. */
+    public const DUPLICATE_WINDOW_MINUTES = 30;
+
     public function __construct(private readonly AuditService $audit) {}
 
     /** @param  array<string, mixed>  $input */
@@ -55,6 +58,22 @@ class CustomerFeedbackService
         }
 
         return DB::transaction(function () use ($customer, $rating, $comment, $order, $request): CustomerFeedback {
+            // The same words and rating sent again straight away is a double
+            // submission, not a second opinion: it would only duplicate the
+            // queue entry the team has already received.
+            $duplicate = CustomerFeedback::query()
+                ->where('customer_id', $customer->id)
+                ->where('submitted_at', '>=', now()->subMinutes(self::DUPLICATE_WINDOW_MINUTES))
+                ->when($rating === null, fn ($query) => $query->whereNull('rating'), fn ($query) => $query->where('rating', $rating))
+                ->when($comment === '', fn ($query) => $query->whereNull('comment'), fn ($query) => $query->where('comment', $comment))
+                ->exists();
+
+            if ($duplicate) {
+                throw ValidationException::withMessages([
+                    'comment' => ['You have already sent this feedback. Change your message before submitting it again.'],
+                ]);
+            }
+
             $feedback = CustomerFeedback::create([
                 'customer_id' => $customer->id,
                 'organisation_id' => $order?->organisation_id,

@@ -31,11 +31,11 @@ class ReservationNotifier
         'reminder' => 'Upcoming reservation reminder',
     ];
 
-    public function customer(Reservation $reservation, string $event, ?string $detail = null): void
+    public function customer(Reservation $reservation, string $event, ?string $detail = null, bool $notifyStaff = false): void
     {
         // Phase 18: every reservation milestone also lands in the customer's
         // notification centre. The e-mail below is still the single e-mail.
-        app(LifecycleNotifier::class)->reservationEvent($reservation, $event, $detail);
+        app(LifecycleNotifier::class)->reservationEvent($reservation, $event, $detail, $notifyStaff);
 
         $email = $reservation->contact_email;
         if (! $email) {

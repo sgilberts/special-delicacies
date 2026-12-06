@@ -109,10 +109,18 @@ function isoDate(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-function addMinutes(time: string, minutes: number): string {
+/** Resolve the booking end from a start date/time and an hour-based duration. */
+function addDuration(date: string, time: string, minutes: number): { date: string; time: string } {
   const [hours, mins] = time.split(":").map(Number);
-  const total = (hours * 60 + mins + minutes) % (24 * 60);
-  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+  const total = hours * 60 + mins + minutes;
+  const dayOffset = Math.floor(total / 1440);
+  const remaining = ((total % 1440) + 1440) % 1440;
+  const end = new Date(`${date}T00:00:00`);
+  end.setDate(end.getDate() + dayOffset);
+  return {
+    date: isoDate(end),
+    time: `${String(Math.floor(remaining / 60)).padStart(2, "0")}:${String(remaining % 60).padStart(2, "0")}`,
+  };
 }
 
 function newIdempotencyKey(): string {
@@ -138,7 +146,7 @@ export default function ReservationsPage() {
   const [partySize, setPartySize] = useState(2);
   const [date, setDate] = useState(() => isoDate(new Date(Date.now() + 86400_000)));
   const [time, setTime] = useState("19:00");
-  const [duration, setDuration] = useState(90);
+  const [duration, setDuration] = useState(120);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -171,7 +179,8 @@ export default function ReservationsPage() {
   const [lookupError, setLookupError] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
 
-  const endTime = addMinutes(time, duration);
+  const bookingEnd = useMemo(() => addDuration(date, time, duration), [date, time, duration]);
+  const endTime = bookingEnd.time;
   const venueCapacity = config?.venue.capacity ?? config?.policy.venue_capacity ?? 0;
 
   useEffect(() => {
@@ -188,12 +197,13 @@ export default function ReservationsPage() {
     });
   }, [config]);
 
+  // The approved public selector offers every whole hour from 1 to 24 hours.
   const durationOptions = useMemo(() => {
-    const min = config?.policy.min_duration_minutes ?? 60;
-    const max = config?.policy.max_duration_minutes ?? 1440;
-    const options = [60, 90, 120, 180, 240, 300].filter((value) => value >= min && value <= max);
-    if (!options.includes(min)) options.unshift(min);
-    return options.sort((a, b) => a - b);
+    const min = Math.max(60, Math.ceil((config?.policy.min_duration_minutes ?? 60) / 60) * 60);
+    const max = Math.min(1440, Math.floor((config?.policy.max_duration_minutes ?? 1440) / 60) * 60);
+    const options: number[] = [];
+    for (let minutes = min; minutes <= max; minutes += 60) options.push(minutes);
+    return options.length > 0 ? options : [60];
   }, [config]);
 
   // Availability for table and seating-area tabs.
@@ -206,7 +216,7 @@ export default function ReservationsPage() {
       params: {
         date,
         start_time: time,
-        end_time: endTime,
+        duration_minutes: duration,
         party_size: partySize,
         reservation_category: tab,
       },
@@ -218,7 +228,7 @@ export default function ReservationsPage() {
       })
       .finally(() => setAvailabilityLoading(false));
     return () => controller.abort();
-  }, [tab, date, time, endTime, partySize, config, availabilityVersion]);
+  }, [tab, date, time, duration, partySize, config, availabilityVersion]);
 
   // Another guest's booking refreshes this page in place. The event carries the
   // affected date only; a reconnect re-reads the current selection once.
@@ -396,8 +406,9 @@ export default function ReservationsPage() {
         reservation_category: tab,
         date,
         start_time: time,
+        duration_minutes: duration,
         end_time: endTime,
-        end_date: tab === "whole_venue" ? date : undefined,
+        end_date: tab === "whole_venue" ? bookingEnd.date : undefined,
         party_size: partySize,
         table_ids: tab === "table" ? selectedTableIds : undefined,
         seating_area_ids: tab === "seating_area" ? selectedAreaIds : undefined,
@@ -532,12 +543,15 @@ export default function ReservationsPage() {
               <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Start Time *
                 <input type="time" required value={time} onChange={(e) => setTime(e.target.value)} className="pub-input mt-1.5" />
               </label>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Duration *
+              <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Reservation Duration *
                 <select value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="pub-input mt-1.5">
                   {durationOptions.map((value) => (
                     <option key={value} value={value}>{value < 60 ? `${value} minutes` : `${value / 60} hour${value === 60 ? "" : "s"}`}</option>
                   ))}
                 </select>
+                <span className="mt-1 block text-[10px] font-semibold normal-case tracking-normal text-[var(--color-text-secondary)]">
+                  Ends {bookingEnd.date === date ? "" : `${bookingEnd.date} `}at {endTime}
+                </span>
               </label>
               <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Party Size *
                 <input

@@ -63,30 +63,47 @@ class ReservationAvailabilityService
             return ['starts_at' => $start, 'ends_at' => $end, 'days' => $days];
         }
 
-        $endTime = isset($input['end_time']) && $input['end_time'] !== ''
-            ? (string) $input['end_time']
-            : $start->addMinutes((int) ($input['duration_minutes'] ?? 0))->format('H:i');
+        // An explicit duration (the public 1–24 hour selector) is authoritative:
+        // the end is derived from the start so a 24-hour booking crosses midnight
+        // correctly instead of wrapping to the same clock time. A legacy
+        // end_time without a duration keeps the original same-day rule.
+        $durationMinutes = isset($input['duration_minutes']) && $input['duration_minutes'] !== ''
+            ? (int) $input['duration_minutes']
+            : null;
 
-        if (! isset($input['end_time']) || $input['end_time'] === '') {
-            if (empty($input['duration_minutes'])) {
+        if ($durationMinutes !== null) {
+            if ($durationMinutes < $this->settings->minDurationMinutes()) {
+                throw new DomainException('Reservations must be at least '.$this->settings->minDurationMinutes().' minutes.');
+            }
+            if ($durationMinutes > $this->settings->maxDurationMinutes()) {
+                throw new DomainException('Reservations cannot exceed '.$this->settings->maxDurationMinutes().' minutes.');
+            }
+
+            $end = $start->addMinutes($durationMinutes);
+            $duration = $durationMinutes;
+        } else {
+            $endTime = isset($input['end_time']) && $input['end_time'] !== ''
+                ? (string) $input['end_time']
+                : $start->addMinutes((int) ($input['duration_minutes'] ?? 0))->format('H:i');
+
+            if (! isset($input['end_time']) || $input['end_time'] === '') {
                 throw new DomainException('Choose how long you would like the table.');
             }
-        }
 
-        $end = $this->settings->at($date, $endTime);
-        if ($end->lessThanOrEqualTo($start)) {
-            // Cross-midnight table reservations are not supported by the
-            // current table service model; they are documented as an owner
-            // decision rather than silently accepted.
-            throw new DomainException('The end time must be after the start time.');
-        }
+            $end = $this->settings->at($date, $endTime);
+            if ($end->lessThanOrEqualTo($start)) {
+                // A bare end_time that is not after the start is rejected; use
+                // duration_minutes for a booking that crosses midnight.
+                throw new DomainException('The end time must be after the start time.');
+            }
 
-        $duration = (int) $start->diffInMinutes($end);
-        if ($duration < $this->settings->minDurationMinutes()) {
-            throw new DomainException('Reservations must be at least '.$this->settings->minDurationMinutes().' minutes.');
-        }
-        if ($duration > $this->settings->maxDurationMinutes()) {
-            throw new DomainException('Reservations cannot exceed '.$this->settings->maxDurationMinutes().' minutes.');
+            $duration = (int) $start->diffInMinutes($end);
+            if ($duration < $this->settings->minDurationMinutes()) {
+                throw new DomainException('Reservations must be at least '.$this->settings->minDurationMinutes().' minutes.');
+            }
+            if ($duration > $this->settings->maxDurationMinutes()) {
+                throw new DomainException('Reservations cannot exceed '.$this->settings->maxDurationMinutes().' minutes.');
+            }
         }
 
         $hours = $this->settings->openingHours();
@@ -96,7 +113,15 @@ class ReservationAvailabilityService
             if ($close->lessThanOrEqualTo($open)) {
                 $close = $close->addDay();
             }
-            if ($start->lessThan($open) || $end->greaterThan($close)) {
+
+            // The booking must start within service hours. A booking that
+            // selects an explicit duration may run past closing time (the
+            // approved 1–24 hour selector); the same-day end_time form keeps
+            // the original closing-time constraint.
+            if ($start->lessThan($open) || $start->greaterThan($close)) {
+                throw new DomainException('Reservations are accepted between '.$hours['open'].' and '.$hours['close'].'.');
+            }
+            if ($durationMinutes === null && $end->greaterThan($close)) {
                 throw new DomainException('Reservations are accepted between '.$hours['open'].' and '.$hours['close'].'.');
             }
         }

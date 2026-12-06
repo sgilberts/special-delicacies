@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 #[Fillable([
     'customer_id', 'label', 'contact_name', 'contact_phone', 'address_line',
-    'area', 'city', 'region', 'delivery_instructions', 'is_default', 'is_active',
+    'area', 'city', 'region', 'delivery_zone_id', 'delivery_instructions', 'is_default', 'is_active',
 ])]
 class CustomerAddress extends Model
 {
@@ -27,5 +27,10 @@ class CustomerAddress extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    public function deliveryZone(): BelongsTo
+    {
+        return $this->belongsTo(DeliveryZone::class, 'delivery_zone_id');
     }
 }

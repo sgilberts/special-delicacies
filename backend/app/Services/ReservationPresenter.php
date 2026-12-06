@@ -105,6 +105,7 @@ class ReservationPresenter
                 'total' => $reservation->quotation->total,
             ] : null,
             'created_at' => $reservation->created_at?->toIso8601String(),
+            'updated_at' => $reservation->updated_at?->toIso8601String(),
             'confirmed_at' => $reservation->confirmed_at?->toIso8601String(),
             'can_pay_deposit' => in_array($view, ['public', 'customer'], true)
                 && $reservation->status === Reservation::STATUS_AWAITING_PAYMENT

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import customerApi from "@/lib/customerApi";
+import { verificationGate } from "@/lib/verificationGate";
 
 type PaymentDocument = { commercial_document_id: number; document_number: string | null; document_status?: string | null; allocated_amount: string; document_total?: string | null; document_outstanding?: string | null; allocated_at?: string | null };
 type Payment = {
@@ -15,17 +16,28 @@ export default function CustomerPaymentsPage() {
   const [search, setSearch] = useState("");
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [restricted, setRestricted] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async (term: string) => {
     setError("");
+    setRestricted(false);
+    setLoading(true);
     try {
       const params = new URLSearchParams();
       if (term.trim()) params.set("search", term.trim());
       const response = await customerApi.get<{ data: Payment[] }>(`/customer/payments?${params}`);
-      setPayments(response.data.data);
-    } catch {
-      setError("We could not load your payments. Please sign in again.");
+      setPayments(response.data.data || []);
+    } catch (cause) {
+      if (verificationGate(cause)) {
+        setRestricted(true);
+        setPayments([]);
+      } else {
+        setError("We could not load your payments. Check your connection and retry.");
+      }
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -52,14 +64,24 @@ export default function CustomerPaymentsPage() {
       <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Every verified payment on your account and the invoices it settled. A receipt is only listed once the payment has been confirmed by the payment provider.</p>
     </div>
 
-    {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)] print:hidden">{error}</p>}
+    {restricted && <p role="status" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-text-secondary)] print:hidden">Verify both your email address and telephone number to view payment history. <Link to="/account" className="font-semibold text-[var(--color-accent)]">Go to verification</Link>.</p>}
+    {error && (
+      <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)] print:hidden">
+        <span>{error}</span>
+        <button type="button" onClick={() => void load(search)} className="rounded-lg border border-[var(--color-danger)]/40 px-3 py-1 text-xs font-bold">Retry</button>
+      </div>
+    )}
 
     <form onSubmit={event => { event.preventDefault(); void load(search); }} className="flex flex-wrap gap-2 print:hidden">
       <input aria-label="Search payments" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by payment reference" className="min-h-11 flex-1 rounded-xl border bg-[var(--color-input-background)] px-3 text-sm text-[var(--color-text)]" style={{ borderColor: "var(--color-border)" }} />
       <button disabled={busy} className="min-h-11 rounded-xl bg-[var(--color-accent)] px-5 text-sm font-bold text-white disabled:opacity-50">Search</button>
     </form>
 
-    {payments.length === 0
+    {loading
+      ? <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={{ borderColor: "var(--color-border)" }}>Loading payment history…</p>
+      : restricted || error
+        ? null
+        : payments.length === 0
       ? <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={{ borderColor: "var(--color-border)" }}>No verified payments are available yet.</p>
       : <ul className="space-y-3 print:hidden">{payments.map(payment => <li key={payment.id}>
           <button disabled={busy} onClick={() => void openReceipt(payment)} className={`grid w-full gap-2 rounded-xl border bg-[var(--color-surface)] p-4 text-left text-[var(--color-text)] disabled:opacity-60 ${receipt?.id === payment.id ? "border-[var(--color-accent)]" : "border-[var(--color-border)] hover:border-[var(--color-accent)]"}`}>

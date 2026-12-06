@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, RefreshCw, Save, Search, X } from "lucide-react";
+import { Check, Eye, RefreshCw, Save, Search, X } from "lucide-react";
 import api from "@/lib/api";
 import type { ReservationRecord } from "@/types/reservations";
+import ReservationDetailModal from "@/components/admin/reservations/ReservationDetailModal";
 import {
   EmptyState, ErrorBanner, LoadingState, Modal, PageHeader, Panel, StatCard, StatusPill,
   TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass,
@@ -46,7 +47,15 @@ export default function AdminReservationsPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [action, setAction] = useState<{ reservation: ReservationRecord; kind: "decline" | "cancel" } | null>(null);
   const [reason, setReason] = useState("");
+  const [detailId, setDetailId] = useState<number | null>(null);
+  const [detailRefresh, setDetailRefresh] = useState(0);
   const focusedId = useFocusHighlight("reservation");
+
+  // A notification's contextual action links to `?reservation=<id>`; open that
+  // booking's details in the existing workspace instead of a generic list.
+  useEffect(() => {
+    if (focusedId) setDetailId(focusedId);
+  }, [focusedId]);
 
   const [settings, setSettings] = useState<SettingsPayload | null>(null);
   const [venueCapacity, setVenueCapacity] = useState("");
@@ -99,6 +108,7 @@ export default function AdminReservationsPage() {
     try {
       const res = await api.post<{ data: ReservationRecord }>(`/admin/reservations/${reservation.id}/${kind}`);
       setRows((current) => current.map((row) => (row.id === reservation.id ? res.data.data : row)));
+      setDetailRefresh((current) => current + 1);
       setNotice(`Reservation ${reservation.reference} ${kind === "approve" ? "approved" : kind === "confirm" ? "confirmed" : "completed"}.`);
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -118,6 +128,7 @@ export default function AdminReservationsPage() {
         { reason: reason.trim() || undefined },
       );
       setRows((current) => current.map((row) => (row.id === action.reservation.id ? res.data.data : row)));
+      setDetailRefresh((current) => current + 1);
       setNotice(`Reservation ${action.reservation.reference} ${action.kind === "decline" ? "declined" : "cancelled"}.`);
       setAction(null);
       setReason("");
@@ -251,6 +262,9 @@ export default function AdminReservationsPage() {
                       <Td><StatusPill label={reservation.status_label} tone={toneFor(reservation.status)} /></Td>
                       <Td>
                         <div className="flex flex-wrap gap-1.5">
+                          <button type="button" onClick={() => setDetailId(reservation.id)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-bold text-[var(--color-text)]">
+                            <Eye className="h-3 w-3" /> Details
+                          </button>
                           {reservation.status === "pending" && (
                             <>
                               <button type="button" disabled={busyId === reservation.id} onClick={() => void act(reservation, "approve")} className="rounded-lg border border-emerald-500/40 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Approve</button>
@@ -286,6 +300,9 @@ export default function AdminReservationsPage() {
                     <StatusPill label={reservation.status_label} tone={toneFor(reservation.status)} />
                   </div>
                   <div className="flex flex-wrap gap-1.5">
+                    <button type="button" onClick={() => setDetailId(reservation.id)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-text)]">
+                      <Eye className="h-3 w-3" /> Details
+                    </button>
                     {reservation.status === "pending" && (
                       <>
                         <button type="button" onClick={() => void act(reservation, "approve")} className="rounded-lg border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Approve</button>
@@ -376,6 +393,14 @@ export default function AdminReservationsPage() {
             <textarea className={`${inputClass} mt-1.5`} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
           </label>
         </Modal>
+      )}
+
+      {detailId !== null && (
+        <ReservationDetailModal
+          reservationId={detailId}
+          refreshSignal={detailRefresh}
+          onClose={() => setDetailId(null)}
+        />
       )}
     </div>
   );
