@@ -87,12 +87,13 @@ export interface ReservationInvoicePayment {
 }
 
 export interface ReservationInvoiceHistory {
-  action: string;
-  from_status: string | null;
-  to_status: string | null;
-  metadata: Record<string, unknown> | null;
-  actor: { type: string; name: string | null };
-  created_at: string | null;
+  event: string;
+  actor: { type: string; name: string | null; id?: number | null };
+  timestamp: string | null;
+  reference: string | null;
+  amount: string | null;
+  status: string | null;
+  notes: string | null;
 }
 
 export interface ReservationInvoiceLine {

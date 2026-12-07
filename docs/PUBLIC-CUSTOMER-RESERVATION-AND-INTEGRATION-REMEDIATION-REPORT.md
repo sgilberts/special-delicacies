@@ -1084,3 +1084,74 @@ wired to that protected database rather than a disposable one. Whole-venue publi
 submission also still depends on the owner setting the venue capacity in the live
 environment. None of these is a failing business rule or a defect in the detail
 interface, so the classification is not **NOT READY**.
+
+## 16. Reservation invoice, customer profile and portal acceptance (continued verification)
+
+### 16.1 Scope of this pass
+
+This pass completed the verification of the work committed at `62bcc05`
+(reservation-specific invoices, customer profile image and password change,
+portal visibility): the automated suites, the frontend build and lint, and a
+browser acceptance run of the changed screens against the running development
+stack (Vite on host port 3000, Laravel on host port 8000, MySQL 8.4).
+
+### 16.2 Automated results
+
+| Suite | Result |
+| --- | --- |
+| `CustomerPortalVisibilityTest`, `CustomerProfileSecurityTest`, `ReservationInvoiceWorkflowTest` | 18 tests, 102 assertions — all pass |
+| `ReservationBookingTest`, `ReservationDepositTest`, `ReservationInvoiceWorkflowTest`, `AdminReservationDetailTest`, `PaymentAllocationTest`, `Stage4bCustomerOnlineDepositTest` | 65 tests, 442 assertions — all pass |
+| `npm run lint` (oxlint, 289 files) | 0 errors, 181 pre-existing warnings |
+| `npm run build` (tsc + Vite + postbuild) | succeeds |
+
+The reservation/finance group needs `APP_KEY` exported for the test run: models
+with encrypted casts (deposit payment transactions) throw
+`MissingAppKeyException` when the suite runs without one. The suite itself is
+otherwise isolated (SQLite in memory, forced `testing` env in `phpunit.xml`).
+
+One test expectation was corrected: `CustomerPortalVisibilityTest` asserted that
+a corporate representative receives 404 from the corporate `weekly-menus`
+endpoint, which is the corporate surface and correctly answers 200. It now
+asserts the school-only endpoints (`/school/students`, `/school/meal-groups`)
+return 404 for a corporate organisation and that the corporate weekly menus stay
+reachable.
+
+### 16.3 Browser acceptance (mobile viewport, 675 px)
+
+Fixtures were created in the development database for this run only (one
+verified customer, one confirmed table reservation, one table) and were removed
+afterwards; the pre-existing seeded records were not touched.
+
+| Surface | Result |
+| --- | --- |
+| Staff reservation detail → invoice panel | Pass — draft prepared with one line and a 50% minimum, "Save and send" issued `INV-2026-00000001`; the panel showed the totals and "Not accepted" |
+| Customer reservation detail → invoice | Pass — document number, line, total GHS 500.00, minimum GHS 250.00, notice and financial history render |
+| Customer accepts the invoice | Pass — "Accept Invoice" sets "Accepted <timestamp>" and reveals the payment block |
+| Account page → profile image | Partial — the section, existing avatar and "Choose image" control render; the file picker itself cannot be driven by the verification browser, so upload/remove are covered by `CustomerProfileSecurityTest` only |
+| Account page → change password | Pass — a wrong current password is rejected; the correct one shows "Password changed. Other sessions have been signed out." |
+
+### 16.4 Defect found and fixed
+
+The customer reservation detail page crashed the whole application
+(`#root` empty) as soon as an invoice with history loaded:
+`Uncaught TypeError: Cannot read properties of undefined (reading 'replace')`.
+
+Cause: the page and `ReservationInvoiceHistory` in
+`frontend/src/types/reservations.ts` expected `action` / `created_at` /
+`from_status` / `to_status`, while the API returns `event` / `timestamp` /
+`actor` / `reference` / `amount` / `status` / `notes`. `actionLabel(undefined)`
+threw inside render, and the error boundary took the entire tree down.
+
+Fix: the history type and rendering now follow the API payload, notes are shown,
+and `actionLabel` tolerates a missing event name. Re-verified in the browser:
+the page renders, the invoice and its history display, and acceptance succeeds.
+
+### 16.5 Remaining limitations
+
+- The invoice payment itself was not completed: no live payment provider is
+  configured in the sandbox, so "Make Payment" was left untriggered by design.
+- Avatar upload/removal is not exercised through the browser file picker (not
+  automatable here); the endpoints are covered by feature tests.
+- The customer login endpoint is rate-limited at 5 attempts per minute per IP;
+  the verification run hit it and had to wait. This is the limiter working as
+  designed, not an application defect.

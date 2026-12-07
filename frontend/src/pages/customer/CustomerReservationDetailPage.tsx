@@ -30,7 +30,7 @@ function invoiceStateLabel(state: string): string {
   return "Unpaid";
 }
 
-function actionLabel(action: string): string {
+function actionLabel(action: string | null | undefined): string {
   const labels: Record<string, string> = {
     created: "Invoice created",
     updated: "Draft revised",
@@ -52,7 +52,8 @@ function actionLabel(action: string): string {
     completed: "Reservation completed",
     deposit_verified: "Deposit verified",
   };
-  return labels[action] ?? action.replace(/[._]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  const key = action ?? "event";
+  return labels[key] ?? key.replace(/[._]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 export default function CustomerReservationDetailPage() {
@@ -430,15 +431,16 @@ export default function CustomerReservationDetailPage() {
                 <div className="space-y-2">
                   <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Invoice history</h3>
                   <ol className="space-y-2">
-                    {invoice.history.map((event, index) => (
-                      <li key={`${event.action}-${event.created_at ?? "unknown"}-${index}`} className="rounded-xl border border-[var(--color-border)] p-3 text-sm">
+                    {invoice.history.map((entry, index) => (
+                      <li key={`${entry.event}-${entry.timestamp ?? "unknown"}-${index}`} className="rounded-xl border border-[var(--color-border)] p-3 text-sm">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-[var(--color-text)]">{actionLabel(event.action)}</span>
-                          <span className="text-[11px] text-[var(--color-text-secondary)]">{formatTimestamp(event.created_at)}</span>
+                          <span className="font-bold text-[var(--color-text)]">{actionLabel(entry.event)}</span>
+                          <span className="text-[11px] text-[var(--color-text-secondary)]">{formatTimestamp(entry.timestamp)}</span>
                         </div>
                         <p className="text-[11px] font-semibold text-[var(--color-text-secondary)]">
-                          {event.actor.type === "staff" ? event.actor.name || "Staff" : event.actor.type === "customer" ? event.actor.name || "Customer" : "System"}
+                          {entry.actor.type === "staff" ? entry.actor.name || "Staff" : entry.actor.type === "customer" ? entry.actor.name || "Customer" : "System"}
                         </p>
+                        {entry.notes && <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{entry.notes}</p>}
                       </li>
                     ))}
                   </ol>

@@ -95,8 +95,12 @@ class CustomerPortalVisibilityTest extends TestCase
         $corporate = $this->organisation($customer, Organisation::TYPE_CORPORATE);
         Sanctum::actingAs($customer);
 
-        $this->getJson("/api/v1/customer/organisations/{$corporate->id}/students")->assertNotFound();
-        $this->getJson("/api/v1/customer/organisations/{$corporate->id}/weekly-menus")->assertNotFound();
+        // School-only records sit behind EnsureSchoolOrganisation, which returns a
+        // 404 before any permission check for a corporate organisation.
+        $this->getJson("/api/v1/customer/organisations/{$corporate->id}/school/students")->assertNotFound();
+        $this->postJson("/api/v1/customer/organisations/{$corporate->id}/school/meal-groups", [])->assertNotFound();
+        // The corporate surface itself stays reachable for its own representative.
+        $this->getJson("/api/v1/customer/organisations/{$corporate->id}/weekly-menus")->assertOk();
     }
 
     private function customer(string $phone): Customer
