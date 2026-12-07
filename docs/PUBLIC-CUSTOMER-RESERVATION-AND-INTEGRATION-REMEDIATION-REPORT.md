@@ -737,3 +737,535 @@ has not been exercised end-to-end by a person or automation in this change.
    §13.7 require, so the classification is not upgraded.
 
 No merge, deployment, commit or push was performed by this work.
+
+---
+
+## 15. Final Isolated Browser Acceptance — Admin Reservation Detail and History
+
+This section is the browser acceptance evidence §13.4 A7 and §14.7 recorded as
+missing. It was produced against a disposable, separately configured stack; the
+protected databases and the shared preview were not used.
+
+### 15.1 Actual starting repository state
+
+| Item | Value |
+| --- | --- |
+| Branch | `verify-reservation-interface` |
+| HEAD | `0d283f2e343e357667e612e2b1961ce5f1a3177e` — "Merge pull request #61 from sgilberts/reservation-system-remediation" |
+| Brief's reference state | `reservation-system-remediation` @ `6256c43`, reported with uncommitted changes |
+| Relationship | `6256c43` is an ancestor of HEAD. Commit `47d5ab2` ("Add reservation detail modal to admin panel") carries the §14 implementation, and the merge commit brings it into this branch. The brief's uncommitted work is committed here, so nothing was at risk of being overwritten. |
+| Working tree at start | clean — `git status --porcelain` returned no entries |
+| Working tree at end | the four files in §15.17 plus this report; nothing else |
+
+No branch switch, reset, clean, stash, rebase, amend, squash, merge or push was
+performed by this work.
+
+### 15.2 Isolated environment
+
+A temporary Compose project (`sdres-verify`, kept outside the repository and the
+shared environment configuration) ran the cloned source against its own
+infrastructure:
+
+| Component | Implementation | Isolation |
+| --- | --- | --- |
+| Database | `mysql:8.4` container `sdres-verify-iso-db-1`, own named volume | New empty server instance, not the shared `app-db-1` |
+| Backend | PHP 8.4 + Laravel, `php artisan serve` on container port 8000 (host 8100) | Separate env file with its own `DB_*`, `APP_KEY`, `CACHE_STORE=file`, `SESSION_DRIVER=file`, `QUEUE_CONNECTION=sync`, `BROADCAST_CONNECTION=log`, `MAIL_MAILER=log`, `SMS_PROVIDER=none` |
+| Frontend | Vite dev server, `node:24`, host port 3100, `VITE_API_BASE_URL` pointing at the isolated API | Separate origin from the shared preview |
+| Browser | Chromium via Playwright 1.49.1, driving the isolated frontend only | No platform preview browser, no port 3000, no port 8000 |
+
+No queue worker, Reverb server or scheduler was started: the isolated stack uses
+`symfony`-free synchronous queues, `log` broadcasting and `log` mail, so no
+realtime or background process was needed for a detail/history surface.
+
+**Engine version:** MySQL **8.4.13**.
+
+### 15.3 Evidence that the database was separate from the protected databases
+
+Printed before migrations, seeders, fixtures or any browser workflow (names only,
+no values):
+
+- Effective connection: `DB_HOST=iso-db`, `DB_PORT=3306`,
+  `DB_DATABASE=special_delicacies_reservation_browser_test`, `DB_USERNAME=sd_browser`.
+- `SELECT @@version, DATABASE(), CURRENT_USER()` → `8.4.13 | db=special_delicacies_reservation_browser_test | user=sd_browser@%`.
+- `SHOW DATABASES` as the application user → `information_schema`,
+  `performance_schema`, `special_delicacies_reservation_browser_test` only.
+- `SELECT ... FROM special_delicacies_db.users` as the application user →
+  `ERROR 1142 (42000): SELECT command denied to user 'sd_browser'@'localhost'`.
+  Same for `erm_db.users`.
+- `SHOW GRANTS FOR CURRENT_USER()` → `GRANT USAGE ON *.*` plus
+  `GRANT ALL PRIVILEGES ON special_delicacies_reservation_browser_test.*` only.
+- Server-level listing (root, isolated server) → `information_schema`, `mysql`,
+  `performance_schema`, `special_delicacies_mysql_test`,
+  `special_delicacies_reservation_browser_test`, `sys`. Neither protected
+  database exists on this server.
+
+A second disposable database, `special_delicacies_mysql_test`, was created on the
+same isolated server solely for the PHPUnit MySQL run (§15.15); it held no tables
+before the suite and is dropped with the volume in §15.20.
+
+### 15.4 Browser and viewports
+
+| Item | Value |
+| --- | --- |
+| Browser | Chromium (Playwright image `mcr.microsoft.com/playwright:v1.49.1-jammy`) |
+| Desktop | 1440 × 900 |
+| Tablet | 768 × 1024 |
+| Mobile | 390 × 844 |
+| Themes | light, dark, system (OS dark preference) |
+| Sessions | four separate browser contexts: super-admin, waiter, kitchen, customer API token |
+
+### 15.5 Reservation fixtures
+
+Created only in the disposable database, through models/services, with
+references prefixed `TST-BRW-` and addresses at `@browser-test.example`. No
+provider call, e-mail or SMS was triggered (mail driver `log`, SMS provider
+`none`, no payment intent created).
+
+| Ref | Type | State | Lifecycle events | Financials |
+| --- | --- | --- | --- | --- |
+| `TST-BRW-A1` | Table — "Browser Test Table A" | confirmed | 4 (submitted, approved, deposit_changed, confirmed) | 20 % deposit = GHS 100.00, paid 100.00; one `succeeded` verified payment `TST-BRW-PAY-A1`; one deposit change 10 % → 20 % |
+| `TST-BRW-B1` | Seating area — "Browser Test Terrace" | awaiting_payment | 2 (submitted, approved) | 25 % deposit = GHS 200.00, paid 0.00; one `pending` payment `TST-BRW-PAY-B1`, one `failed` payment `TST-BRW-PAY-B2` |
+| `TST-BRW-C1` | Whole venue | pending | 1 (submitted) | 10 % deposit = GHS 500.00; venue capacity set to **60**, venue bookings enabled |
+| `TST-BRW-D1` | Table | pending → confirmed → completed by the status-action test | 1 → 2 → 3 | No deposit (0 %) |
+| `TST-BRW-E1` | Table | confirmed | **none** (empty-history state) | No deposit, no payments |
+
+Twenty additional `TST-BRW-P01…P20` rows existed only for the pagination check
+and were deleted immediately after it, before any evidence screenshot.
+
+### 15.6 Reservation detail results
+
+Every field was compared against the live API response captured from the same
+request that populated the modal (`GET /api/v1/admin/reservations/{id}`, HTTP 200).
+
+| Field | Result |
+| --- | --- |
+| Reference / status / type | `TST-BRW-A1`, `Confirmed`, `Table reservation` — match API |
+| Resource | `Browser Test Table A` (table), `Browser Test Terrace` (area), `Whole venue` (venue) — match API |
+| Date / start / end / duration | Wednesday, December 9, 2026; 2:00 PM–4:00 PM; `2 hours` — derived from the stored interval |
+| Guest count | `4 guests`, `10 guests`, `50 guests` — match API |
+| Customer | name, phone, e-mail, linked customer id — match API |
+| Created / updated | both rendered and distinct (fixtures stamped 2 h apart) |
+| Special requests / internal notes / decision reason | rendered when present |
+| Table / area / venue payloads | all three modes render correctly |
+
+### 15.7 Lifecycle history results
+
+- One rendered entry per API event on every reservation (4/4, 2/2, 1/1, 3/3, 0/0).
+- Order matches the recorded order: Booking submitted → Approved → Deposit changed → Confirmed.
+- Each entry shows the real `from → to` transition, the recorded actor (`Staff #1`, `Customer #21` — the actual stored ids) and the recorded notes.
+- Entries with no optional note render without an empty gap.
+- `TST-BRW-E1` shows "No lifecycle events have been recorded for this reservation." and renders no list items — nothing is fabricated.
+- A waiter (reservation permission, no financial permission) still sees all four events; a kitchen user receives 403 and no history at all (§15.12).
+
+### 15.8 Deposit and payment results
+
+| Check | Result |
+| --- | --- |
+| Deposit requirement / required / paid / outstanding / balance | 20.00 % of the total, GHS 100.00, GHS 100.00, GHS 0.00, GHS 400.00 — all from the API |
+| Deposit change | `10.00% (GHS 50.00) → 20.00% (GHS 100.00)` with actor, timestamp and reason |
+| Succeeded payment | `TST-BRW-PAY-A1`, GHS 100.00, `card · paystack`, badge `SUCCEEDED`, `Verified <timestamp>` |
+| Pending payment | `TST-BRW-PAY-B1`, GHS 200.00, `mobile money`, badge `PENDING`, `Not verified` — **never shown as paid** |
+| Failed payment | `TST-BRW-PAY-B2`, GHS 200.00, badge `FAILED`, `Not verified` — **never shown as successful** |
+| Empty financial lists | `TST-BRW-E1` shows "No deposit changes have been recorded." and "No payment transactions have been recorded." |
+| No financial writes | The modal issues GET requests only; the payment/deposit row counts were identical before and after every open/refresh (0 new rows on D, unchanged 3 on A+B) |
+
+### 15.9 Refresh behaviour
+
+With `TST-BRW-D1` open in session 1, a second authenticated administrator session
+approved the booking through the existing row action. Session 1 then used the
+modal's **Refresh** control:
+
+- the modal showed the new status `Confirmed` and the new history entry;
+- the rendered history count equalled the API event count (2);
+- the API still held exactly 2 events and 0 payments — no duplicate lifecycle or
+  financial records;
+- the same dialog element stayed mounted across the refresh (no full-page
+  navigation; the page marker set before opening the modal survived every
+  interaction in the session).
+
+### 15.10 Deep-link behaviour
+
+| Case | Result |
+| --- | --- |
+| `?reservation=<A>` | Opens that reservation's detail modal over the list |
+| Invalid id (`999999`) | Modal shows "This reservation could not be loaded." with a working **Retry**; the API returned 404 |
+| Unauthorized | Kitchen user is stopped at the page guard (403 screen); the API returns 403 for the same id |
+| Closing | Escape or the Close control removes the dialog and restores the normal reservation page |
+| Browser Back | From the deep link, Back returns to `/admin/reservations` with no modal |
+| Browser Forward | Forward restores `?reservation=<A>` and re-opens the modal |
+| No reload | Opening a deep link and closing it never reloads the document |
+
+### 15.11 Status-action behaviour
+
+| Check | Result |
+| --- | --- |
+| Approve (pending, 0 % deposit) | D → Confirmed; list row and open modal updated; history gained one entry |
+| Complete (confirmed) | D → Completed; history shows submitted → approved → completed |
+| Skip required state | `POST /admin/reservations/{pending}/complete` → **409** "Only a confirmed reservation can be completed." |
+| Repeat an invalid transition | `POST /admin/reservations/{confirmed}/approve` → **409** "Only a request awaiting review can be approved." |
+| Duplicate submission | The acting row's buttons are disabled while the request is in flight (`busyId`), and the offered action disappears once the state changes |
+| Confirmation | Decline/Cancel still open the existing reason dialog before submitting |
+| Permission | A waiter clicking the rendered **Approve** control is refused by the server (403) and the booking stays pending |
+
+**Observation (non-blocking):** the list renders Approve/Decline for a staff
+member who lacks `reservations.approve`. The server enforces the permission, so
+this is a UX inconsistency, not an authorization hole — hidden controls are not
+treated as authorization anywhere in this report.
+
+### 15.12 Authorization results
+
+| Actor | Expected | Observed |
+| --- | --- | --- |
+| Unauthenticated (JSON `Accept`) | 401 | **401** `{"message":"Unauthenticated."}` on list and detail |
+| Customer token | 403 | **403** on `GET /admin/reservations/{id}` (staff-account guard) |
+| Kitchen staff (no reservation permission) | 403 | **403** API; **403 — Access denied** screen in the browser |
+| Waiter (reservations.view/manage/cancel) | Permitted detail | **200**, full history, `financials_restricted: true`, no `payments`, no `deposit_changes`, no deposit amounts |
+| Super-admin (all reservation permissions) | Full detail | **200** with history, deposit changes and payments |
+| Unknown reservation | 404 | **404** |
+| Staff outside a permitted scope | Not applicable | The current model has no per-reservation row scope: `reservations.view` grants the whole list. Recorded as a limitation, not as a pass. |
+
+No unauthorized response contained a customer name, phone, e-mail, payment
+reference, deposit record or lifecycle entry.
+
+### 15.13 Responsive and accessibility results
+
+| Check | Result |
+| --- | --- |
+| Desktop 1440 | Table layout, all five rows, Details on every row |
+| Tablet 768 | Table layout retained, no horizontal overflow |
+| Mobile 390 | Card layout replaces the table, Details on every card, no horizontal page overflow (0 px) |
+| Mobile modal | Width 390 px, body scrolls, no overflow introduced |
+| Dialog semantics | `role="dialog"`, `aria-modal="true"`, `aria-label="Reservation <ref>"` |
+| Keyboard | Focus enters the dialog on open, Tab and Shift+Tab stay inside it, Escape closes, focus returns to the **Details** control, backdrop click closes |
+| Loading | "Loading reservation details…" while the detail request is in flight |
+| Error + retry | Injected 500 → error banner and **Retry**; Retry re-reads and renders the record |
+| Empty states | History and payment empty states render |
+| Light theme | Readable, correct contrast |
+| Dark theme | `data-resolved-theme="dark"`; modal, cards and badges legible |
+| System theme | Follows the emulated OS dark preference |
+
+### 15.14 Browser and network evidence
+
+All evidence is attached as the private artifact
+**`admin-reservation-browser-acceptance-evidence.zip`** (21 screenshots, the raw
+browser result JSON, the API response JSON and the harness scripts).
+
+| Screenshot | Shows |
+| --- | --- |
+| `01-list-desktop` | Reservation list, filters, search, stats, Details on every row |
+| `02-detail-table` | Table reservation detail: reference, status, type, seating, date, start/end, duration, guests, payment status, created/updated, customer |
+| `03-history` | Lifecycle history in recorded order with actors, transitions and notes |
+| `04-deposit` | Deposit requirement, amounts, balance, deposit change |
+| `05-payments` | Canonical payment transaction with status and verification timestamp |
+| `06-detail-area` | Seating-area booking with a pending and a failed payment |
+| `07-detail-venue` | Whole-venue booking detail |
+| `08-empty-history` | Empty lifecycle and payment states |
+| `09-refresh-after-status` | Modal after another session approved the booking |
+| `10-waiter-financial-hidden` | Waiter view: history visible, financials hidden |
+| `11-permission-denied-kitchen` | Kitchen user's 403 screen |
+| `12-mobile-list`, `13-mobile-detail`, `14-tablet-detail` | Card layout and modal at 390 px and 768 px |
+| `15-deep-link`, `16-deep-link-invalid` | `?reservation=<id>` and the invalid-id error state |
+| `17-theme-dark`, `18-theme-light` | Both themes |
+| `19-error-retry`, `20-loading` | Loading state and injected-failure retry |
+| `00-pagination-page1` | Pagination with 25 rows (page 1 of 2) |
+
+Network evidence recorded from the browser (status codes, isolated API):
+
+- `GET /admin/reservations?page=1&per_page=20` → 200 (list, filters, search, paging)
+- `GET /admin/reservations/{id}` → 200 for every fixture; **404** for `999999`; **500** only for the deliberately injected failure, followed by **200** on Retry
+- Opening details, refreshing and closing produced no document navigation.
+
+**Browser assertions:** 87 in the main pass + 5 pagination + 6 keyboard-focus
+re-check = **98 assertions, 0 failures**.
+
+### 15.15 Automated test results (isolated MySQL 8.4.13)
+
+| Suite | Command | Result |
+| --- | --- | --- |
+| Reservation group (detail, lifecycle, permissions, deposits, venue, availability, concurrency) | `vendor/bin/phpunit -c phpunit.mysql.xml --filter="Reservation"` | **104 tests, 476 assertions, 6 skipped, 0 failures** |
+| Admin detail | `--filter=AdminReservationDetailTest` | **7 tests, 92 assertions** |
+| Reservation authorization | `--filter=ReservationAuthorizationTest` | **7 tests, 31 assertions** |
+| Deposit / payment visibility | `--filter=ReservationDepositTest` | **10 tests, 60 assertions** |
+| Booking lifecycle | `--filter=ReservationBookingTest` | **11 tests, 56 assertions** |
+| Frontend suites | `test:rbac`, `test:customers`, `test:notifications`, `test:reports`, `test:culinary`, `test:realtime`, `test:prefetch`, `test:dialog`, `tests/reservation-detail.test.mjs` | **89 tests, 0 failures** (12/19/11/14/4/10/5/4/10) |
+
+The 6 skips are the pre-existing MySQL-only concurrency cases already recorded in
+§14.6. No test was weakened or deleted.
+
+### 15.16 Build and lint results
+
+| Check | Result |
+| --- | --- |
+| `tsc -b` | clean (exit 0) |
+| `oxlint` | **0 errors, 178 warnings** — identical to the §14.6 baseline |
+| `npm run build` (tsc + vite + postbuild) | success; `AdminReservationsPage` chunk 49.61 kB (gzip 8.98 kB), SPA fallback written |
+
+### 15.17 Defect discovered and fixed
+
+**Modal focus handling (accessibility).** Opening the detail modal left keyboard
+focus on the background **Details** control; Tab then moved through the
+reservation list behind the dialog, and closing did not return focus to the
+trigger. Measured before the fix: `focusAfterTab = {tag: BUTTON, text: "Complete",
+insideDialog: false}`.
+
+Correction (narrowly scoped, no visual or business change):
+
+| File | Change |
+| --- | --- |
+| `frontend/src/lib/dialogFocus.ts` | **New.** Tabbable selector + `nextFocusIndex(count, current, backwards)` wrap-around rule |
+| `frontend/src/components/inventory/InventoryUi.tsx` | Shared `Modal` focuses its panel on open, traps Tab/Shift+Tab inside it, keeps the Escape handler, and restores focus to the opener on close |
+| `frontend/tests/dialog-focus.test.mjs` | **New.** 4 unit tests for the wrap-around rule |
+| `frontend/package.json` | `test:dialog` script |
+
+Re-verified in the browser after the fix: focus enters the dialog, six Tab
+presses and four Shift+Tab presses all stay inside it, Escape closes, focus
+returns to **Details**, backdrop click still closes — **6/6 checks**.
+
+### 15.18 Remaining limitations
+
+1. **Protected-database impact (§13.2) is still owner-owned.** This work proves
+   the interface in an isolated database; it cannot verify what earlier audits did
+   to `special_delicacies_db`.
+2. **The shared preview is still wired to the protected database (§13.2, §13.7).**
+   The isolated stack used here was temporary and was removed at the end of the
+   task; the recommendation to give the preview a disposable database stands.
+3. **Whole-venue public submission is still owner configuration (§13.4 E).** The
+   isolated environment set `reservation_venue_capacity = 60` so the admin detail
+   for a venue booking could be verified; the live environment still needs the
+   owner to set it.
+4. **No per-reservation row scope exists**, so the "staff outside permitted
+   scope" row of the authorization matrix is not applicable rather than passed.
+5. **Realtime broadcasting was not exercised** (`BROADCAST_CONNECTION=log`); it is
+   not part of the detail/history surface.
+6. **No real provider payment was made** and none should be: pending and failed
+   rows were created as ledger fixtures only.
+7. **Minor API observation:** an unauthenticated request *without*
+   `Accept: application/json` returns 500 because there is no `login` route for
+   Laravel's redirect; the application client always sends the JSON header and
+   receives 401. Not user-facing, not changed.
+
+### 15.19 Database safety statement
+
+**No protected database was accessed.** No connection, query, schema
+inspection, migration, seeder or write touched `special_delicacies_db` or
+`erm_db`. Both are absent from the isolated MySQL server and the application user
+is denied on both. All fixtures, migrations, seeders and tests ran against
+`special_delicacies_reservation_browser_test` and `special_delicacies_mysql_test`
+on the isolated server. Fixtures were deleted (0 reservations, 0 events, 0
+deposit changes, 0 payments, 0 test customers, 0 test tables, 0 test areas
+remaining), then the isolated containers, networks and volumes — including both
+disposable databases — were removed.
+
+### 15.20 Change-control statement
+
+This work performed **no** git commit, push, merge, deployment or branch change,
+and did not reset, clean, stash or discard anything. The four source files in
+§15.17 and this report are the only working-tree changes, left for owner review.
+(The platform takes its own end-of-session snapshot of the working branch; that
+is not a commit made by this work.)
+
+### 15.21 Final classification
+
+**CONDITIONALLY READY**
+
+The administrative reservation detail and history interface is now verified end
+to end in a real browser, against real API data, in an isolated database: all
+three resource modes, the lifecycle timeline, deposits, canonical payments
+(pending and failed never presented as paid), refresh after a status action,
+deep links, status-action lifecycle enforcement, the authorization matrix,
+responsive layouts and both themes. The one defect this verification found — the
+dialog not taking or trapping keyboard focus — is fixed with a unit-tested helper
+and re-verified in the browser.
+
+It is not **READY FOR OWNER ACCEPTANCE** because two owner-owned items from
+§13.2/§13.7 remain open and this work could not close them: the historical impact
+on the protected database is still unverified, and the shared preview is still
+wired to that protected database rather than a disposable one. Whole-venue public
+submission also still depends on the owner setting the venue capacity in the live
+environment. None of these is a failing business rule or a defect in the detail
+interface, so the classification is not **NOT READY**.
+
+## 16. Reservation invoice, customer profile and portal acceptance (continued verification)
+
+### 16.1 Scope of this pass
+
+This pass completed the verification of the work committed at `62bcc05`
+(reservation-specific invoices, customer profile image and password change,
+portal visibility): the automated suites, the frontend build and lint, and a
+browser acceptance run of the changed screens against the running development
+stack (Vite on host port 3000, Laravel on host port 8000, MySQL 8.4).
+
+### 16.2 Automated results
+
+| Suite | Result |
+| --- | --- |
+| `CustomerPortalVisibilityTest`, `CustomerProfileSecurityTest`, `ReservationInvoiceWorkflowTest` | 18 tests, 102 assertions — all pass |
+| `ReservationBookingTest`, `ReservationDepositTest`, `ReservationInvoiceWorkflowTest`, `AdminReservationDetailTest`, `PaymentAllocationTest`, `Stage4bCustomerOnlineDepositTest` | 65 tests, 442 assertions — all pass |
+| `npm run lint` (oxlint, 289 files) | 0 errors, 181 pre-existing warnings |
+| `npm run build` (tsc + Vite + postbuild) | succeeds |
+
+The reservation/finance group needs `APP_KEY` exported for the test run: models
+with encrypted casts (deposit payment transactions) throw
+`MissingAppKeyException` when the suite runs without one. The suite itself is
+otherwise isolated (SQLite in memory, forced `testing` env in `phpunit.xml`).
+
+One test expectation was corrected: `CustomerPortalVisibilityTest` asserted that
+a corporate representative receives 404 from the corporate `weekly-menus`
+endpoint, which is the corporate surface and correctly answers 200. It now
+asserts the school-only endpoints (`/school/students`, `/school/meal-groups`)
+return 404 for a corporate organisation and that the corporate weekly menus stay
+reachable.
+
+### 16.3 Browser acceptance (mobile viewport, 675 px)
+
+Fixtures were created in the development database for this run only (one
+verified customer, one confirmed table reservation, one table) and were removed
+afterwards; the pre-existing seeded records were not touched.
+
+| Surface | Result |
+| --- | --- |
+| Staff reservation detail → invoice panel | Pass — draft prepared with one line and a 50% minimum, "Save and send" issued `INV-2026-00000001`; the panel showed the totals and "Not accepted" |
+| Customer reservation detail → invoice | Pass — document number, line, total GHS 500.00, minimum GHS 250.00, notice and financial history render |
+| Customer accepts the invoice | Pass — "Accept Invoice" sets "Accepted <timestamp>" and reveals the payment block |
+| Account page → profile image | Partial — the section, existing avatar and "Choose image" control render; the file picker itself cannot be driven by the verification browser, so upload/remove are covered by `CustomerProfileSecurityTest` only |
+| Account page → change password | Pass — a wrong current password is rejected; the correct one shows "Password changed. Other sessions have been signed out." |
+
+### 16.4 Defect found and fixed
+
+The customer reservation detail page crashed the whole application
+(`#root` empty) as soon as an invoice with history loaded:
+`Uncaught TypeError: Cannot read properties of undefined (reading 'replace')`.
+
+Cause: the page and `ReservationInvoiceHistory` in
+`frontend/src/types/reservations.ts` expected `action` / `created_at` /
+`from_status` / `to_status`, while the API returns `event` / `timestamp` /
+`actor` / `reference` / `amount` / `status` / `notes`. `actionLabel(undefined)`
+threw inside render, and the error boundary took the entire tree down.
+
+Fix: the history type and rendering now follow the API payload, notes are shown,
+and `actionLabel` tolerates a missing event name. Re-verified in the browser:
+the page renders, the invoice and its history display, and acceptance succeeds.
+
+### 16.5 Remaining limitations
+
+- The invoice payment itself was not completed: no live payment provider is
+  configured in the sandbox, so "Make Payment" was left untriggered by design.
+- Avatar upload/removal is not exercised through the browser file picker (not
+  automatable here); the endpoints are covered by feature tests.
+- The customer login endpoint is rate-limited at 5 attempts per minute per IP;
+  the verification run hit it and had to wait. This is the limiter working as
+  designed, not an application defect.
+
+## 17. Re-verification of the detail and history surfaces at `0e77a47`
+
+### 17.1 Scope of this pass
+
+No source change was made in this pass. It re-ran the automated checks that
+cover the last two commits and re-exercised both detail surfaces in a live
+browser against transient fixtures (one customer, one bookable table, one
+confirmed table reservation with lifecycle history, one deposit change, one
+pending payment transaction and one issued reservation invoice). All fixtures
+were removed afterwards; the seeded reference data was not touched.
+
+### 17.2 Automated results
+
+| Check | Result |
+| --- | --- |
+| `ReservationBookingTest`, `ReservationDepositTest`, `ReservationInvoiceWorkflowTest`, `AdminReservationDetailTest`, `PaymentAllocationTest`, `Stage4bCustomerOnlineDepositTest`, `CustomerPortalVisibilityTest`, `CustomerProfileSecurityTest` | 76 tests, 494 assertions, 0 failures |
+| `npm run lint` (oxlint, 289 files) | 0 errors, 181 pre-existing warnings |
+| `npm run build` (tsc + Vite + postbuild) | succeeds |
+
+The suites are run with `--do-not-fail-on-warning`: the API container has no
+`backend/.env` (configuration comes from the compose environment), so
+phpdotenv's reader emits a suppressed-warning PHPUnit warning for every test.
+The assertions themselves all pass. `APP_KEY` still has to be exported for the
+reservation/finance group, as recorded in §16.2.
+
+### 17.3 Browser acceptance (mobile viewport, 675 px)
+
+| Surface | Result |
+| --- | --- |
+| Staff reservation detail modal | Pass — opened from the reservations list for `ACC-VERIFY-1`; shows the reference, contact, the submitted and approved lifecycle events with notes, the deposit change (25% → 50%, "Large party policy."), the deposit grid (50%, GHS 250.00 required, GHS 0.00 paid, GHS 250.00 outstanding, GHS 500.00 balance), the pending `RSVPAY-ACC-1` transaction marked PENDING / not verified, and the reservation invoice panel |
+| Customer reservation detail → invoice | Pass — `INV-ACCEPT-0001` renders with its line, GHS 500.00 total, 50% / GHS 250.00 minimum, the terms, the "Accept Invoice" control and the invoice history ("Invoice created", "Invoice sent") with actor and notes; no console errors and the page does not crash |
+
+### 17.4 Limitation in this pass
+
+The customer login form could not complete: the endpoint allows 5 attempts per
+minute per IP, and the preview browser reaches the API from a shared address,
+so the limiter answered `429 Too Many Attempts.` while a direct request from
+the same sandbox succeeded. The customer session was therefore established with
+a token issued by the application's own login endpoint, stored the way the login
+page stores it, and the signed-in page was then checked in the browser. The
+limiter is behaving as designed; it is an artefact of verifying from the shared
+preview address, not an application defect.
+
+## 18. Closing state of the acceptance verification
+
+### 18.1 Repository state
+
+| Item | Value |
+| --- | --- |
+| Branch | `verify-reservation-interface` |
+| HEAD at this pass | `76da5bd` |
+| Content of the two commits after the verified pass | `0e77a47` (customer portal visibility logic, verified in §17) and `76da5bd` (this report only) |
+| Working tree | clean — no source change was made in this pass |
+
+`76da5bd` touches only this document, so the code verified in §15 and §17 is
+byte-identical to the code at HEAD.
+
+### 18.2 Automated checks re-run at `76da5bd`
+
+| Check | Result |
+| --- | --- |
+| `ReservationBookingTest`, `ReservationDepositTest`, `ReservationInvoiceWorkflowTest`, `AdminReservationDetailTest`, `PaymentAllocationTest`, `Stage4bCustomerOnlineDepositTest`, `CustomerPortalVisibilityTest`, `CustomerProfileSecurityTest` | 76 tests, 494 assertions — **OK**, 0 failures |
+| `npm run lint` (oxlint, 276 files scanned) | 0 errors, 181 pre-existing warnings |
+| `npm run build` (tsc + Vite + postbuild) | succeeds; `dist/` written and the SPA fallback emitted |
+
+The reservation/finance suites still require `APP_KEY` in the test process. In
+the current compose stack the key is the one the API entrypoint persists at
+`/var/lib/base44/app-key`; passing it inline (never echoing it) is what makes
+the run pass:
+
+```
+APP_KEY="$(cat /var/lib/base44/app-key)" ./vendor/bin/phpunit --do-not-fail-on-warning \
+  tests/Feature/ReservationBookingTest.php tests/Feature/ReservationDepositTest.php \
+  tests/Feature/ReservationInvoiceWorkflowTest.php tests/Feature/AdminReservationDetailTest.php \
+  tests/Feature/PaymentAllocationTest.php tests/Feature/Stage4bCustomerOnlineDepositTest.php \
+  tests/Feature/CustomerPortalVisibilityTest.php tests/Feature/CustomerProfileSecurityTest.php
+```
+
+Without it every case that touches an encrypted cast fails with
+`MissingAppKeyException`; that is an invocation artefact, not a defect. (§6.1's
+`/app-data/app-key` path predates the current entrypoint and no longer exists.)
+
+### 18.3 Verification status by surface
+
+| Surface | Status |
+| --- | --- |
+| Staff reservation detail modal (desktop table, mobile card, `?reservation=<id>` deep link) | Verified in an isolated stack (§15.6–§15.13) |
+| Lifecycle history, deposit changes, deposit grid, canonical payment state | Verified (§15.7–§15.8) |
+| Refresh after a status action; status-action lifecycle enforcement | Verified (§15.9, §15.11) |
+| Authorization matrix (staff roles, customer, unauthorised) | Verified (§15.12) |
+| Responsive layouts and both themes; keyboard focus trap | Verified, defect fixed (§15.13, §15.17) |
+| Customer reservation detail → invoice, terms, invoice history | Verified (§16.3, §17.3) |
+| Live invoice payment through a provider | **Not exercised** — no provider is configured in the sandbox; left untriggered by design (§16.5) |
+| Avatar upload/removal through the file picker | **Not exercised in a browser**; covered by feature tests (§16.5) |
+
+### 18.4 Owner-owned items still open
+
+These are the only reasons the classification is not READY FOR OWNER
+ACCEPTANCE; none is a defect in the detail or history interface:
+
+1. The historical impact on the protected database remains unverified (§13.2).
+2. The shared preview environment is still wired to the main development
+   database rather than a disposable one (§13.7).
+3. Whole-venue public submission depends on the owner setting the venue
+   capacity in the live environment (§15.18).
+
+### 18.5 Classification
+
+**CONDITIONALLY READY** — unchanged from §15.21. The administrative reservation
+detail and history interface, its lifecycle, financial and authorization
+behaviour, and the customer-facing invoice surface are verified end to end
+against real API data; the open items above are owner decisions about
+environments and configuration, not implementation gaps.

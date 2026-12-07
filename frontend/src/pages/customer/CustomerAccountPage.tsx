@@ -1,65 +1,93 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Award,
   Bell,
   Building2,
   Calendar,
+  Camera,
   CreditCard,
   FileText,
   GraduationCap,
+  LoaderCircle,
   LogOut,
   MapPin,
   MessageSquareHeart,
   Sparkles,
+  Trash2,
   UtensilsCrossed,
   Wallet,
 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import CopyButton from "@/components/ui/CopyButton";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
+import ChangePasswordPanel from "@/components/account/ChangePasswordPanel";
 import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
+import CustomerAvatar from "@/components/customer/CustomerAvatar";
+import {
+  notifyCustomerProfileUpdated,
+  storeCustomer,
+  type CustomerProfileRecord,
+} from "@/lib/customerProfile";
 import { formatCedis, getOrderStatusMeta, getSpiceTileAccent } from "@/lib/hospitality";
 import type { OrderRecord } from "@/types/api";
 
-type CustomerProfile = {
-  id: number;
-  reference?: string;
-  name: string;
-  email: string | null;
-  phone: string;
-  email_verified_at?: string | null;
-  phone_verified_at?: string | null;
-  loyalty_points?: number;
-};
+type CustomerProfile = CustomerProfileRecord;
+
+type PortalAccess = { corporate: boolean; school: boolean };
+
+const NO_PORTALS: PortalAccess = { corporate: false, school: false };
 
 export default function CustomerAccountPage() {
   const navigate = useNavigate();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [portals, setPortals] = useState<PortalAccess>(NO_PORTALS);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState("");
+  const [avatarNotice, setAvatarNotice] = useState("");
+
+  const loadProfile = useCallback(async () => {
+    const response = await customerApi.get<{ data: CustomerProfile }>("/customer/profile");
+    const next = response.data.data;
+    setProfile(next);
+    storeCustomer(next);
+    setName(next.name || "");
+    setEmail(next.email || "");
+    setPhone(next.phone || "");
+  }, []);
 
   useEffect(() => {
-    Promise.all([
-      customerApi.get<{ data: CustomerProfile }>("/customer/profile"),
+    void Promise.all([
+      loadProfile(),
       customerApi.get<{ data: OrderRecord[] }>("/customer/orders"),
+      customerApi.get<{ data: PortalAccess }>("/customer/portals"),
     ])
-      .then(([pRes, oRes]) => {
-        const p = pRes.data.data;
-        setProfile(p);
-        setName(p.name || "");
-        setEmail(p.email || "");
-        setPhone(p.phone || "");
-        setOrders(oRes.data.data || []);
+      .then(([, ordersResponse, portalsResponse]) => {
+        setOrders(ordersResponse.data.data || []);
+        setPortals({
+          corporate: Boolean(portalsResponse.data.data?.corporate),
+          school: Boolean(portalsResponse.data.data?.school),
+        });
       })
       .catch(() => {
-        // Fallback handled gracefully
+        // Each surface has its own retry/error treatment; the account still renders.
       });
-  }, []);
+  }, [loadProfile]);
+
+  useEffect(() => {
+    return () => {
+      if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+    };
+  }, [avatarPreview]);
 
   const saveProfile = async (e: FormEvent) => {
     e.preventDefault();
@@ -68,9 +96,71 @@ export default function CustomerAccountPage() {
     try {
       const res = await customerApi.patch<{ data: CustomerProfile }>("/customer/profile", { name, email, phone });
       setProfile(res.data.data);
+      storeCustomer(res.data.data);
+      notifyCustomerProfileUpdated();
       setNotice("Account profile updated.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const chooseAvatar = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    setAvatarError("");
+    setAvatarNotice("");
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setAvatarError("Choose a JPG, PNG or WebP image.");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setAvatarError("The image must be 5 MB or smaller.");
+      return;
+    }
+    if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+    setAvatarFile(file);
+    setAvatarPreview(URL.createObjectURL(file));
+  };
+
+  const uploadAvatar = async () => {
+    if (!avatarFile) return;
+    setAvatarBusy(true);
+    setAvatarError("");
+    setAvatarNotice("");
+    try {
+      const form = new FormData();
+      form.append("avatar", avatarFile);
+      const response = await customerApi.post<{ data: CustomerProfile; message?: string }>("/customer/profile/avatar", form);
+      setProfile(response.data.data);
+      storeCustomer(response.data.data);
+      notifyCustomerProfileUpdated();
+      setAvatarFile(null);
+      if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+      setAvatarPreview(null);
+      if (fileInput.current) fileInput.current.value = "";
+      setAvatarNotice(response.data.message || "Profile image updated.");
+    } catch (cause) {
+      const data = (cause as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response?.data;
+      setAvatarError(data?.errors?.avatar?.[0] || data?.message || "The image could not be uploaded.");
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const removeAvatar = async () => {
+    setAvatarBusy(true);
+    setAvatarError("");
+    setAvatarNotice("");
+    try {
+      const response = await customerApi.delete<{ data: CustomerProfile; message?: string }>("/customer/profile/avatar");
+      setProfile(response.data.data);
+      storeCustomer(response.data.data);
+      notifyCustomerProfileUpdated();
+      setAvatarNotice(response.data.message || "Profile image removed.");
+    } catch {
+      setAvatarError("The profile image could not be removed.");
+    } finally {
+      setAvatarBusy(false);
     }
   };
 
@@ -98,8 +188,8 @@ export default function CustomerAccountPage() {
     { to: "/account/notifications", label: "Notifications", icon: Bell },
     { to: "/account/feedback", label: "Feedback", icon: MessageSquareHeart },
     { to: "/account/marketing", label: "Preferences", icon: Sparkles },
-    { to: "/account/corporate", label: "Corporate Meals", icon: Building2 },
-    { to: "/account/schools", label: "School Portal", icon: GraduationCap },
+    ...(portals.corporate ? [{ to: "/account/corporate", label: "Corporate Meals", icon: Building2 }] : []),
+    ...(portals.school ? [{ to: "/account/schools", label: "School Portal", icon: GraduationCap }] : []),
   ];
 
   return (
@@ -112,19 +202,22 @@ export default function CustomerAccountPage() {
           aria-hidden="true"
         />
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">
-              Guest Portal {profile?.reference ? `· ${profile.reference}` : ""}
-            </p>
-            <h1 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">
-              Welcome, {profile?.name || "Guest"}
-            </h1>
-            <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-[var(--accent-bg)] px-3.5 py-1 text-xs font-bold text-[var(--color-accent)]">
-              <Award size={14} />
-              <span className="tabular-nums">{profile?.loyalty_points ?? 0} Loyalty Points</span>
+          <div className="flex items-center gap-4">
+            <CustomerAvatar src={profile?.profile_photo_url} name={profile?.name} size="lg" />
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">
+                Guest Portal {profile?.reference ? `· ${profile.reference}` : ""}
+              </p>
+              <h1 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">
+                Welcome, {profile?.name || "Guest"}
+              </h1>
+              <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-[var(--accent-bg)] px-3.5 py-1 text-xs font-bold text-[var(--color-accent)]">
+                <Award size={14} />
+                <span className="tabular-nums">{profile?.loyalty_points ?? 0} Loyalty Points</span>
+              </div>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Link to="/delivery" className="btn-accent !px-5">
               Order Delivery
             </Link>
@@ -132,6 +225,12 @@ export default function CustomerAccountPage() {
               <LogOut className="h-4 w-4" />
               Sign out
             </button>
+            <CustomerAvatar
+              src={profile?.profile_photo_url}
+              name={profile?.name}
+              size="sm"
+              className="ml-1"
+            />
           </div>
         </div>
       </div>
@@ -182,12 +281,75 @@ export default function CustomerAccountPage() {
           </form>
         </section>
 
+        <section className="pub-card p-6" aria-labelledby="profile-image-heading">
+          <div className="flex items-center gap-2">
+            <Camera className="h-5 w-5 text-[var(--color-accent)]" />
+            <h2 id="profile-image-heading" className="font-display text-lg font-extrabold text-[var(--color-text)]">
+              Profile image
+            </h2>
+          </div>
+          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+            This image appears beside your account and sign-out controls.
+          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-4">
+            <CustomerAvatar
+              src={avatarPreview || profile?.profile_photo_url}
+              name={profile?.name}
+              size="lg"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={chooseAvatar}
+                className="sr-only"
+                id="avatar-file"
+              />
+              <label htmlFor="avatar-file" className="btn-ghost cursor-pointer">
+                <Camera className="h-4 w-4" /> Choose image
+              </label>
+              {avatarFile && (
+                <button type="button" onClick={() => void uploadAvatar()} disabled={avatarBusy} className="btn-accent">
+                  {avatarBusy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
+                  {avatarBusy ? "Uploading…" : "Upload image"}
+                </button>
+              )}
+              {!avatarFile && profile?.profile_photo_url && (
+                <button
+                  type="button"
+                  onClick={() => void removeAvatar()}
+                  disabled={avatarBusy}
+                  className="btn-ghost !text-rose-500 !border-rose-500/40"
+                >
+                  <Trash2 className="h-4 w-4" /> Remove
+                </button>
+              )}
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-[var(--color-text-secondary)]">JPG, PNG or WebP · 5 MB maximum · at least 64 × 64 pixels.</p>
+          {avatarNotice && (
+            <p role="status" className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+              {avatarNotice}
+            </p>
+          )}
+          {avatarError && (
+            <p role="alert" className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm font-medium text-rose-700 dark:text-rose-300">
+              {avatarError}
+            </p>
+          )}
+        </section>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <ChangePasswordPanel />
         <AccountSecurityPanel
           accountType="customer"
           email={profile?.email}
           phone={profile?.phone}
           emailVerifiedAt={profile?.email_verified_at}
           phoneVerifiedAt={profile?.phone_verified_at}
+          onVerified={loadProfile}
         />
       </div>
 

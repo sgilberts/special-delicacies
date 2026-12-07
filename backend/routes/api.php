@@ -69,7 +69,10 @@ use App\Http\Controllers\Api\V1\CateringController;
 use App\Http\Controllers\Api\V1\ChatController;
 use App\Http\Controllers\Api\V1\ReservationController;
 use App\Http\Controllers\Api\V1\CustomerReservationController;
+use App\Http\Controllers\Api\V1\CustomerReservationInvoiceController;
+use App\Http\Controllers\Api\V1\CustomerPortalController;
 use App\Http\Controllers\Api\V1\Admin\ReservationController as AdminReservationController;
+use App\Http\Controllers\Api\V1\Admin\ReservationInvoiceController as AdminReservationInvoiceController;
 use App\Http\Controllers\Api\V1\Admin\SeatingAreaController as AdminSeatingAreaController;
 use App\Http\Controllers\Api\V1\Admin\ReservationCategoryController as AdminReservationCategoryController;
 use App\Http\Controllers\Api\V1\CorporateMealController;
@@ -77,6 +80,7 @@ use App\Http\Controllers\Api\V1\SchoolController;
 use App\Http\Controllers\Api\V1\SchoolMealController;
 use App\Http\Controllers\Api\V1\SchoolStudentController;
 use App\Http\Middleware\EnsureSchoolOrganisation;
+use App\Http\Middleware\EnsureCorporateOrganisation;
 use App\Http\Controllers\Api\V1\CustomerCateringController;
 use App\Http\Controllers\Api\V1\DeliveryOrderController;
 use App\Http\Controllers\Api\V1\MenuController;
@@ -190,6 +194,12 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum', EnsureCustomerAccount::class])->prefix('customer')->group(function () {
         Route::get('/profile', [CustomerController::class, 'profile']);
         Route::patch('/profile', [CustomerController::class, 'updateProfile']);
+        // Customer-only password policy (minimum 10, confirmed) and avatar media.
+        Route::post('/profile/password', [CustomerController::class, 'changePassword'])->middleware('throttle:10,1');
+        Route::post('/profile/avatar', [CustomerController::class, 'uploadAvatar'])->middleware('throttle:20,1');
+        Route::delete('/profile/avatar', [CustomerController::class, 'removeAvatar'])->middleware('throttle:20,1');
+        // Which organisation portals this account may actually use.
+        Route::get('/portals', [CustomerPortalController::class, 'index']);
         Route::get('/addresses', [CustomerAddressController::class, 'index']);
         Route::post('/addresses', [CustomerAddressController::class, 'store'])->middleware('throttle:30,1');
         Route::patch('/addresses/{address}', [CustomerAddressController::class, 'update']);
@@ -228,6 +238,12 @@ Route::prefix('v1')->group(function () {
         Route::post('/reservations/{reference}/modification-request', [CustomerReservationController::class, 'requestModification'])->middleware('throttle:10,1');
         Route::post('/reservations/{reference}/deposit', [CustomerReservationController::class, 'deposit'])->middleware('throttle:10,1');
         Route::post('/reservations/{reference}/payment/verify', [CustomerReservationController::class, 'verifyPayment'])->middleware('throttle:30,1');
+        // Reservation-specific invoice: retrieval, acceptance and payment. The
+        // controller scopes every lookup to this customer's own booking.
+        Route::get('/reservations/{reference}/invoice', [CustomerReservationInvoiceController::class, 'show']);
+        Route::post('/reservations/{reference}/invoice/accept', [CustomerReservationInvoiceController::class, 'accept'])->middleware('throttle:20,1');
+        Route::post('/reservations/{reference}/invoice/payment', [CustomerReservationInvoiceController::class, 'pay'])->middleware('throttle:20,1');
+        Route::get('/reservations/{reference}/invoice/payment/verify', [CustomerReservationInvoiceController::class, 'verify'])->middleware('throttle:30,1');
         // Full customer features require a verified email address AND telephone
         // number; the gate is enforced here so it cannot be bypassed from the UI.
         Route::middleware(EnsureCustomerFullyVerified::class)->group(function () {
@@ -238,8 +254,11 @@ Route::prefix('v1')->group(function () {
             Route::post('/catering/{reference}/decline', [CustomerCateringController::class, 'decline'])->middleware('throttle:10,1');
 
             // Phase 13: corporate weekly menus, weekly meal orders and approvals.
+            // Corporate-only: a school organisation returns 404 before any
+            // permission check, so the corporate surface cannot be reached by a
+            // school representative who happens to hold a matching role.
             Route::get('/corporate', [CorporateMealController::class, 'dashboard']);
-            Route::prefix('organisations/{organisation}')->group(function () {
+            Route::middleware(EnsureCorporateOrganisation::class)->prefix('organisations/{organisation}')->group(function () {
                 // Phase 18: organisation-scoped notification history for its representatives.
                 Route::get('/notifications', [CustomerNotificationController::class, 'organisationIndex'])
                     ->middleware(EnsureOrganisationPermission::class.':view');
@@ -1358,6 +1377,24 @@ Route::prefix('v1')->group(function () {
                 ->whereNumber('reservation')->middleware(['permission:reservations.manage', 'throttle:30,1']);
             Route::put('/{reservation}/deposit', [AdminReservationController::class, 'updateDeposit'])
                 ->whereNumber('reservation')->middleware(['permission:reservations.deposits.manage', 'throttle:30,1']);
+
+            // Reservation-specific invoice preparation, delivery and financial
+            // history. Commercial-document permissions remain authoritative.
+            Route::get('/{reservation}/invoice', [AdminReservationInvoiceController::class, 'show'])
+                ->whereNumber('reservation')
+                ->middleware(['permission:reservations.view', 'permission:reservations.financials.view', 'permission:commercial_documents.view']);
+            Route::get('/{reservation}/invoice/history', [AdminReservationInvoiceController::class, 'history'])
+                ->whereNumber('reservation')
+                ->middleware(['permission:reservations.view', 'permission:reservations.financials.view', 'permission:commercial_documents.view']);
+            Route::post('/{reservation}/invoice', [AdminReservationInvoiceController::class, 'store'])
+                ->whereNumber('reservation')
+                ->middleware(['permission:reservations.view', 'permission:reservations.financials.view', 'permission:commercial_documents.manage', 'throttle:30,1']);
+            Route::post('/{reservation}/invoice/send', [AdminReservationInvoiceController::class, 'send'])
+                ->whereNumber('reservation')
+                ->middleware(['permission:reservations.view', 'permission:reservations.financials.view', 'permission:commercial_documents.issue', 'throttle:10,1']);
+            Route::post('/{reservation}/invoice/void', [AdminReservationInvoiceController::class, 'void'])
+                ->whereNumber('reservation')
+                ->middleware(['permission:reservations.view', 'permission:reservations.financials.view', 'permission:commercial_documents.void', 'throttle:10,1']);
             Route::put('/{reservation}/price', [AdminReservationController::class, 'updatePrice'])
                 ->whereNumber('reservation')->middleware(['permission:reservations.deposits.manage', 'throttle:30,1']);
             Route::put('/{reservation}/tables', [AdminReservationController::class, 'updateTables'])

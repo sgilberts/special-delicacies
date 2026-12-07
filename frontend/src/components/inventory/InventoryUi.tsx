@@ -1,6 +1,7 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { AlertCircle, Loader2, X } from "lucide-react";
 import type { PageMeta, Tone } from "@/lib/inventory";
+import { FOCUSABLE_SELECTOR, nextFocusIndex } from "@/lib/dialogFocus";
 
 export const inputClass =
   "w-full min-h-[42px] rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] px-3.5 py-2 text-sm text-[var(--color-text)] outline-none transition-colors focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-focus-ring)]";
@@ -180,13 +181,43 @@ export function Td({ children, className = "" }: { children?: ReactNode; classNa
 }
 
 export function Modal({ title, onClose, children, footer, wide = false }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    onCloseRef.current = onClose;
   }, [onClose]);
+
+  // Focus moves into the dialog on open, Tab stays inside it, and the element
+  // that opened it gets focus back when the dialog closes.
+  useEffect(() => {
+    const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const panel = panelRef.current;
+    panel?.focus({ preventScroll: true });
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab" || !panel) return;
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        .filter((element) => element.offsetParent !== null);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        panel.focus({ preventScroll: true });
+        return;
+      }
+      const current = focusable.indexOf(document.activeElement as HTMLElement);
+      event.preventDefault();
+      focusable[nextFocusIndex(focusable.length, current, event.shiftKey)]?.focus();
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      previouslyFocused?.focus({ preventScroll: true });
+    };
+  }, []);
 
   return (
     <div
@@ -197,7 +228,9 @@ export function Modal({ title, onClose, children, footer, wide = false }: { titl
     >
       <div className="sd-fade-in fixed inset-0 bg-black/55 backdrop-blur-xs" onClick={onClose} />
       <div
-        className={`sd-sheet-up relative z-10 flex max-h-[92vh] sm:max-h-[88vh] w-full flex-col rounded-t-3xl sm:rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl ${wide ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
+        ref={panelRef}
+        tabIndex={-1}
+        className={`sd-sheet-up relative z-10 flex max-h-[92vh] sm:max-h-[88vh] w-full flex-col rounded-t-3xl sm:rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl outline-none ${wide ? "sm:max-w-3xl" : "sm:max-w-lg"}`}
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
       >
         <div className="flex justify-center pt-2.5 sm:hidden" aria-hidden="true">

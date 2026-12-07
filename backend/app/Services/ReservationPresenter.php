@@ -32,7 +32,7 @@ class ReservationPresenter
 
     public function present(Reservation $reservation, string $view = 'customer', bool $includeFinancials = true): array
     {
-        $reservation->loadMissing(['category', 'allocations.table.seatingArea', 'allocations.seatingArea', 'quotation']);
+        $reservation->loadMissing(['category', 'allocations.table.seatingArea', 'allocations.seatingArea', 'quotation', 'invoices.activeAllocations']);
 
         $totalMinor = PaymentAllocationService::toMinorUnits((string) $reservation->price_total);
         $depositMinor = PaymentAllocationService::toMinorUnits((string) $reservation->deposit_required);
@@ -104,6 +104,9 @@ class ReservationPresenter
                 'status' => $reservation->quotation->status,
                 'total' => $reservation->quotation->total,
             ] : null,
+            // Reservation-specific invoice terms. The full document (lines,
+            // payments, history) is fetched from the dedicated invoice route.
+            'invoice' => app(ReservationInvoiceService::class)->summaryBlock($reservation),
             'created_at' => $reservation->created_at?->toIso8601String(),
             'updated_at' => $reservation->updated_at?->toIso8601String(),
             'confirmed_at' => $reservation->confirmed_at?->toIso8601String(),
@@ -166,6 +169,7 @@ class ReservationPresenter
                 $payload['financials'],
                 $payload['price_breakdown'],
                 $payload['quotation'],
+                $payload['invoice'],
                 $payload['deposit_changes'],
                 $payload['payments'],
             );

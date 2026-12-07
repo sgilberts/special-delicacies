@@ -30,8 +30,12 @@ class CustomerReservationController extends Controller
     {
         /** @var Customer $customer */
         $customer = $request->user();
+        // Link pre-account guest bookings once the customer can prove the
+        // verified email/phone used on the booking.
+        $this->reservations->claimGuestReservationsFor($customer);
+
         $query = Reservation::query()->where('customer_id', $customer->id)
-            ->with(['category', 'allocations.table', 'allocations.seatingArea', 'quotation']);
+            ->with(['category', 'allocations.table', 'allocations.seatingArea', 'quotation', 'invoices.activeAllocations']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->query('status'));

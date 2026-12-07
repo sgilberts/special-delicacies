@@ -544,12 +544,63 @@ class ReservationService
         });
     }
 
+    /**
+     * Link guest bookings that were made before the customer had an account (or
+     * while their token was not attached) to the account that can prove the
+     * contact detail. Only a verified email address or telephone number is
+     * accepted as proof; an unverified value never grants access to a booking.
+     *
+     * The update is scoped to `customer_id = null`, so an existing owner is
+     * never replaced.
+     */
+    public function claimGuestReservationsFor(Customer $customer): int
+    {
+        if (! $customer->is_active) {
+            return 0;
+        }
+
+        $email = mb_strtolower(trim((string) $customer->email));
+        $digits = preg_replace('/\D+/', '', (string) $customer->phone) ?? '';
+        $lastNine = strlen($digits) >= 9 ? substr($digits, -9) : '';
+
+        $emailVerified = $customer->email_verified_at !== null && $email !== '';
+        $phoneVerified = $customer->phone_verified_at !== null && strlen($lastNine) === 9;
+        if (! $emailVerified && ! $phoneVerified) {
+            return 0;
+        }
+
+        return Reservation::query()
+            ->whereNull('customer_id')
+            ->where(function ($query) use ($email, $emailVerified, $lastNine, $phoneVerified): void {
+                if ($emailVerified) {
+                    $query->whereRaw('LOWER(contact_email) = ?', [$email]);
+                }
+                if ($phoneVerified) {
+                    $emailVerified
+                        ? $query->orWhere('contact_phone', 'like', '%'.$lastNine.'%')
+                        : $query->where('contact_phone', 'like', '%'.$lastNine.'%');
+                }
+            })
+            ->update(['customer_id' => $customer->id]);
+    }
+
     public function findVisibleToCustomer(Customer $customer, string $reference): Reservation
     {
         $reservation = Reservation::query()
             ->where('reference', $reference)
             ->where('customer_id', $customer->id)
             ->first();
+
+        // A booking created before the account linkage existed is claimed only
+        // when the customer can prove the verified contact detail.
+        if (! $reservation) {
+            $this->claimGuestReservationsFor($customer);
+            $reservation = Reservation::query()
+                ->where('reference', $reference)
+                ->where('customer_id', $customer->id)
+                ->first();
+        }
+
         abort_if(! $reservation, 404, 'Reservation not found.');
 
         return $reservation;

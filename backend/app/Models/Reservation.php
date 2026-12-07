@@ -132,6 +132,12 @@ class Reservation extends Model
         return $this->hasMany(PaymentTransaction::class)->orderBy('created_at');
     }
 
+    /** Invoices prepared for this reservation through the commercial-document ledger. */
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(CommercialDocument::class)->where('document_type', CommercialDocument::TYPE_INVOICE);
+    }
+
     public function isTerminal(): bool
     {
         return in_array($this->status, self::TERMINAL_STATUSES, true);

@@ -45,7 +45,8 @@ class CorporateMealController extends Controller
             ->where('status', OrganisationMembership::STATUS_ACTIVE)
             ->with('organisation')
             ->get()
-            ->filter(fn (OrganisationMembership $membership) => $membership->organisation !== null);
+            ->filter(fn (OrganisationMembership $membership) => $membership->organisation !== null
+                && $membership->organisation->type === Organisation::TYPE_CORPORATE);
 
         $organisations = $memberships->map(function (OrganisationMembership $membership) use ($customer): array {
             $organisation = $membership->organisation;
