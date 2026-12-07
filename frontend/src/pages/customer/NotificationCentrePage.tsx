@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Bell, CheckCheck, Trash2 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
-import echo from "@/lib/echo";
+import { getCustomerEcho } from "@/lib/customerEcho";
+import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import {
   announceNotificationsUpdated,
@@ -23,6 +24,7 @@ const CATEGORY_FILTERS = [
 export default function NotificationCentrePage() {
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const account = useCustomerAccount();
 
   const [items, setItems] = useState<NotificationRecord[]>([]);
   const [unread, setUnread] = useState(0);
@@ -30,7 +32,7 @@ export default function NotificationCentrePage() {
   const [selected, setSelected] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [customerId, setCustomerId] = useState<number | null>(null);
+  const [customerId, setCustomerId] = useState<number | null>(account.customerId);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -57,19 +59,23 @@ export default function NotificationCentrePage() {
   }, [load]);
 
   // The customer's own private channel: a deletion in another session removes the row here.
+  // It must authorise with the customer token, never the staff session.
   useEffect(() => {
+    if (customerId) return;
     customerApi
       .get<{ data: { id: number } }>("/customer/profile")
       .then((response) => setCustomerId(response.data.data?.id ?? null))
       .catch(() => setCustomerId(null));
-  }, []);
+  }, [customerId]);
 
   useEffect(() => {
     if (!customerId) return;
-    const channel = echo.private(`customer.notifications.${customerId}`);
+    const client = getCustomerEcho();
+    if (!client) return;
+    const channel = client.private(`customer.notifications.${customerId}`);
     channel.listen(".customer.notification.deleted", () => void load());
     return () => {
-      echo.leave(`customer.notifications.${customerId}`);
+      client.leave(`customer.notifications.${customerId}`);
     };
   }, [customerId, load]);
 

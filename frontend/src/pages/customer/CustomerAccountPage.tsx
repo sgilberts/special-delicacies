@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   Award,
@@ -19,6 +19,8 @@ import {
   Wallet,
 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import CopyButton from "@/components/ui/CopyButton";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
 import ChangePasswordPanel from "@/components/account/ChangePasswordPanel";
@@ -41,9 +43,14 @@ const NO_PORTALS: PortalAccess = { corporate: false, school: false };
 export default function CustomerAccountPage() {
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [profile, setProfile] = useState<CustomerProfile | null>(null);
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [portals, setPortals] = useState<PortalAccess>(NO_PORTALS);
+  const account = useCustomerAccount();
+  const profileState = useCustomerDataset<CustomerProfile>("profile");
+  const ordersState = useCustomerDataset<OrderRecord[]>("orders");
+  const portalsState = useCustomerDataset<PortalAccess>("portals");
+  const profile = profileState.data ?? null;
+  const orders = ordersState.data ?? [];
+  const portals = portalsState.data ?? NO_PORTALS;
+  const seededProfileId = useRef<number | null>(null);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -55,33 +62,15 @@ export default function CustomerAccountPage() {
   const [avatarError, setAvatarError] = useState("");
   const [avatarNotice, setAvatarNotice] = useState("");
 
-  const loadProfile = useCallback(async () => {
-    const response = await customerApi.get<{ data: CustomerProfile }>("/customer/profile");
-    const next = response.data.data;
-    setProfile(next);
-    storeCustomer(next);
-    setName(next.name || "");
-    setEmail(next.email || "");
-    setPhone(next.phone || "");
-  }, []);
-
+  // The profile arrives from the account cache; seed the editable fields once
+  // per customer so a background refresh never overwrites what is being typed.
   useEffect(() => {
-    void Promise.all([
-      loadProfile(),
-      customerApi.get<{ data: OrderRecord[] }>("/customer/orders"),
-      customerApi.get<{ data: PortalAccess }>("/customer/portals"),
-    ])
-      .then(([, ordersResponse, portalsResponse]) => {
-        setOrders(ordersResponse.data.data || []);
-        setPortals({
-          corporate: Boolean(portalsResponse.data.data?.corporate),
-          school: Boolean(portalsResponse.data.data?.school),
-        });
-      })
-      .catch(() => {
-        // Each surface has its own retry/error treatment; the account still renders.
-      });
-  }, [loadProfile]);
+    if (!profile || seededProfileId.current === profile.id) return;
+    seededProfileId.current = profile.id;
+    setName(profile.name || "");
+    setEmail(profile.email || "");
+    setPhone(profile.phone || "");
+  }, [profile]);
 
   useEffect(() => {
     return () => {
@@ -95,7 +84,7 @@ export default function CustomerAccountPage() {
     setNotice("");
     try {
       const res = await customerApi.patch<{ data: CustomerProfile }>("/customer/profile", { name, email, phone });
-      setProfile(res.data.data);
+      account.setDataset("profile", res.data.data);
       storeCustomer(res.data.data);
       notifyCustomerProfileUpdated();
       setNotice("Account profile updated.");
@@ -131,7 +120,7 @@ export default function CustomerAccountPage() {
       const form = new FormData();
       form.append("avatar", avatarFile);
       const response = await customerApi.post<{ data: CustomerProfile; message?: string }>("/customer/profile/avatar", form);
-      setProfile(response.data.data);
+      account.setDataset("profile", response.data.data);
       storeCustomer(response.data.data);
       notifyCustomerProfileUpdated();
       setAvatarFile(null);
@@ -153,7 +142,7 @@ export default function CustomerAccountPage() {
     setAvatarNotice("");
     try {
       const response = await customerApi.delete<{ data: CustomerProfile; message?: string }>("/customer/profile/avatar");
-      setProfile(response.data.data);
+      account.setDataset("profile", response.data.data);
       storeCustomer(response.data.data);
       notifyCustomerProfileUpdated();
       setAvatarNotice(response.data.message || "Profile image removed.");
@@ -170,6 +159,9 @@ export default function CustomerAccountPage() {
     } catch {
       // ignore
     }
+    // Drop this customer's cached records and realtime subscription before the
+    // next sign-in can mount any account page.
+    account.signOut();
     localStorage.removeItem("special_delicacies_customer_token");
     localStorage.removeItem("special_delicacies_customer");
     sessionStorage.removeItem("special_delicacies_customer_token");
@@ -349,7 +341,7 @@ export default function CustomerAccountPage() {
           phone={profile?.phone}
           emailVerifiedAt={profile?.email_verified_at}
           phoneVerifiedAt={profile?.phone_verified_at}
-          onVerified={loadProfile}
+          onVerified={() => { void profileState.refresh(); }}
         />
       </div>
 

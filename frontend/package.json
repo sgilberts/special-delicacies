@@ -15,6 +15,7 @@
     "test:realtime": "node --experimental-strip-types --test tests/realtime-config.test.mjs",
     "test:dialog": "node --experimental-strip-types --test tests/dialog-focus.test.mjs",
     "test:prefetch": "node --experimental-strip-types --test tests/prefetch-handoff.test.mjs",
+    "test:account": "node --experimental-strip-types --test tests/customer-account-cache.test.mjs",
     "verify:spa": "node scripts/verify-spa-routes.mjs",
     "preview": "vite preview"
   },

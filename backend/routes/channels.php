@@ -217,3 +217,11 @@ Broadcast::channel('customer.notifications.{customerId}', function ($user, int $
         && $user->is_active
         && (int) $user->id === $customerId;
 });
+
+// Customer account synchronisation. A signed-in customer may only subscribe to
+// their own account channel; the payload carries a resource name, never figures.
+Broadcast::channel('customer.account.{customerId}', function ($user, int $customerId) {
+    return $user instanceof \App\Models\Customer
+        && $user->is_active
+        && (int) $user->id === $customerId;
+});

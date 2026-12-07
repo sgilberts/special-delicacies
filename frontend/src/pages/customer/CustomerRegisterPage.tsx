@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { LoaderCircle, UserPlus } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { customerAccount } from "@/lib/customerAccountCache";
+import type { CustomerProfileRecord } from "@/lib/customerProfile";
 import PasswordInput from "@/components/ui/PasswordInput";
 
 export default function CustomerRegisterPage() {
@@ -33,6 +35,9 @@ export default function CustomerRegisterPage() {
       });
       localStorage.setItem("special_delicacies_customer_token", res.data.data.token);
       localStorage.setItem("special_delicacies_customer", JSON.stringify(res.data.data.customer));
+      // Start the account cache for the new customer before the portal mounts.
+      customerAccount.seedLogin(res.data.data.customer as CustomerProfileRecord);
+      void customerAccount.bootstrap();
       navigate("/account", { replace: true });
     } catch (err) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;

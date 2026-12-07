@@ -17,6 +17,7 @@ abstract class TestCase extends BaseTestCase
     private const PROTECTED_DATABASES = [
         'special_delicacies',
         'special_delicacies_db',
+        'erm_db',
         'special_delicacies_stage4a_test',
         'special_delicacies_stage4a_acceptance_test',
         'special_delicacies_stage4b_test',

@@ -382,6 +382,17 @@ Tracking timelines are returned by the existing detail endpoints rather than by 
 
 These admin routes are protected by Sanctum and route-specific permissions. For payment semantics, deployment settings, and verification steps, see [FEATURES-AND-OPERATIONS.md](FEATURES-AND-OPERATIONS.md).
 
+### Customer invoice payments
+
+- **POST** `/customer/invoices/{invoice}/payment` — Start hosted online checkout for the signed-in customer's issued invoice. Body `amount` is optional; it defaults to the outstanding balance (or the invoice's minimum confirmation amount when one is set). The server recalculates the payable amount from the invoice and its allocation ledger and rejects any amount above the outstanding balance. Returns `checkout_url` and `transaction_reference`.
+- **GET** `/customer/invoices/{invoice}/payment/verify?reference=...` — Ask the payment provider for the authoritative charge state. Only a matching reference, GHS currency and exact amount may credit the invoice.
+- **POST** `/customer/invoices/{invoice}/cash-payment` — Record a cash payment request. The receipt stays pending until an authorised staff member confirms actual receipt; this call never settles the invoice.
+- **GET** `/admin/invoice-payments/invoices/{invoice}` — Payment summary, receipts and pending cash for one invoice (`commercial_documents.view` or `financials.view`).
+- **GET** `/admin/invoice-payments/pending-cash` — Every cash request awaiting confirmation (`financials.payments.confirm_cash`).
+- **POST** `/admin/invoice-payments/{payment}/confirm-cash` — Confirm cash actually received (`financials.payments.confirm_cash`). Writes the canonical successful receipt, allocates it through the existing ledger and rejects a duplicate confirmation.
+
+Reservation invoices keep their dedicated `/customer/reservations/{reference}/invoice/*` endpoints and are not payable through the routes above.
+
 ## 4. Historical Phase Notes
 
 Older phase documents describe planned functionality at the time they were written. For current routes and behavior, this endpoint reference and the route table are authoritative. Verify the deployed API with `php artisan route:list --path=api`.

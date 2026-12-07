@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Calendar, LoaderCircle, Plus, Search } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import CopyButton from "@/components/ui/CopyButton";
 import type { ReservationRecord, ReservationStatus } from "@/types/reservations";
 
@@ -50,59 +51,63 @@ function resourcesFor(record: ReservationRecord): string {
 }
 
 export default function CustomerReservationsPage() {
-  const [items, setItems] = useState<ReservationRecord[]>([]);
-  const [total, setTotal] = useState(0);
+  // The first page of reservations is preloaded at sign-in; extra pages are
+  // fetched only when the customer asks for them.
+  const cached = useCustomerDataset<ReservationRecord[]>("reservations");
+  const [extra, setExtra] = useState<ReservationRecord[]>([]);
   const [lastPage, setLastPage] = useState(1);
   const [page, setPage] = useState(1);
   const [filter, setFilter] = useState<FilterKey>("all");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState("");
+  const [pageError, setPageError] = useState("");
 
-  const load = useCallback(async (nextPage: number) => {
-    if (nextPage === 1) setLoading(true);
-    else setLoadingMore(true);
-    setError("");
+  const items = useMemo(() => {
+    const seen = new Set<number>();
+    return [...(cached.data ?? []), ...extra].filter((record) => {
+      if (seen.has(record.id)) return false;
+      seen.add(record.id);
+      return true;
+    });
+  }, [cached.data, extra]);
+
+  const loading = cached.status === "loading" && cached.data === undefined;
+  const error = pageError || (cached.status === "error" && cached.data === undefined
+    ? "We could not load your reservations. Check your connection and retry."
+    : "");
+
+  const loadMore = useCallback(async () => {
+    const nextPage = page + 1;
+    setLoadingMore(true);
+    setPageError("");
     try {
       const response = await customerApi.get<{
         data: ReservationRecord[];
         meta?: { current_page: number; last_page: number; total: number };
       }>("/customer/reservations", { params: { per_page: 50, page: nextPage } });
       const rows = response.data.data || [];
-      setItems((previous) => (nextPage === 1 ? rows : [...previous, ...rows]));
-      setTotal(response.data.meta?.total ?? rows.length);
-      setLastPage(response.data.meta?.last_page ?? 1);
+      setExtra((previous) => [...previous, ...rows]);
       setPage(nextPage);
-    } catch (cause) {
-      const status = (cause as { response?: { status?: number } })?.response?.status;
-      setError(
-        status === 401
-          ? "Your session has expired. Sign in again to view your reservations."
-          : "We could not load your reservations. Check your connection and retry.",
-      );
+      setLastPage(response.data.meta?.last_page ?? nextPage);
+    } catch {
+      setPageError("We could not load more reservations. Please retry.");
     } finally {
-      setLoading(false);
       setLoadingMore(false);
     }
-  }, []);
-
-  useEffect(() => {
-    void load(1);
-  }, [load]);
+  }, [page]);
 
   const counts = useMemo(() => {
     const upcoming = items.filter((record) => new Date(record.ends_at).getTime() >= Date.now()).length;
     const byStatus = (status: ReservationStatus) => items.filter((record) => record.status === status).length;
     return {
-      all: total,
+      all: items.length,
       upcoming,
       awaiting_payment: byStatus("awaiting_payment"),
       confirmed: byStatus("confirmed"),
       completed: byStatus("completed"),
       closed: items.filter((record) => CLOSED_STATUSES.includes(record.status)).length,
     } as Record<FilterKey, number>;
-  }, [items, total]);
+  }, [items]);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -143,7 +148,7 @@ export default function CustomerReservationsPage() {
           {error.includes("session") ? (
             <Link to="/account/login" className="font-bold underline">Sign in again</Link>
           ) : (
-            <button type="button" onClick={() => void load(1)} className="rounded-lg border border-rose-500/40 px-3 py-1 text-xs font-bold">Retry</button>
+            <button type="button" onClick={() => { setPageError(""); void cached.refresh(); }} className="rounded-lg border border-rose-500/40 px-3 py-1 text-xs font-bold">Retry</button>
           )}
         </div>
       )}
@@ -253,7 +258,7 @@ export default function CustomerReservationsPage() {
           {page < lastPage && !search.trim() && (
             <button
               type="button"
-              onClick={() => void load(page + 1)}
+              onClick={() => void loadMore()}
               disabled={loadingMore}
               className="btn-ghost w-full justify-center no-underline"
             >

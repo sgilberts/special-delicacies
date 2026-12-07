@@ -62,6 +62,7 @@ use App\Http\Controllers\Api\V1\CustomerCreditController;
 use App\Http\Controllers\Api\V1\CustomerDepositController;
 use App\Http\Controllers\Api\V1\CustomerPaymentController;
 use App\Http\Controllers\Api\V1\CustomerCommercialDocumentController;
+use App\Http\Controllers\Api\V1\CustomerInvoicePaymentController;
 use App\Http\Controllers\Api\V1\CustomerNotificationController;
 use App\Http\Controllers\Api\V1\OrganisationController;
 use App\Http\Controllers\Api\V1\OrganisationInvitationController;
@@ -92,6 +93,7 @@ use App\Http\Controllers\Api\V1\Admin\PaymentAllocationController;
 use App\Http\Controllers\Api\V1\Admin\CustomerCreditController as AdminCustomerCreditController;
 use App\Http\Controllers\Api\V1\Admin\DepositController as AdminDepositController;
 use App\Http\Controllers\Api\V1\Admin\CommercialDocumentController;
+use App\Http\Controllers\Api\V1\Admin\InvoicePaymentController;
 use App\Http\Controllers\Api\V1\Admin\RefundController;
 use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
 use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
@@ -344,6 +346,11 @@ Route::prefix('v1')->group(function () {
             Route::get('/invoices/{commercialDocument}', [CustomerCommercialDocumentController::class, 'show'])->defaults('type', 'invoice');
             Route::get('/invoices/{commercialDocument}/history', [CustomerCommercialDocumentController::class, 'history'])->defaults('type', 'invoice');
             Route::get('/invoices/{commercialDocument}/payment-schedule', [CustomerCommercialDocumentController::class, 'schedule'])->defaults('type', 'invoice');
+            // Customer invoice payment: hosted online checkout (provider-verified
+            // server-side) and a cash request that stays pending until staff confirm.
+            Route::post('/invoices/{commercialDocument}/payment', [CustomerInvoicePaymentController::class, 'pay'])->defaults('type', 'invoice')->middleware('throttle:20,1');
+            Route::get('/invoices/{commercialDocument}/payment/verify', [CustomerInvoicePaymentController::class, 'verify'])->defaults('type', 'invoice')->middleware('throttle:30,1');
+            Route::post('/invoices/{commercialDocument}/cash-payment', [CustomerInvoicePaymentController::class, 'cash'])->defaults('type', 'invoice')->middleware('throttle:10,1');
             // Phase 16: verified payment history and receipts for the customer's
             // own account and organisations where financial access is granted.
             Route::get('/payments', [CustomerPaymentController::class, 'index']);
@@ -1138,6 +1145,18 @@ Route::prefix('v1')->group(function () {
             Route::post('/{commercialDocument}/promote', [CommercialDocumentController::class, 'promote'])->middleware(['permission:commercial_documents.manage', 'throttle:30,1']);
             Route::get('/{commercialDocument}/payment-schedule', [CommercialDocumentController::class, 'paymentSchedule'])->middleware('permission:commercial_documents.view');
             Route::put('/{commercialDocument}/payment-schedule', [CommercialDocumentController::class, 'updatePaymentSchedule'])->middleware(['permission:commercial_documents.manage', 'throttle:30,1']);
+        });
+
+        // Customer invoice payments: read the canonical payment state and confirm
+        // cash actually received. Cash confirmation reuses the existing
+        // `financials.payments.confirm_cash` permission; a customer can never reach it.
+        Route::prefix('admin/invoice-payments')->group(function () {
+            Route::get('/pending-cash', [InvoicePaymentController::class, 'pendingCash'])
+                ->middleware('permission:financials.payments.confirm_cash');
+            Route::get('/invoices/{commercialDocument}', [InvoicePaymentController::class, 'show'])
+                ->middleware('permission:commercial_documents.view,financials.view');
+            Route::post('/{payment}/confirm-cash', [InvoicePaymentController::class, 'confirmCash'])
+                ->middleware(['permission:financials.payments.confirm_cash', 'throttle:30,1']);
         });
 
         // Phase 12: event catering and bulk-order administration.

@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use App\Services\ApiTokenSession;
+use App\Services\CustomerAccountBroadcaster;
 use App\Services\GhanaPhoneNumber;
 use App\Services\OrganisationOrderService;
 use Symfony\Component\HttpFoundation\Response;
@@ -163,6 +164,8 @@ class CustomerController extends Controller
         } catch (QueryException) {
             return response()->json(['success' => false, 'message' => 'An account with those contact details already exists.'], 409);
         }
+
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::PROFILE, $customer->id);
 
         return response()->json(['success' => true, 'message' => 'Profile updated.', 'data' => $this->customerData($customer)]);
     }
@@ -320,6 +323,7 @@ class CustomerController extends Controller
             Storage::disk('public')->delete($old);
         }
         $this->audit($request, $customer, 'avatar_updated', ['profile_photo_path']);
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::PROFILE, $customer->id);
 
         return response()->json(['success' => true, 'message' => 'Profile image updated.', 'data' => $this->customerData($customer->fresh())]);
     }
@@ -332,6 +336,7 @@ class CustomerController extends Controller
             Storage::disk('public')->delete($customer->profile_photo_path);
             $customer->forceFill(['profile_photo_path' => null])->save();
             $this->audit($request, $customer, 'avatar_removed', ['profile_photo_path']);
+            app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::PROFILE, $customer->id);
         }
 
         return response()->json(['success' => true, 'message' => 'Profile image removed.', 'data' => $this->customerData($customer->fresh())]);

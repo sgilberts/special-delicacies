@@ -412,8 +412,12 @@ class PaymentAllocationService
                 return $existing;
             }
 
-            if ($payment->payment_purpose !== ReservationInvoiceService::PURPOSE || $payment->order_id !== null) {
-                throw new DomainException('Only reservation invoice receipts can be allocated automatically.');
+            // Both the reservation-invoice purpose and the general invoice
+            // purpose are server-verified receipts tied to one commercial
+            // document; an order receipt is never auto-allocated.
+            if (! in_array($payment->payment_purpose, [ReservationInvoiceService::PURPOSE, CustomerInvoicePaymentService::PURPOSE], true)
+                || $payment->order_id !== null) {
+                throw new DomainException('Only verified invoice receipts can be allocated automatically.');
             }
             if ($payment->status !== 'succeeded' || ! $payment->verified_at || ! $payment->received_at) {
                 throw new DomainException('Only verified and received successful payments can be allocated.');
