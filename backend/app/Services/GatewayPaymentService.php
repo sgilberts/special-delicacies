@@ -358,9 +358,22 @@ class GatewayPaymentService
     /** Start a hosted checkout for a reservation invoice payment. */
     public function initializeReservationInvoice(PaymentTransaction $transaction, PaymentGateway $gateway, string $email, string $name, ?string $phone, string $callbackUrl): string
     {
+        return $this->initializeInvoiceCharge(
+            $transaction, $gateway, $email, $name, $phone, $callbackUrl,
+            'Reservation invoice '.data_get($transaction->metadata, 'invoice_number', $transaction->transaction_reference),
+        );
+    }
+
+    /**
+     * Start hosted checkout for any invoice receipt (reservation or general
+     * commercial invoice). Provider, amount and reference all come from the
+     * server-created transaction; the browser never supplies a total.
+     */
+    public function initializeInvoiceCharge(PaymentTransaction $transaction, PaymentGateway $gateway, string $email, string $name, ?string $phone, string $callbackUrl, ?string $label = null): string
+    {
         $reference = $transaction->transaction_reference;
         $webhookUrl = rtrim(config('app.url'), '/').'/api/v1/payments/'.$gateway->provider.'/webhook';
-        $label = 'Reservation invoice '.data_get($transaction->metadata, 'invoice_number', $reference);
+        $label ??= 'Invoice '.data_get($transaction->metadata, 'invoice_number', $reference);
 
         return match ($gateway->provider) {
             'paystack' => $this->initializePaystackCharge(
@@ -389,6 +402,16 @@ class GatewayPaymentService
      */
     public function verifyReservationInvoiceCharge(PaymentTransaction $transaction): ?string
     {
+        return $this->verifyInvoiceCharge($transaction);
+    }
+
+    /**
+     * Verify any invoice charge server-side and hand a matching, paid charge to
+     * the service that owns that receipt's purpose. Only the exact reference,
+     * currency and amount this application created can settle the invoice.
+     */
+    public function verifyInvoiceCharge(PaymentTransaction $transaction): ?string
+    {
         $gateway = $this->gatewayForDeposit($transaction);
         if (! $gateway) return null;
 
@@ -397,12 +420,30 @@ class GatewayPaymentService
             && $charge['reference'] === $transaction->transaction_reference
             && $charge['currency'] === 'GHS'
             && $charge['amount_minor'] === $this->minorAmountFor($transaction)) {
-            app(ReservationInvoiceService::class)->applyVerified($transaction, $charge['provider_reference']);
+            $this->settleInvoiceReceipt($transaction, $charge['provider_reference']);
         } elseif (in_array($charge['status'], ['failed', 'cancelled'], true)) {
-            app(ReservationInvoiceService::class)->markFailed($transaction, $charge['status']);
+            $this->failInvoiceReceipt($transaction, $charge['status']);
         }
 
         return $charge['status'];
+    }
+
+    private function settleInvoiceReceipt(PaymentTransaction $transaction, ?string $providerReference): void
+    {
+        if ($transaction->payment_purpose === ReservationInvoiceService::PURPOSE) {
+            app(ReservationInvoiceService::class)->applyVerified($transaction, $providerReference);
+            return;
+        }
+        app(CustomerInvoicePaymentService::class)->applyVerified($transaction, $providerReference);
+    }
+
+    private function failInvoiceReceipt(PaymentTransaction $transaction, string $status): void
+    {
+        if ($transaction->payment_purpose === ReservationInvoiceService::PURPOSE) {
+            app(ReservationInvoiceService::class)->markFailed($transaction, $status);
+            return;
+        }
+        app(CustomerInvoicePaymentService::class)->markFailed($transaction, $status);
     }
 
     public function verifyDepositCharge(PaymentTransaction $transaction): ?string
@@ -484,14 +525,14 @@ class GatewayPaymentService
 
             if ($reservationInvoice) {
                 if (($body['event'] ?? null) === 'charge.failed') {
-                    app(ReservationInvoiceService::class)->markFailed($reservationInvoice, 'failed');
+                    $this->failInvoiceReceipt($reservationInvoice, 'failed');
                     return true;
                 }
                 if (($body['event'] ?? null) !== 'charge.success') return true;
                 if (($data['status'] ?? null) === 'success'
                     && ($data['currency'] ?? null) === 'GHS'
                     && (int) ($data['amount'] ?? 0) === $this->minorAmountFor($reservationInvoice)) {
-                    app(ReservationInvoiceService::class)->applyVerified(
+                    $this->settleInvoiceReceipt(
                         $reservationInvoice,
                         isset($data['id']) ? (string) $data['id'] : null,
                     );
@@ -555,14 +596,14 @@ class GatewayPaymentService
 
             if ($reservationInvoice) {
                 if (in_array($event, ['charge.failed', 'charge.cancelled'], true)) {
-                    app(ReservationInvoiceService::class)->markFailed($reservationInvoice, $event === 'charge.cancelled' ? 'cancelled' : 'failed');
+                    $this->failInvoiceReceipt($reservationInvoice, $event === 'charge.cancelled' ? 'cancelled' : 'failed');
                     return true;
                 }
                 if ($event === 'charge.success' && ($data['status'] ?? null) === 'success'
                     && ($data['currency'] ?? null) === 'GHS'
                     && $this->majorAmountMatches($data['amount'] ?? null, $reservationInvoice)) {
                     $providerReference = isset($data['transaction_id']) ? (string) $data['transaction_id'] : (isset($data['reference']) ? (string) $data['reference'] : null);
-                    app(ReservationInvoiceService::class)->applyVerified($reservationInvoice, $providerReference);
+                    $this->settleInvoiceReceipt($reservationInvoice, $providerReference);
                 }
                 return true;
             }
@@ -834,12 +875,18 @@ class GatewayPaymentService
             ->first();
     }
 
+    /**
+     * A receipt tied to any invoice (reservation or general commercial invoice).
+     * Both purposes resolve here so a webhook settles the right invoice exactly
+     * once through the owning service.
+     */
     private function reservationInvoiceTransaction(string $reference): ?PaymentTransaction
     {
         return PaymentTransaction::query()
             ->where('transaction_reference', $reference)
             ->whereNull('order_id')
-            ->where('payment_purpose', ReservationInvoiceService::PURPOSE)
+            ->whereIn('payment_purpose', [ReservationInvoiceService::PURPOSE, CustomerInvoicePaymentService::PURPOSE])
+            ->whereNotNull('commercial_document_id')
             ->first();
     }
 
