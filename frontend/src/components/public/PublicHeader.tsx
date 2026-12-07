@@ -1,10 +1,19 @@
+import { useEffect, useState } from "react";
 import { NavLink, Link } from "react-router-dom";
-import { Menu, ShoppingBag, UserRound, Utensils } from "lucide-react";
+import { Menu, ShoppingBag, Utensils } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import NotificationBell from "./NotificationBell";
 import { publicNavLinks } from "./publicNavLinks";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
+import CustomerAvatar from "@/components/customer/CustomerAvatar";
+import customerApi from "@/lib/customerApi";
+import {
+  customerToken,
+  readStoredCustomer,
+  storeCustomer,
+  type CustomerProfileRecord,
+} from "@/lib/customerProfile";
 
 interface PublicHeaderProps {
   /** Opens the shared mobile navigation drawer (owned by PublicLayout). */
@@ -15,6 +24,29 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
   const { content } = useRestaurantContent();
   const logoUrl = assetUrl(content.restaurant_logo);
   const brandName = content.restaurant_name || "Special Delicacies";
+  const [customer, setCustomer] = useState<CustomerProfileRecord | null>(() => readStoredCustomer());
+
+  // Keep the Account control's avatar in step with the uploaded profile image.
+  useEffect(() => {
+    const sync = () => setCustomer(readStoredCustomer());
+    window.addEventListener("sd:customer-profile-updated", sync);
+    window.addEventListener("storage", sync);
+    if (customerToken()) {
+      customerApi
+        .get<{ data: CustomerProfileRecord }>("/customer/profile")
+        .then((response) => {
+          setCustomer(response.data.data);
+          storeCustomer(response.data.data);
+        })
+        .catch(() => {
+          // The stored cache remains the fallback when the session has expired.
+        });
+    }
+    return () => {
+      window.removeEventListener("sd:customer-profile-updated", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     `relative text-sm font-semibold transition-all px-3 py-2 rounded-full whitespace-nowrap ${
@@ -86,7 +118,7 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
                 borderColor: "var(--color-border)",
               }}
             >
-              <UserRound size={17} />
+              <CustomerAvatar src={customer?.profile_photo_url} name={customer?.name} size="sm" className="border-0" />
             </Link>
             <ThemeToggle />
             <button
@@ -160,7 +192,7 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
               className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3.5 text-sm font-semibold text-[var(--color-text)] hover:border-[var(--color-accent)] transition-colors no-underline"
               aria-label="Customer account"
             >
-              <UserRound size={16} />
+              <CustomerAvatar src={customer?.profile_photo_url} name={customer?.name} size="xs" className="border-0" />
               <span>Account</span>
             </Link>
             <Link to="/delivery" className="btn-accent !min-h-10 !px-4 !py-2 !text-xs">

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
-    'order_id', 'reservation_id', 'customer_id', 'organisation_id', 'payment_purpose', 'transaction_reference', 'provider', 'payment_method', 'amount', 'currency',
+    'order_id', 'reservation_id', 'commercial_document_id', 'customer_id', 'organisation_id', 'payment_purpose', 'transaction_reference', 'provider', 'payment_method', 'amount', 'currency',
     'status', 'provider_reference', 'verified_at', 'received_at', 'confirmed_by', 'metadata', 'reporting_date',
 ])]
 class PaymentTransaction extends Model
@@ -33,6 +33,12 @@ class PaymentTransaction extends Model
     public function reservation(): BelongsTo
     {
         return $this->belongsTo(Reservation::class);
+    }
+
+    /** Invoice this verified receipt settles, for reservation invoice payments. */
+    public function commercialDocument(): BelongsTo
+    {
+        return $this->belongsTo(CommercialDocument::class);
     }
 
     public function confirmer(): BelongsTo

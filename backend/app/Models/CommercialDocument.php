@@ -13,7 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
     'currency', 'subtotal', 'discount_amount', 'discount_description', 'tax_amount', 'total', 'notes', 'terms',
     'created_by', 'updated_by', 'issued_by', 'issued_at', 'accepted_at', 'declined_at', 'cancelled_at',
     'voided_at', 'void_reason', 'corporate_meal_order_id', 'corporate_revision',
-    'school_meal_order_id', 'school_revision',
+    'school_meal_order_id', 'school_revision', 'reservation_id',
+    'minimum_payment_percentage', 'minimum_payment_amount', 'non_refundable_notice', 'accepted_revision',
 ])]
 class CommercialDocument extends Model
 {
@@ -38,6 +39,8 @@ class CommercialDocument extends Model
             'discount_amount' => 'decimal:2',
             'tax_amount' => 'decimal:2',
             'total' => 'decimal:2',
+            'minimum_payment_percentage' => 'decimal:2',
+            'minimum_payment_amount' => 'decimal:2',
             'issued_at' => 'datetime',
             'accepted_at' => 'datetime',
             'declined_at' => 'datetime',
@@ -62,5 +65,22 @@ class CommercialDocument extends Model
     public function promotedInvoice(): HasOne
     {
         return $this->hasOne(self::class, 'related_document_id')->where('document_type', self::TYPE_INVOICE);
+    }
+
+    /** Reservation this invoice was prepared for, if any. */
+    public function reservation(): BelongsTo
+    {
+        return $this->belongsTo(Reservation::class);
+    }
+
+    /** Allocations that have not been reversed. */
+    public function activeAllocations(): HasMany
+    {
+        return $this->hasMany(PaymentAllocation::class)->whereDoesntHave('reversal');
+    }
+
+    public function isReservationInvoice(): bool
+    {
+        return $this->document_type === self::TYPE_INVOICE && $this->reservation_id !== null;
     }
 }

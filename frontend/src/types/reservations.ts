@@ -57,6 +57,72 @@ export interface ReservationDepositChangeRef {
   created_at: string | null;
 }
 
+export interface ReservationInvoiceSummary {
+  id: number;
+  document_number: string;
+  status: string;
+  currency: string;
+  total: string;
+  minimum_payment_percentage: string | null;
+  minimum_payment_amount: string;
+  minimum_payment_outstanding: string;
+  paid_amount: string;
+  outstanding_amount: string;
+  payment_state: "unpaid" | "partially_paid" | "fully_paid";
+  accepted_at: string | null;
+  non_refundable_notice: string | null;
+  can_accept: boolean;
+  can_pay: boolean;
+}
+
+export interface ReservationInvoicePayment {
+  transaction_reference: string;
+  provider: string | null;
+  payment_method: string;
+  amount: string;
+  currency: string;
+  status: string;
+  created_at: string | null;
+  verified_at: string | null;
+}
+
+export interface ReservationInvoiceHistory {
+  action: string;
+  from_status: string | null;
+  to_status: string | null;
+  metadata: Record<string, unknown> | null;
+  actor: { type: string; name: string | null };
+  created_at: string | null;
+}
+
+export interface ReservationInvoiceLine {
+  id: number;
+  description: string;
+  detail: string | null;
+  quantity: string;
+  unit_of_measure: string;
+  unit_price: string;
+  line_total: string;
+}
+
+export interface ReservationInvoice extends ReservationInvoiceSummary {
+  issue_date: string | null;
+  expiry_date: string | null;
+  subtotal: string;
+  discount_amount: string;
+  discount_description: string | null;
+  tax_amount: string;
+  notes: string | null;
+  terms: string | null;
+  accepted_revision: string | null;
+  minimum_met: boolean;
+  fully_paid: boolean;
+  reservation: { id: number; reference: string; status: string; payment_status: string };
+  lines: ReservationInvoiceLine[];
+  payments: ReservationInvoicePayment[];
+  history: ReservationInvoiceHistory[];
+}
+
 export interface ReservationRecord {
   id: number;
   reference: string;
@@ -80,6 +146,7 @@ export interface ReservationRecord {
   price_breakdown?: Record<string, unknown> | null;
   hold_expires_at: string | null;
   quotation?: { document_number: string; status: string; total: string | null } | null;
+  invoice?: ReservationInvoiceSummary | null;
   created_at: string | null;
   updated_at?: string | null;
   confirmed_at: string | null;

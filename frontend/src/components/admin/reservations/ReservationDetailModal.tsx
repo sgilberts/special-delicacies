@@ -10,6 +10,7 @@ import {
   hasLifecycleHistory, paymentStatusLabel, paymentStatusTone, reservationStatusText, resourceLabel, statusChangeText,
 } from "@/lib/reservationDetail";
 import { sectionFailureState, type SectionLoadState } from "@/lib/sectionLoad";
+import ReservationInvoicePanel from "./ReservationInvoicePanel";
 
 interface ReservationDetailModalProps {
   reservationId: number;
@@ -271,6 +272,10 @@ export default function ReservationDetailModal({ reservationId, refreshSignal = 
               </div>
             )}
           </Section>
+
+          {financials && (
+            <ReservationInvoicePanel reservation={record} onChanged={() => void load(true)} />
+          )}
 
           <p className="text-[11px] text-[var(--color-text-secondary)]">
             Current status: {reservationStatusText(record.status)}. History is read from the reservation&rsquo;s recorded events.

@@ -12,6 +12,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use App\Services\ApiTokenSession;
 use App\Services\GhanaPhoneNumber;
@@ -250,6 +251,92 @@ class CustomerController extends Controller
         ];
     }
 
+    /**
+     * Change the signed-in customer's password. The current password is checked
+     * server-side, the existing customer policy (minimum 10, confirmed) applies,
+     * and every previously issued token is revoked before a replacement session
+     * is returned. Staff accounts use their own separate endpoint and policy.
+     */
+    public function changePassword(Request $request): JsonResponse
+    {
+        /** @var Customer $customer */
+        $customer = $request->user();
+
+        $validator = Validator::make($request->all(), [
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:10', 'confirmed'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+        $values = $validator->validated();
+        if (! Hash::check($values['current_password'], $customer->password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The current password is incorrect.',
+                'errors' => ['current_password' => ['The current password is incorrect.']],
+            ], 422);
+        }
+
+        DB::transaction(function () use ($customer, $request, $values): void {
+            $customer->forceFill(['password' => Hash::make($values['password'])])->save();
+            // Any token issued before the password change is no longer trusted.
+            $customer->tokens()->delete();
+            $this->audit($request, $customer, 'password_changed', ['password']);
+        });
+
+        $session = app(ApiTokenSession::class)->issue($customer->fresh(), 'customer-session', false);
+        $response = response()->json([
+            'success' => true,
+            'message' => 'Password changed. Other sessions have been signed out.',
+            'data' => [
+                'token' => $session['token'],
+                'customer' => $this->customerData($customer->fresh()),
+            ],
+        ]);
+
+        return app(ApiTokenSession::class)->clearRememberCookie($response, ApiTokenSession::CUSTOMER_COOKIE, $request);
+    }
+
+    /** Upload or replace the customer's profile image on the public disk. */
+    public function uploadAvatar(Request $request): JsonResponse
+    {
+        /** @var Customer $customer */
+        $customer = $request->user();
+        $validator = Validator::make($request->all(), [
+            'avatar' => [
+                'required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120',
+                'dimensions:min_width=64,min_height=64,max_width=4096,max_height=4096',
+            ],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+
+        $old = $customer->profile_photo_path;
+        $path = $request->file('avatar')->store('customer-avatars', 'public');
+        $customer->forceFill(['profile_photo_path' => $path])->save();
+        if ($old) {
+            Storage::disk('public')->delete($old);
+        }
+        $this->audit($request, $customer, 'avatar_updated', ['profile_photo_path']);
+
+        return response()->json(['success' => true, 'message' => 'Profile image updated.', 'data' => $this->customerData($customer->fresh())]);
+    }
+
+    public function removeAvatar(Request $request): JsonResponse
+    {
+        /** @var Customer $customer */
+        $customer = $request->user();
+        if ($customer->profile_photo_path) {
+            Storage::disk('public')->delete($customer->profile_photo_path);
+            $customer->forceFill(['profile_photo_path' => null])->save();
+            $this->audit($request, $customer, 'avatar_removed', ['profile_photo_path']);
+        }
+
+        return response()->json(['success' => true, 'message' => 'Profile image removed.', 'data' => $this->customerData($customer->fresh())]);
+    }
+
     public function logout(Request $request): JsonResponse
     {
         $request->user()->currentAccessToken()?->delete();
@@ -265,6 +352,7 @@ class CustomerController extends Controller
             'phone' => $customer->phone,
             'email_verified_at' => $customer->email_verified_at,
             'phone_verified_at' => $customer->phone_verified_at,
+            'profile_photo_url' => $customer->profilePhotoUrl(),
             'is_active' => $customer->is_active,
             'created_at' => $customer->created_at,
             'updated_at' => $customer->updated_at,
