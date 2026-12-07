@@ -137,7 +137,8 @@ Browser evidence (isolated preview): the issued invoice displayed the **Pay Invo
 - After a receipt commits, `FinancialPaymentUpdated` is dispatched (existing `ShouldBroadcastNow` event) on the existing private `financials` channel. Its payload was extended additively with `commercial_document_id`, `document_number` and `payment_purpose`; order consumers are unaffected.
 - The admin page subscribes to `financials` via a new `useFinancialsRealTime` hook and refreshes the register, the open invoice detail and the cash queue without a page reload.
 - **Demonstration:** with the admin invoice view open on an invoice showing *Unpaid / Awaiting cash receipt*, a second staff “device” (an API call carrying the staff token) confirmed the cash. The open page changed to *Fully Paid / Amount received GHS 400.00 / Outstanding GHS 0.00* **without navigation or reload**. This proves the broadcast path; the second actor was an API call rather than a second browser window.
-- **Fallback:** the customer invoice page re-reads the invoice every 20 seconds **only while a cash request is pending**, and immediately after returning from hosted checkout (server verification). No unconditional polling was added. Customer live push over a private channel was **not** implemented or demonstrated.
+- **Fallback:** the customer invoice page re-reads the invoice every 20 seconds **only while a cash request is pending**, and immediately after returning from hosted checkout (server verification). No unconditional polling was added.
+- **Customer live push (added in the follow-up commit):** the customer's own private `customer.account.{id}` channel now carries a resource-name signal and the client re-reads only that dataset. Channel authorisation and signal emission are **automated-test verified** (see §21); a live two-browser customer push was **not** demonstrated.
 - Notifications use the existing in-app notification architecture only: a customer notification (in-app, e-mail/SMS disabled for this event) and a staff notification for `financials.view`. No external e-mail or SMS is sent for invoice payments.
 - Duplicate events are prevented: a repeated verification/return does not announce twice, and notification dedupe keys prevent duplicate in-app records.
 
@@ -191,7 +192,7 @@ Modified:
 
 Backend (in-memory SQLite, the suite's default isolated target):
 
-- Full suite: **1,315 tests, 7,997 assertions, 8 skipped, 0 failures.**
+- Full suite at the latest head: **1,325 tests, 8,014 assertions, 8 skipped, 0 failures.**
 - New `CustomerInvoicePaymentTest`: **17 tests, 87 assertions, 0 failures.**
 - Focused financial regression run (reservation invoice workflow, payment allocation, commercial documents/promotion/schedule, payment gateway management, customer online deposit, cross-stage invariants, reservation deposit, admin reservation detail, pickup/delivery payment, catering payment, reservation authorization, customer identity, phase-16 commercial workflow): **129 tests, 937 assertions, 0 failures.**
 
@@ -203,7 +204,7 @@ MySQL:
 
 Frontend:
 
-- Lint (`oxlint`): **0 errors**, 180 warnings (pre-existing React hook warnings).
+- Lint (`oxlint`): **0 errors**, 177 warnings (pre-existing React hook warnings).
 - Production build (`tsc -b` + Vite build + postbuild): **successful**.
 - `npm run test:realtime`: **10 tests pass**.
 - `npm run verify:spa` against the dev server: every registered route answered with the SPA document; the only failures were the three “missing asset must 404” checks, which the Vite dev server answers with the SPA fallback. That is a dev-server behaviour, not a route-registration regression, and is not claimed as passing.
@@ -230,7 +231,7 @@ Driven in the isolated preview (own MySQL container); all created records were d
 ## 19. Known limitations
 
 - **Online gateway is not configured** in this environment (0 `payment_gateways` rows). The online checkout path is automated-test verified with a faked provider, but not live-verified; a live charge was deliberately not attempted.
-- **Customer live push is not implemented.** The customer page verifies on return from checkout and polls every 20 seconds only while a cash request is pending; there is no customer private broadcast channel.
+- **Customer live push is implemented but only automated-test verified.** The per-customer `customer.account.{id}` channel is authorised and emits on invoice, payment, profile, address, reservation and notification changes; a real second-browser push was not demonstrated. The customer page still verifies on return from checkout and polls every 20 seconds only while a cash request is pending, as a fallback.
 - **Real-time demonstration used an API call as the second actor**, not a second browser window.
 - **No deposit minimum exists for general invoices**; partial payments of any amount up to the outstanding balance are allowed. This is documented rather than invented.
 - **A cash request confirmed after a later partial payment can be rejected** if its amount then exceeds the outstanding balance; the customer must re-request the reduced amount.
@@ -244,3 +245,21 @@ Driven in the isolated preview (own MySQL container); all created records were d
 3. **Cash collection policy** — confirm which staff roles should hold `financials.payments.confirm_cash` for invoice cash collection.
 4. **Payment gateway configuration** — provide provider credentials (for example Paystack) before online invoice payment can be used in production.
 5. **Protected database history** — the owner must confirm whether any pre-Base44 environment ever connected to the protected `special_delicacies_db` / `erm_db`, because this cannot be established from repository evidence alone.
+
+## 21. Customer account bootstrap, cache and live synchronisation
+
+**Implemented** and **automated-test verified**; a two-browser live push was **not** demonstrated.
+
+The customer portal previously re-requested the same records on every page visit, so moving between documents, payments and reservations re-read the account each time. A session-scoped account cache now bootstraps once and each screen reads from it.
+
+- **One bootstrap per session.** `frontend/src/lib/customerAccountCore.ts` holds a store (`customerAccount`) with the datasets `profile`, `addresses`, `orders`, `reservations`, `quotations`, `invoices`, `payments`, `deposits`, `credit`, `loyalty` and `notifications`. `CustomerAccountProvider` (`frontend/src/app/providers/`) restores the session identity and calls `bootstrap()` once on mount; `useCustomerDataset` gives each screen a cached read plus an `ensure(key, force)` refresh. A repeated request for the same dataset while it is in flight is deduplicated, so two screens mounting together make one API call.
+- **Progressive, verification-gated loading.** `bootstrap()` loads the identity datasets first and then the rest, so a page paints on the profile without waiting for financial history. `VERIFIED_ONLY_DATASETS` (`quotations`, `invoices`, `payments`, `deposits`, `credit`) are only requested when the profile reports both `email_verified_at` and `phone_verified_at`; an unverified account reports the verification gate without spending the request, and the gated datasets are loaded once the account becomes verified. This mirrors the existing server-side verification gate rather than bypassing it.
+- **Live synchronisation.** The API broadcasts `CustomerAccountUpdated` on the private `customer.account.{customerId}` channel with only a `resource` name and an optional record id — no figures, provider details or identity. `routes/channels.php` authorises it for that signed-in, active customer and nobody else (a staff member and an anonymous request are both refused). `CustomerAccountBroadcaster` is the single entry point: profile, address, reservation, invoice/payment, deposit, credit, loyalty and notification changes announce the dataset they touched, and the announcement is deferred until the surrounding transaction commits, with a broadcast failure reported instead of breaking the business transaction.
+- **Client subscription.** `frontend/src/lib/customerEcho.ts` runs a second realtime client authenticated with the *customer* bearer token, because the staff client always sends the staff token and a browser can hold both sessions. On a signal the provider re-reads only the named dataset (`applyRealtime`), so an invoice payment updates the customer's invoice list without a reload.
+- **Sign-out** resets the store and disconnects the customer socket.
+
+Test evidence:
+
+- `backend/tests/Feature/CustomerAccountRealtimeTest.php` — **10 tests, 17 assertions**: own-channel authorisation, staff refused, inactive customer refused, unauthenticated refused, payload carries only a resource name and id, invoice and cash-request signals, profile and address signals, and no signal before the transaction commits.
+- `frontend/tests/customer-account-cache.test.mjs` — **11 tests** (`npm run test:account`): deduplication, cache-hit navigation, verification gating, and loading the gated datasets when the account becomes verified.
+- `npm run test:realtime` — **10 tests** still pass (realtime configuration resolution, including the customer socket host order).
