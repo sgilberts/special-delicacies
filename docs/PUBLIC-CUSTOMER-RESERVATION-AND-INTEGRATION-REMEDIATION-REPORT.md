@@ -1155,3 +1155,46 @@ the page renders, the invoice and its history display, and acceptance succeeds.
 - The customer login endpoint is rate-limited at 5 attempts per minute per IP;
   the verification run hit it and had to wait. This is the limiter working as
   designed, not an application defect.
+
+## 17. Re-verification of the detail and history surfaces at `0e77a47`
+
+### 17.1 Scope of this pass
+
+No source change was made in this pass. It re-ran the automated checks that
+cover the last two commits and re-exercised both detail surfaces in a live
+browser against transient fixtures (one customer, one bookable table, one
+confirmed table reservation with lifecycle history, one deposit change, one
+pending payment transaction and one issued reservation invoice). All fixtures
+were removed afterwards; the seeded reference data was not touched.
+
+### 17.2 Automated results
+
+| Check | Result |
+| --- | --- |
+| `ReservationBookingTest`, `ReservationDepositTest`, `ReservationInvoiceWorkflowTest`, `AdminReservationDetailTest`, `PaymentAllocationTest`, `Stage4bCustomerOnlineDepositTest`, `CustomerPortalVisibilityTest`, `CustomerProfileSecurityTest` | 76 tests, 494 assertions, 0 failures |
+| `npm run lint` (oxlint, 289 files) | 0 errors, 181 pre-existing warnings |
+| `npm run build` (tsc + Vite + postbuild) | succeeds |
+
+The suites are run with `--do-not-fail-on-warning`: the API container has no
+`backend/.env` (configuration comes from the compose environment), so
+phpdotenv's reader emits a suppressed-warning PHPUnit warning for every test.
+The assertions themselves all pass. `APP_KEY` still has to be exported for the
+reservation/finance group, as recorded in §16.2.
+
+### 17.3 Browser acceptance (mobile viewport, 675 px)
+
+| Surface | Result |
+| --- | --- |
+| Staff reservation detail modal | Pass — opened from the reservations list for `ACC-VERIFY-1`; shows the reference, contact, the submitted and approved lifecycle events with notes, the deposit change (25% → 50%, "Large party policy."), the deposit grid (50%, GHS 250.00 required, GHS 0.00 paid, GHS 250.00 outstanding, GHS 500.00 balance), the pending `RSVPAY-ACC-1` transaction marked PENDING / not verified, and the reservation invoice panel |
+| Customer reservation detail → invoice | Pass — `INV-ACCEPT-0001` renders with its line, GHS 500.00 total, 50% / GHS 250.00 minimum, the terms, the "Accept Invoice" control and the invoice history ("Invoice created", "Invoice sent") with actor and notes; no console errors and the page does not crash |
+
+### 17.4 Limitation in this pass
+
+The customer login form could not complete: the endpoint allows 5 attempts per
+minute per IP, and the preview browser reaches the API from a shared address,
+so the limiter answered `429 Too Many Attempts.` while a direct request from
+the same sandbox succeeded. The customer session was therefore established with
+a token issued by the application's own login endpoint, stored the way the login
+page stores it, and the signed-in page was then checked in the browser. The
+limiter is behaving as designed; it is an artefact of verifying from the shared
+preview address, not an application defect.
