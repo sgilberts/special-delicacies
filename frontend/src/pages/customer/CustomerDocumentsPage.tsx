@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import customerApi from "@/lib/customerApi";
-import { verificationGate } from "@/lib/verificationGate";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 
 type Doc = {
   id: number;
@@ -17,33 +16,14 @@ type Doc = {
 
 export default function CustomerDocumentsPage() {
   const [type, setType] = useState<"quotation" | "invoice">("quotation");
-  const [documents, setDocuments] = useState<Doc[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [restricted, setRestricted] = useState(false);
-
-  const load = useCallback(async (nextType: "quotation" | "invoice") => {
-    setLoading(true);
-    setError("");
-    setRestricted(false);
-    try {
-      const response = await customerApi.get<{ data: Doc[] }>(`/customer/${nextType === "quotation" ? "quotations" : "invoices"}`);
-      setDocuments(response.data.data || []);
-    } catch (cause) {
-      if (verificationGate(cause)) {
-        setRestricted(true);
-        setDocuments([]);
-      } else {
-        setError("We could not load your documents. Check your connection and retry.");
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load(type);
-  }, [type, load]);
+  // Both document lists are preloaded at sign-in, so switching tabs is instant.
+  const quotations = useCustomerDataset<Doc[]>("quotations");
+  const invoices = useCustomerDataset<Doc[]>("invoices");
+  const active = type === "quotation" ? quotations : invoices;
+  const documents = active.data ?? [];
+  const restricted = active.restricted;
+  const error = active.error;
+  const loading = active.status === "loading" && active.data === undefined;
 
   return (
     <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6">
@@ -78,7 +58,7 @@ export default function CustomerDocumentsPage() {
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">
           <span>{error}</span>
-          <button type="button" onClick={() => void load(type)} className="rounded-lg border border-[var(--color-danger)]/40 px-3 py-1 text-xs font-bold">Retry</button>
+          <button type="button" onClick={() => void active.refresh()} className="rounded-lg border border-[var(--color-danger)]/40 px-3 py-1 text-xs font-bold">Retry</button>
         </div>
       )}
 

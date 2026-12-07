@@ -240,6 +240,8 @@ class CustomerInvoicePaymentService
                 'payment_method' => self::METHOD_GATEWAY,
             ]);
 
+            app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::INVOICES, $locked->id);
+
             return $transaction;
         });
     }
@@ -455,6 +457,8 @@ class CustomerInvoicePaymentService
                 'payment_method' => self::METHOD_CASH,
             ]);
 
+            app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::INVOICES, $locked->id);
+
             return $transaction;
         });
     }
@@ -534,6 +538,11 @@ class CustomerInvoicePaymentService
         $paidInFull = $summary['fully_paid'];
 
         event(new FinancialPaymentUpdated($transaction));
+
+        // The paying customer's own browsers refresh the invoice, its payment
+        // history and the account summary without a reload.
+        app(CustomerAccountBroadcaster::class)->updated($transaction->customer_id, CustomerAccountBroadcaster::INVOICES, $invoice->id);
+        app(CustomerAccountBroadcaster::class)->updated($transaction->customer_id, CustomerAccountBroadcaster::PAYMENTS);
 
         $dedupe = 'invoice-payment:'.$transaction->id;
         $title = $paidInFull

@@ -89,6 +89,10 @@ class NotificationService
 
             $this->deliver($notification, $message);
 
+            if ($notification->customer_id) {
+                app(CustomerAccountBroadcaster::class)->updated((int) $notification->customer_id, CustomerAccountBroadcaster::NOTIFICATIONS, (int) $notification->getKey());
+            }
+
             $created[] = $notification;
         }
 

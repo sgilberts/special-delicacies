@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { LoaderCircle, LogIn, Utensils } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { customerAccount } from "@/lib/customerAccountCache";
+import type { CustomerProfileRecord } from "@/lib/customerProfile";
 import PasswordInput from "@/components/ui/PasswordInput";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
@@ -38,6 +40,10 @@ export default function CustomerLoginPage() {
         sessionStorage.setItem("special_delicacies_customer_token", token);
         sessionStorage.setItem("special_delicacies_customer", JSON.stringify(customer));
       }
+      // Seed the account from the login response and start the progressive
+      // account load. Navigation does not wait for the non-critical datasets.
+      customerAccount.seedLogin(customer as CustomerProfileRecord);
+      void customerAccount.bootstrap();
       navigate(from, { replace: true });
     } catch (err) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;

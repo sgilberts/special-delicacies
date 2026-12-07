@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Models\CustomerAuditLog;
+use App\Services\CustomerAccountBroadcaster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,6 +63,8 @@ class CustomerAddressController extends Controller
             return $address;
         });
 
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::ADDRESSES, $address->id);
+
         return response()->json(['success' => true, 'message' => 'Address saved.', 'data' => $this->addressData($address)], 201);
     }
 
@@ -97,6 +100,8 @@ class CustomerAddressController extends Controller
             return $locked;
         });
 
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::ADDRESSES, $address->id);
+
         return response()->json(['success' => true, 'message' => 'Address updated.', 'data' => $this->addressData($address)]);
     }
 
@@ -128,6 +133,8 @@ class CustomerAddressController extends Controller
             }
         });
 
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::ADDRESSES);
+
         return response()->json(['success' => true, 'message' => 'Address removed.']);
     }
 
@@ -151,6 +158,8 @@ class CustomerAddressController extends Controller
 
             return $locked;
         });
+
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::ADDRESSES, $address->id);
 
         return response()->json(['success' => true, 'message' => 'Default address updated.', 'data' => $this->addressData($address)]);
     }

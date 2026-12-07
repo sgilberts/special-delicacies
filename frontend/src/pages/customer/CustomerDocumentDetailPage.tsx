@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import customerApi from "@/lib/customerApi";
+import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 import InvoicePaymentPanel, { type InvoicePayment } from "@/components/customer/InvoicePaymentPanel";
@@ -17,11 +19,26 @@ export default function CustomerDocumentDetailPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const isQuotation = documentType === "quotation";
   const resource = isQuotation ? "quotations" : "invoices";
-  const [document, setDocument] = useState<Document | null>(null);
+  const account = useCustomerAccount();
+  const listState = useCustomerDataset<Document[]>(resource);
+  const cachedDocument = useMemo(
+    () => listState.data?.find((row) => String(row.id) === String(documentId)),
+    [listState.data, documentId],
+  );
+  const [liveDocument, setLiveDocument] = useState<Document | null>(null);
+  const [liveAt, setLiveAt] = useState(0);
   const [history, setHistory] = useState<History[]>([]);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // The cached list record renders the invoice immediately; the authoritative
+  // detail (which carries payment state) then replaces it in the background.
+  // A newer cached record from a real-time refresh wins over an older detail.
+  const document = useMemo<Document | null>(() => {
+    if (cachedDocument && listState.updatedAt > liveAt) return cachedDocument;
+    return liveDocument ?? cachedDocument ?? null;
+  }, [cachedDocument, listState.updatedAt, liveAt, liveDocument]);
 
   const load = useCallback(async () => {
     try {
@@ -29,13 +46,21 @@ export default function CustomerDocumentDetailPage() {
         customerApi.get<{ data: Document }>(`/customer/${resource}/${documentId}`),
         customerApi.get<{ data: History[] }>(`/customer/${resource}/${documentId}/history`),
       ]);
-      setDocument(docResponse.data.data); setHistory(historyResponse.data.data);
+      const detail = docResponse.data.data;
+      setLiveDocument(detail);
+      setLiveAt(Date.now());
+      setHistory(historyResponse.data.data);
+      // Keep the list cache in step so returning to the list is instant.
+      const list = account.datasets[resource].data as Document[] | undefined;
+      if (list) {
+        account.setDataset(resource, list.map((row) => (row.id === detail.id ? detail : row)));
+      }
       if (!isQuotation) {
         const scheduleResponse = await customerApi.get<{ data: Schedule }>(`/customer/invoices/${documentId}/payment-schedule`).catch(() => null);
         setSchedule(scheduleResponse?.data.data ?? null);
       } else setSchedule(null);
     } catch { setError("This document is unavailable for your account."); }
-  }, [documentId, isQuotation, resource]);
+  }, [account, documentId, isQuotation, resource]);
 
   useEffect(() => { void load(); }, [load]);
 

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import customerApi from "@/lib/customerApi";
-import { verificationGate } from "@/lib/verificationGate";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 
 type PaymentDocument = { commercial_document_id: number; document_number: string | null; document_status?: string | null; allocated_amount: string; document_total?: string | null; document_outstanding?: string | null; allocated_at?: string | null };
 type Payment = {
@@ -12,45 +12,46 @@ type Payment = {
 };
 
 export default function CustomerPaymentsPage() {
-  const [payments, setPayments] = useState<Payment[]>([]);
+  // The verified payment history is preloaded at sign-in. A search narrows it
+  // on the server and is shown instead of the cached list until it is cleared.
+  const cached = useCustomerDataset<Payment[]>("payments");
+  const refreshPayments = cached.refresh;
+  const [searchResults, setSearchResults] = useState<Payment[] | null>(null);
   const [search, setSearch] = useState("");
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [busy, setBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [restricted, setRestricted] = useState(false);
-  const [error, setError] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const payments = searchResults ?? cached.data ?? [];
+  const loading = cached.status === "loading" && cached.data === undefined && searchResults === null;
+  const restricted = cached.restricted;
+  const error = searchError || cached.error;
 
   const load = useCallback(async (term: string) => {
-    setError("");
-    setRestricted(false);
-    setLoading(true);
-    try {
-      const params = new URLSearchParams();
-      if (term.trim()) params.set("search", term.trim());
-      const response = await customerApi.get<{ data: Payment[] }>(`/customer/payments?${params}`);
-      setPayments(response.data.data || []);
-    } catch (cause) {
-      if (verificationGate(cause)) {
-        setRestricted(true);
-        setPayments([]);
-      } else {
-        setError("We could not load your payments. Check your connection and retry.");
-      }
-    } finally {
-      setLoading(false);
+    setSearchError("");
+    if (!term.trim()) {
+      setSearchResults(null);
+      await refreshPayments();
+      return;
     }
-  }, []);
-
-  useEffect(() => { void load(""); }, [load]);
+    setBusy(true);
+    try {
+      const response = await customerApi.get<{ data: Payment[] }>(`/customer/payments?search=${encodeURIComponent(term.trim())}`);
+      setSearchResults(response.data.data || []);
+    } catch {
+      setSearchError("We could not load your payments. Check your connection and retry.");
+    } finally {
+      setBusy(false);
+    }
+  }, [refreshPayments]);
 
   async function openReceipt(payment: Payment) {
-    setBusy(true); setError("");
+    setBusy(true); setSearchError("");
     try {
       const response = await customerApi.get<{ data: Payment }>(`/customer/payments/${payment.id}/receipt`);
       setReceipt(response.data.data);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
-      setError("We could not load that receipt.");
+      setSearchError("We could not load that receipt.");
     } finally {
       setBusy(false);
     }

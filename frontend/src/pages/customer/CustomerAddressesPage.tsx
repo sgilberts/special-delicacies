@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, MapPin, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { formatCedis } from "@/lib/hospitality";
 import type { DeliveryZone } from "@/types/api";
 
@@ -32,7 +34,13 @@ const emptyForm = {
 };
 
 export default function CustomerAddressesPage() {
-  const [addresses, setAddresses] = useState<SavedAddress[]>([]);
+  const account = useCustomerAccount();
+  const addressesState = useCustomerDataset<SavedAddress[]>("addresses");
+  const profileState = useCustomerDataset<Profile>("profile");
+  const refreshAddresses = addressesState.refresh;
+  const addresses = addressesState.data ?? [];
+  const setAddresses = (next: SavedAddress[]) => account.setDataset("addresses", next);
+
   const [zones, setZones] = useState<DeliveryZone[]>([]);
   const [form, setForm] = useState({ ...emptyForm });
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -40,24 +48,20 @@ export default function CustomerAddressesPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const displayError = error || addressesState.error;
+  const showLoading = loading && addresses.length === 0;
 
+  // Delivery zones are public reference data and are not part of the account
+  // cache; the address list and profile come from the preloaded cache.
   const load = useCallback(async () => {
     setError("");
     try {
-      const [addressResponse, zoneResponse, profileResponse] = await Promise.all([
-        customerApi.get<{ data: SavedAddress[] }>("/customer/addresses"),
-        customerApi.get<{ data: DeliveryZone[] }>("/delivery-zones"),
-        customerApi.get<{ data: Profile }>("/customer/profile").catch(() => null),
-      ]);
+      const zoneResponse = await customerApi.get<{ data: DeliveryZone[] }>("/delivery-zones");
       const loadedZones = (zoneResponse.data.data || []).filter((zone) => zone.is_active !== false);
-      setAddresses(addressResponse.data.data || []);
       setZones(loadedZones);
-      const profile = profileResponse?.data.data;
       setForm((current) => ({
         ...current,
         delivery_zone_id: current.delivery_zone_id || (loadedZones[0] ? String(loadedZones[0].id) : ""),
-        contact_name: current.contact_name || profile?.name || "",
-        contact_phone: current.contact_phone || profile?.phone || "",
         city: current.city || loadedZones[0]?.name || "",
       }));
     } catch {
@@ -70,6 +74,17 @@ export default function CustomerAddressesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Seed the recipient fields from the cached profile without overwriting typing.
+  useEffect(() => {
+    const profile = profileState.data;
+    if (!profile) return;
+    setForm((current) => ({
+      ...current,
+      contact_name: current.contact_name || profile.name || "",
+      contact_phone: current.contact_phone || profile.phone || "",
+    }));
+  }, [profileState.data]);
 
   function resetForm() {
     setEditingId(null);
@@ -112,14 +127,21 @@ export default function CustomerAddressesPage() {
     };
     try {
       if (editingId) {
-        await customerApi.patch(`/customer/addresses/${editingId}`, payload);
+        const response = await customerApi.patch<{ data: SavedAddress }>(`/customer/addresses/${editingId}`, payload);
+        const updated = response.data.data;
+        setAddresses(addresses.map((address) => {
+          if (address.id === updated.id) return updated;
+          return updated.is_default ? { ...address, is_default: false } : address;
+        }));
         setNotice("Address updated.");
       } else {
-        await customerApi.post("/customer/addresses", payload);
+        const response = await customerApi.post<{ data: SavedAddress }>("/customer/addresses", payload);
+        const created = response.data.data;
+        setAddresses([created, ...(created.is_default ? addresses.map((address) => ({ ...address, is_default: false })) : addresses)]);
         setNotice("Address saved.");
       }
       resetForm();
-      await load();
+      void refreshAddresses().catch(() => undefined);
     } catch (err: unknown) {
       const response = (err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } })?.response;
       const firstFieldError = response?.data?.errors ? Object.values(response.data.errors)[0]?.[0] : undefined;
@@ -134,7 +156,7 @@ export default function CustomerAddressesPage() {
     setError("");
     try {
       await customerApi.post(`/customer/addresses/${address.id}/default`);
-      await load();
+      setAddresses(addresses.map((row) => ({ ...row, is_default: row.id === address.id })));
       setNotice(`${address.label} is now your default address.`);
     } catch {
       setError("That address could not be made the default.");
@@ -149,7 +171,7 @@ export default function CustomerAddressesPage() {
     try {
       await customerApi.delete(`/customer/addresses/${address.id}`);
       if (editingId === address.id) resetForm();
-      await load();
+      setAddresses(addresses.filter((row) => row.id !== address.id));
       setNotice("Address removed.");
     } catch {
       setError("That address could not be removed.");
@@ -172,14 +194,14 @@ export default function CustomerAddressesPage() {
       </div>
 
       {notice && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{notice}</p>}
-      {error && (
+      {displayError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm font-semibold text-rose-700 dark:text-rose-300">
-          <span>{error}</span>
-          <button type="button" onClick={() => void load()} className="rounded-lg border border-rose-500/40 px-3 py-1 text-xs font-bold">Retry</button>
+          <span>{displayError}</span>
+          <button type="button" onClick={() => { void load(); void refreshAddresses(); }} className="rounded-lg border border-rose-500/40 px-3 py-1 text-xs font-bold">Retry</button>
         </div>
       )}
 
-      {loading ? (
+      {showLoading ? (
         <p className="text-sm text-[var(--color-text-secondary)]">Loading your addresses…</p>
       ) : (
         <div className="grid gap-6 md:grid-cols-2">
