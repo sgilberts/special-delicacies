@@ -859,9 +859,13 @@ class GatewayPaymentService
 
     private function depositTransaction(string $reference): ?PaymentTransaction
     {
+        // A standalone deposit/advance receipt is invoice-purpose with no
+        // commercial document. An invoice payment shares the purpose name but is
+        // linked to an invoice and is settled by the invoice service instead.
         return PaymentTransaction::query()
             ->where('transaction_reference', $reference)
             ->whereNull('order_id')
+            ->whereNull('commercial_document_id')
             ->where('payment_purpose', 'invoice')
             ->first();
     }

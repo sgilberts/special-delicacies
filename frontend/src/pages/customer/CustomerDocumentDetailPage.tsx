@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import customerApi from "@/lib/customerApi";
 import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
@@ -20,6 +20,13 @@ export default function CustomerDocumentDetailPage() {
   const isQuotation = documentType === "quotation";
   const resource = isQuotation ? "quotations" : "invoices";
   const account = useCustomerAccount();
+  // The loader writes the refreshed detail back into the list cache. Reading
+  // the account snapshot through a ref (and using the stable setter) keeps the
+  // callback identity stable, so that cache write cannot retrigger the effect
+  // that called it and refetch the document in a loop.
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  const setDataset = account.setDataset;
   const listState = useCustomerDataset<Document[]>(resource);
   const cachedDocument = useMemo(
     () => listState.data?.find((row) => String(row.id) === String(documentId)),
@@ -51,16 +58,16 @@ export default function CustomerDocumentDetailPage() {
       setLiveAt(Date.now());
       setHistory(historyResponse.data.data);
       // Keep the list cache in step so returning to the list is instant.
-      const list = account.datasets[resource].data as Document[] | undefined;
+      const list = accountRef.current.datasets[resource].data as Document[] | undefined;
       if (list) {
-        account.setDataset(resource, list.map((row) => (row.id === detail.id ? detail : row)));
+        setDataset(resource, list.map((row) => (row.id === detail.id ? detail : row)));
       }
       if (!isQuotation) {
         const scheduleResponse = await customerApi.get<{ data: Schedule }>(`/customer/invoices/${documentId}/payment-schedule`).catch(() => null);
         setSchedule(scheduleResponse?.data.data ?? null);
       } else setSchedule(null);
     } catch { setError("This document is unavailable for your account."); }
-  }, [account, documentId, isQuotation, resource]);
+  }, [documentId, isQuotation, resource, setDataset]);
 
   useEffect(() => { void load(); }, [load]);
 
