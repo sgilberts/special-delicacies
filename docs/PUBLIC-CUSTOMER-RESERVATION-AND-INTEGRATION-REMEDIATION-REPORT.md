@@ -1198,3 +1198,74 @@ a token issued by the application's own login endpoint, stored the way the login
 page stores it, and the signed-in page was then checked in the browser. The
 limiter is behaving as designed; it is an artefact of verifying from the shared
 preview address, not an application defect.
+
+## 18. Closing state of the acceptance verification
+
+### 18.1 Repository state
+
+| Item | Value |
+| --- | --- |
+| Branch | `verify-reservation-interface` |
+| HEAD at this pass | `76da5bd` |
+| Content of the two commits after the verified pass | `0e77a47` (customer portal visibility logic, verified in §17) and `76da5bd` (this report only) |
+| Working tree | clean — no source change was made in this pass |
+
+`76da5bd` touches only this document, so the code verified in §15 and §17 is
+byte-identical to the code at HEAD.
+
+### 18.2 Automated checks re-run at `76da5bd`
+
+| Check | Result |
+| --- | --- |
+| `ReservationBookingTest`, `ReservationDepositTest`, `ReservationInvoiceWorkflowTest`, `AdminReservationDetailTest`, `PaymentAllocationTest`, `Stage4bCustomerOnlineDepositTest`, `CustomerPortalVisibilityTest`, `CustomerProfileSecurityTest` | 76 tests, 494 assertions — **OK**, 0 failures |
+| `npm run lint` (oxlint, 276 files scanned) | 0 errors, 181 pre-existing warnings |
+| `npm run build` (tsc + Vite + postbuild) | succeeds; `dist/` written and the SPA fallback emitted |
+
+The reservation/finance suites still require `APP_KEY` in the test process. In
+the current compose stack the key is the one the API entrypoint persists at
+`/var/lib/base44/app-key`; passing it inline (never echoing it) is what makes
+the run pass:
+
+```
+APP_KEY="$(cat /var/lib/base44/app-key)" ./vendor/bin/phpunit --do-not-fail-on-warning \
+  tests/Feature/ReservationBookingTest.php tests/Feature/ReservationDepositTest.php \
+  tests/Feature/ReservationInvoiceWorkflowTest.php tests/Feature/AdminReservationDetailTest.php \
+  tests/Feature/PaymentAllocationTest.php tests/Feature/Stage4bCustomerOnlineDepositTest.php \
+  tests/Feature/CustomerPortalVisibilityTest.php tests/Feature/CustomerProfileSecurityTest.php
+```
+
+Without it every case that touches an encrypted cast fails with
+`MissingAppKeyException`; that is an invocation artefact, not a defect. (§6.1's
+`/app-data/app-key` path predates the current entrypoint and no longer exists.)
+
+### 18.3 Verification status by surface
+
+| Surface | Status |
+| --- | --- |
+| Staff reservation detail modal (desktop table, mobile card, `?reservation=<id>` deep link) | Verified in an isolated stack (§15.6–§15.13) |
+| Lifecycle history, deposit changes, deposit grid, canonical payment state | Verified (§15.7–§15.8) |
+| Refresh after a status action; status-action lifecycle enforcement | Verified (§15.9, §15.11) |
+| Authorization matrix (staff roles, customer, unauthorised) | Verified (§15.12) |
+| Responsive layouts and both themes; keyboard focus trap | Verified, defect fixed (§15.13, §15.17) |
+| Customer reservation detail → invoice, terms, invoice history | Verified (§16.3, §17.3) |
+| Live invoice payment through a provider | **Not exercised** — no provider is configured in the sandbox; left untriggered by design (§16.5) |
+| Avatar upload/removal through the file picker | **Not exercised in a browser**; covered by feature tests (§16.5) |
+
+### 18.4 Owner-owned items still open
+
+These are the only reasons the classification is not READY FOR OWNER
+ACCEPTANCE; none is a defect in the detail or history interface:
+
+1. The historical impact on the protected database remains unverified (§13.2).
+2. The shared preview environment is still wired to the main development
+   database rather than a disposable one (§13.7).
+3. Whole-venue public submission depends on the owner setting the venue
+   capacity in the live environment (§15.18).
+
+### 18.5 Classification
+
+**CONDITIONALLY READY** — unchanged from §15.21. The administrative reservation
+detail and history interface, its lifecycle, financial and authorization
+behaviour, and the customer-facing invoice surface are verified end to end
+against real API data; the open items above are owner decisions about
+environments and configuration, not implementation gaps.
