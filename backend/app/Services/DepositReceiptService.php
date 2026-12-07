@@ -29,7 +29,7 @@ class DepositReceiptService
 
         $receipt = DB::transaction(function () use ($transaction, $intent, $actor, $actorSnapshot, $providerReference): PaymentTransaction {
             $locked = PaymentTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
-            if ($locked->order_id !== null || $locked->payment_purpose !== 'invoice') {
+            if ($locked->order_id !== null || $locked->commercial_document_id !== null || $locked->payment_purpose !== 'invoice') {
                 throw new DomainException('Only standalone invoice-purpose receipts can be completed as deposits.');
             }
 
