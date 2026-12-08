@@ -7,6 +7,7 @@ use App\Models\CateringOrderDetail;
 use App\Models\CateringRequest;
 use App\Models\CommercialDocument;
 use App\Models\User;
+use App\Services\CateringClarificationService;
 use App\Services\CateringFulfilmentService;
 use App\Services\CateringOrderService;
 use App\Services\CateringPresenter;
@@ -84,6 +85,25 @@ class CateringController extends Controller
     public function clarify(Request $request, CateringRequest $cateringRequest): JsonResponse
     {
         return $this->transition($request, $cateringRequest, 'clarify');
+    }
+
+    /** A further staff message in the clarification conversation. */
+    public function clarificationReply(Request $request, CateringRequest $cateringRequest): JsonResponse
+    {
+        $validated = $request->validate(['message' => ['required', 'string', 'min:2', 'max:3000']]);
+
+        try {
+            app(CateringClarificationService::class)->postStaffMessage(
+                $request->user(),
+                $cateringRequest,
+                $validated['message'],
+                $request,
+            );
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        }
+
+        return response()->json(['success' => true, 'data' => $this->presenter->present($cateringRequest->fresh(), 'staff')]);
     }
 
     public function decline(Request $request, CateringRequest $cateringRequest): JsonResponse

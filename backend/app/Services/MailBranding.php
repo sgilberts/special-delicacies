@@ -17,6 +17,13 @@ class MailBranding
 {
     public const DEFAULT_ACCENT = '#BD7048';
 
+    /**
+     * The restaurant's own brand mark, shipped with the application and served
+     * from the public directory. It is used whenever no logo has been uploaded,
+     * so a customer e-mail is never left without the restaurant's branding.
+     */
+    public const DEFAULT_LOGO_PATH = 'branding/special-delicacies-mark.png';
+
     /** @var array<string, mixed>|null */
     private ?array $data = null;
 
@@ -27,9 +34,14 @@ class MailBranding
             return $this->data;
         }
 
+        $uploadedLogo = $this->absoluteAssetUrl(RestaurantSetting::getValue('restaurant_logo'));
+
         return $this->data = [
             'name' => (string) (RestaurantSetting::getValue('restaurant_name') ?: 'Special Delicacies'),
-            'logo_url' => $this->absoluteAssetUrl(RestaurantSetting::getValue('restaurant_logo')),
+            'logo_url' => $uploadedLogo ?? $this->absoluteAssetUrl(self::DEFAULT_LOGO_PATH),
+            // The default mark is an icon, so the layout prints the restaurant
+            // name beside it; an uploaded logo is assumed to carry its wordmark.
+            'logo_shows_name' => $uploadedLogo === null,
             'favicon_url' => $this->absoluteAssetUrl(RestaurantSetting::getValue('favicon_url')),
             'accent' => $this->accent(RestaurantSetting::getValue('theme_accent_color')),
             'on_accent' => '#1F1916',

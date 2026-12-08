@@ -18,6 +18,7 @@ class CateringPresenter
         private readonly CommercialDocumentScheduleService $schedules,
         private readonly CateringOrderService $orders,
         private readonly TrackingTimeline $timeline,
+        private readonly PaymentAllocationService $payments,
     ) {}
 
     public function present(CateringRequest $catering, string $audience = 'staff'): array
@@ -74,6 +75,9 @@ class CateringPresenter
             'fulfilment' => $catering->detail ? $this->detail($catering->detail, $staff) : null,
         ];
 
+        // The clarification conversation, kept in one thread for both sides.
+        $data['clarifications'] = app(CateringClarificationService::class)->thread($catering);
+
         // Phase 18: unified milestone timeline for public, customer and staff views.
         $timeline = $this->timeline->catering($catering);
         $data['timeline'] = $timeline['events'];
@@ -122,8 +126,9 @@ class CateringPresenter
             return $this->documents->present($document, $includeFinancials);
         }
 
-        return [
+        $data = [
             'document_number' => $document->document_number,
+            'document_type' => $document->document_type,
             'status' => $document->status,
             'revision' => $document->catering_revision,
             'issue_date' => $document->issue_date?->toDateString(),
@@ -143,6 +148,30 @@ class CateringPresenter
                 'line_total' => $includeFinancials ? $line->line_total : null,
             ])->values(),
         ];
+
+        // An invoice's authoritative balance comes from the allocation ledger, so
+        // the customer sees the same amounts the payment services enforce.
+        if ($includeFinancials && $document->document_type === \App\Models\CommercialDocument::TYPE_INVOICE) {
+            $summary = $this->payments->summaryForDocument($document);
+            $data['payment_summary'] = [
+                'invoice_total' => $summary['invoice_total'],
+                'settled_amount' => $summary['settled_amount'],
+                'credit_applied_amount' => $summary['credit_applied_amount'],
+                'outstanding_balance' => $summary['outstanding_balance'],
+                'payment_state' => $summary['payment_state'],
+                'payments' => collect($summary['payments'])->map(fn ($payment) => [
+                    'amount' => $payment['amount'] ?? null,
+                    'currency' => $payment['currency'] ?? null,
+                    'reference' => $payment['transaction_reference'] ?? null,
+                    'operation_reference' => $payment['operation_reference'] ?? null,
+                    'allocated_at' => $payment['allocated_at'] ?? null,
+                    'balance_after' => $payment['invoice_balance_after'] ?? null,
+                    'reversal' => $payment['reversal'] ?? null,
+                ])->values(),
+            ];
+        }
+
+        return $data;
     }
 
     private function detail($detail, bool $staff): array

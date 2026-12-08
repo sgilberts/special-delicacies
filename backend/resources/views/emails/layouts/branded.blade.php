@@ -2,6 +2,7 @@
     $brand = $brand ?? [];
     $brandName = $brand['name'] ?? 'Special Delicacies';
     $brandLogo = $brand['logo_url'] ?? null;
+    $logoShowsName = (bool) ($brand['logo_shows_name'] ?? false);
     $accent = $brand['accent'] ?? '#BD7048';
     $onAccent = $brand['on_accent'] ?? '#1F1916';
     $brandPhone = $brand['phone'] ?? null;
@@ -58,7 +59,18 @@
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                                 <tr>
                                     <td style="vertical-align:middle;">
-                                        @if ($brandLogo)
+                                        @if ($brandLogo && $logoShowsName)
+                                            <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                                                <tr>
+                                                    <td style="vertical-align:middle;padding-right:10px;">
+                                                        <img src="{{ $brandLogo }}" alt="{{ $brandName }} logo" width="40" height="40" style="display:block;width:40px;height:40px;border-radius:10px;">
+                                                    </td>
+                                                    <td style="vertical-align:middle;">
+                                                        <span class="sd-text" style="display:inline-block;font-family:{{ $fontHeadline }};font-size:18px;font-weight:800;letter-spacing:-0.2px;color:#1F1916;">{{ $brandName }}</span>
+                                                    </td>
+                                                </tr>
+                                            </table>
+                                        @elseif ($brandLogo)
                                             <img src="{{ $brandLogo }}" alt="{{ $brandName }}" height="44" style="display:block;height:44px;width:auto;max-width:190px;">
                                         @else
                                             <span class="sd-text" style="display:inline-block;font-family:{{ $fontHeadline }};font-size:18px;font-weight:800;letter-spacing:-0.2px;color:#1F1916;">{{ $brandName }}</span>

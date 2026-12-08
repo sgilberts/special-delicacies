@@ -27,6 +27,7 @@ class CustomerAccountBroadcaster
     public const PAYMENTS = 'payments';
     public const DEPOSITS = 'deposits';
     public const CREDIT = 'credit';
+    public const CATERING = 'catering';
     public const LOYALTY = 'loyalty';
     public const NOTIFICATIONS = 'notifications';
 

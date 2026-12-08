@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CateringRequest;
 use App\Models\Customer;
 use App\Models\OrganisationMembership;
+use App\Services\CateringClarificationService;
 use App\Services\CateringPresenter;
 use App\Services\CateringQuotationService;
 use App\Services\CateringRequestService;
@@ -79,6 +80,31 @@ class CustomerCateringController extends Controller
     public function decline(Request $request, string $reference): JsonResponse
     {
         return $this->respond($request, $reference, 'decline');
+    }
+
+    /** The customer's answer to a restaurant clarification. */
+    public function reply(Request $request, string $reference): JsonResponse
+    {
+        /** @var Customer $customer */
+        $customer = $request->user();
+        $catering = $this->findVisible($customer, $reference);
+        $validated = $request->validate(['message' => ['required', 'string', 'min:2', 'max:3000']]);
+
+        if (in_array($catering->status, [
+            CateringRequest::STATUS_DECLINED,
+            CateringRequest::STATUS_CANCELLED,
+            CateringRequest::STATUS_COMPLETED,
+        ], true)) {
+            return response()->json(['success' => false, 'message' => 'This request is closed and can no longer receive replies.'], 409);
+        }
+
+        app(CateringClarificationService::class)->postCustomerReply($customer, $catering, $validated['message'], $request);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Your reply has been sent to the restaurant.',
+            'data' => $this->presenter->present($catering->fresh(), 'customer'),
+        ]);
     }
 
     private function respond(Request $request, string $reference, string $action): JsonResponse

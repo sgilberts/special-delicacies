@@ -609,8 +609,9 @@ class ReservationService
     public function findByReferenceAndToken(string $reference, string $token): Reservation
     {
         $reservation = Reservation::query()->where('reference', $reference)->first();
-        abort_if(! $reservation || ! $reservation->access_token_hash
-            || ! hash_equals($reservation->access_token_hash, hash('sha256', $token)), 404, 'Reservation not found.');
+        // The booking's own one-time token and the key-derived token embedded in
+        // reservation e-mails are both accepted; neither is stored in plain text.
+        abort_if(! $reservation || ! app(ReservationAccess::class)->matches($reservation, $token), 404, 'Reservation not found.');
 
         return $reservation;
     }

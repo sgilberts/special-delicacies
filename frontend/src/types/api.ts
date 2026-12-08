@@ -172,21 +172,114 @@ export interface ReservationRecord {
   created_at: string;
 }
 
-export interface CateringRequestRecord {
-  id: number;
-  reference: string;
-  customer_id?: number | null;
-  contact_name: string;
-  contact_email: string;
-  contact_phone: string;
-  event_type: string;
-  event_date: string;
-  guest_count: number;
-  venue_address: string;
-  service_style: string;
-  budget_estimate: string;
+/** A quotation or invoice attached to a catering request, as the customer sees it. */
+export interface CateringDocumentLine {
+  description: string;
+  detail?: string | null;
+  quantity: string | number;
+  unit_price: string | null;
+  line_total: string | null;
+}
+
+export interface CateringDocumentPayment {
+  amount: string;
+  currency: string;
+  reference: string | null;
+  operation_reference: string | null;
+  allocated_at: string | null;
+  balance_after: string | null;
+  reversal: { reason?: string | null; reversed_at?: string | null } | null;
+}
+
+export interface CateringDocument {
+  document_number: string;
+  document_type: string;
   status: string;
+  revision?: number | null;
+  issue_date?: string | null;
+  expiry_date?: string | null;
+  currency: string;
+  subtotal: string | null;
+  discount_amount: string | null;
+  tax_amount: string | null;
+  total: string | null;
+  terms?: string | null;
   notes?: string | null;
+  lines: CateringDocumentLine[];
+  payment_summary?: {
+    invoice_total: string;
+    settled_amount: string;
+    credit_applied_amount: string;
+    outstanding_balance: string;
+    payment_state: string;
+    payments: CateringDocumentPayment[];
+  };
+}
+
+export interface CateringTimelineEvent {
+  key?: string;
+  at?: string | null;
+  label?: string;
+  status?: string;
+}
+
+/**
+ * The customer catering payload built by `CateringPresenter`. It is the
+ * authoritative shape the API returns; every field is read-only here.
+ */
+export interface CateringRequestRecord {
+  reference: string;
+  request_type: string | null;
+  status: string;
+  event_name: string | null;
+  event_type: string | null;
+  event_date: string | null;
+  service_time: string | null;
+  guest_count: number | null;
+  venue_name: string | null;
+  venue_address: string | null;
+  area: string | null;
+  fulfilment_method: string | null;
+  contact_name: string;
+  contact_phone: string;
+  contact_email: string;
+  additional_info: string | null;
+  special_instructions: string | null;
+  clarification_message: string | null;
+  decline_reason: string | null;
+  submitted_at: string | null;
+  quoted_at: string | null;
+  approved_at: string | null;
+  confirmed_at: string | null;
+  completed_at: string | null;
+  cancelled_at: string | null;
+  customer: { name: string } | null;
+  organisation: { name: string; reference: string } | null;
+  items: {
+    menu_item_id: number | null;
+    description: string;
+    quantity: string | number;
+    unit_price: string | null;
+    notes: string | null;
+    special_instructions: string | null;
+  }[];
+  quotation: CateringDocument | null;
+  invoice: CateringDocument | null;
+  order: { order_number: string; status: string; order_type: string; payment_status: string } | null;
+  fulfilment: Record<string, unknown> | null;
+  timeline: CateringTimelineEvent[];
+  next_step: string | null;
+  history: { action: string; created_at: string }[];
+  /** The clarification conversation: restaurant messages and the customer's replies. */
+  clarifications: CateringClarificationMessage[];
+  payment_schedule?: unknown;
+}
+
+export interface CateringClarificationMessage {
+  id: number;
+  author_type: "customer" | "staff" | "system";
+  author_name: string | null;
+  body: string;
   created_at: string;
 }
 

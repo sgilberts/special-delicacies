@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Models\Reservation;
 use App\Services\MailBranding;
+use App\Services\ReservationAccess;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -48,10 +49,26 @@ class ReservationNotificationMail extends Mailable
                 'eventLabel' => $this->eventLabel,
                 'detail' => $this->detail,
                 'audience' => $this->audience,
-                'actionUrl' => $this->audience === 'staff'
-                    ? $base.'/admin/reservations'
-                    : $base.'/reservations/'.$this->reservation->reference,
+                'actionUrl' => $this->actionUrl($base),
             ],
         );
+    }
+
+    /**
+     * The public tracking page needs the reservation's access token; without it
+     * the page cannot identify the booking and shows an error instead. The
+     * token is derived from the application key, so it works for every
+     * lifecycle e-mail, not just the one sent at creation.
+     */
+    private function actionUrl(string $base): string
+    {
+        if ($this->audience === 'staff') {
+            return $base.'/admin/reservations';
+        }
+
+        $reference = rawurlencode((string) $this->reservation->reference);
+        $token = rawurlencode(app(ReservationAccess::class)->tokenFor($this->reservation));
+
+        return $base.'/reservations/'.$reference.'?token='.$token;
     }
 }
