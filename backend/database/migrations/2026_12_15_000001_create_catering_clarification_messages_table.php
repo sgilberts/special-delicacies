@@ -29,7 +29,9 @@ return new class extends Migration
             $table->timestamp('read_at')->nullable();
             $table->timestamps();
 
-            $table->index(['catering_request_id', 'created_at']);
+            // Explicit short name: the auto-generated one exceeds MySQL's
+            // 64-character identifier limit and fails the migration.
+            $table->index(['catering_request_id', 'created_at'], 'catering_clarification_thread_index');
         });
     }
 

@@ -122,6 +122,11 @@ class EmailTemplateTest extends TestCase
         $this->assertStringContainsString('4 guests', $customerHtml);
         $this->assertStringContainsString('Confirmed', $customerHtml);
         $this->assertStringContainsString('https://shop.example.test/reservations/RSV-2048', $customerHtml);
+        // The button must carry a token the public page can exchange for the
+        // booking, otherwise the page opens as "not found".
+        $this->assertMatchesRegularExpression('#/reservations/RSV-2048\?token=([0-9a-f]{64})#', $customerHtml);
+        preg_match('#/reservations/RSV-2048\?token=([0-9a-f]{64})#', $customerHtml, $link);
+        $this->assertTrue(app(\App\Services\ReservationAccess::class)->matches($reservation, $link[1]));
 
         $staffHtml = (new ReservationNotificationMail($reservation, 'Reservation confirmed', null, 'staff'))->render();
         $this->assertStringContainsString('Hello team,', $staffHtml);
