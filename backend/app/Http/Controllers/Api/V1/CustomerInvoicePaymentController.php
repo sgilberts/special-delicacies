@@ -81,6 +81,26 @@ class CustomerInvoicePaymentController extends Controller
         }
     }
 
+    /** Pay from the customer's own available credit balance. */
+    public function credit(Request $request, CommercialDocument $commercialDocument): JsonResponse
+    {
+        $customer = $this->customer($request);
+        $invoice = $this->payments->payableInvoice($customer, $commercialDocument);
+        $validated = $request->validate(['amount' => ['nullable', 'numeric', 'min:0.01', 'max:1000000000', 'decimal:0,2']]);
+
+        try {
+            $entry = $this->payments->applyWalletCredit($customer, $invoice, $validated['amount'] ?? null, $request);
+
+            return response()->json([
+                'success' => true,
+                'message' => $invoice->currency.' '.$entry->amount.' of your available credit was applied to this invoice.',
+                'data' => $this->payments->present($invoice->fresh()),
+            ]);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        }
+    }
+
     private function customer(Request $request): Customer
     {
         /** @var Customer $customer */

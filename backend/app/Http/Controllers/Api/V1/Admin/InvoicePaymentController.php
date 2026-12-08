@@ -36,6 +36,62 @@ class InvoicePaymentController extends Controller
         return response()->json(['success' => true, 'data' => $this->payments->pendingCashQueue()]);
     }
 
+    /** Staff recording cash received at the desk on the customer's behalf. */
+    public function recordCash(Request $request, CommercialDocument $commercialDocument): JsonResponse
+    {
+        abort_unless($commercialDocument->document_type === CommercialDocument::TYPE_INVOICE, 404);
+        $validated = $request->validate(['amount' => ['nullable', 'numeric', 'min:0.01', 'max:1000000000', 'decimal:0,2']]);
+
+        try {
+            $receipt = $this->payments->recordCashReceived(
+                $request->user(),
+                $commercialDocument,
+                $validated['amount'] ?? null,
+                $request,
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Cash recorded as received and applied to the invoice.',
+                'data' => [
+                    'transaction_reference' => $receipt->transaction_reference,
+                    'amount' => (string) $receipt->amount,
+                    'invoice_payment' => $this->payments->present($commercialDocument->fresh()),
+                ],
+            ]);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        }
+    }
+
+    /** Staff applying the payer's available credit to the invoice on their behalf. */
+    public function applyCredit(Request $request, CommercialDocument $commercialDocument): JsonResponse
+    {
+        abort_unless($commercialDocument->document_type === CommercialDocument::TYPE_INVOICE, 404);
+        $validated = $request->validate(['amount' => ['nullable', 'numeric', 'min:0.01', 'max:1000000000', 'decimal:0,2']]);
+
+        try {
+            $entry = $this->payments->applyCreditAsStaff(
+                $request->user(),
+                $commercialDocument,
+                $validated['amount'] ?? null,
+                $request,
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Credit applied to the invoice.',
+                'data' => [
+                    'operation_reference' => $entry->operation_reference,
+                    'amount' => (string) $entry->amount,
+                    'invoice_payment' => $this->payments->present($commercialDocument->fresh()),
+                ],
+            ]);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        }
+    }
+
     public function confirmCash(Request $request, PaymentTransaction $payment): JsonResponse
     {
         /** @var \App\Models\User $staff */

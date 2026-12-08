@@ -353,6 +353,9 @@ Route::prefix('v1')->group(function () {
             Route::post('/invoices/{commercialDocument}/payment', [CustomerInvoicePaymentController::class, 'pay'])->defaults('type', 'invoice')->middleware('throttle:20,1');
             Route::get('/invoices/{commercialDocument}/payment/verify', [CustomerInvoicePaymentController::class, 'verify'])->defaults('type', 'invoice')->middleware('throttle:30,1');
             Route::post('/invoices/{commercialDocument}/cash-payment', [CustomerInvoicePaymentController::class, 'cash'])->defaults('type', 'invoice')->middleware('throttle:10,1');
+            // Pay from the customer's own available credit balance (the existing
+            // append-only credit ledger; no second wallet).
+            Route::post('/invoices/{commercialDocument}/credit-payment', [CustomerInvoicePaymentController::class, 'credit'])->defaults('type', 'invoice')->middleware('throttle:20,1');
             // Phase 16: verified payment history and receipts for the customer's
             // own account and organisations where financial access is granted.
             Route::get('/payments', [CustomerPaymentController::class, 'index']);
@@ -1159,6 +1162,12 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:commercial_documents.view,financials.view');
             Route::post('/{payment}/confirm-cash', [InvoicePaymentController::class, 'confirmCash'])
                 ->middleware(['permission:financials.payments.confirm_cash', 'throttle:30,1']);
+            // Staff-assisted payments: cash received at the desk, and credit the
+            // payer holds. Each is gated by its own existing permission.
+            Route::post('/invoices/{commercialDocument}/cash-payment', [InvoicePaymentController::class, 'recordCash'])
+                ->middleware(['permission:financials.payments.confirm_cash', 'throttle:20,1']);
+            Route::post('/invoices/{commercialDocument}/credit-payment', [InvoicePaymentController::class, 'applyCredit'])
+                ->middleware(['permission:financials.customer_credit.manage', 'throttle:20,1']);
         });
 
         // Phase 12: event catering and bulk-order administration.

@@ -83,6 +83,16 @@ class CateringPresenter
         $data['timeline'] = $timeline['events'];
         $data['next_step'] = $timeline['next_step'];
 
+        // A settled invoice must never keep asking the customer for the deposit.
+        // The request itself still waits for the staff confirmation step, so the
+        // status is left alone and only the instruction changes.
+        if (! $staff
+            && $catering->status === CateringRequest::STATUS_AWAITING_PAYMENT
+            && $catering->invoice
+            && $this->payments->invoiceOutstandingMinor($catering->invoice) === 0) {
+            $data['next_step'] = 'Your invoice is paid in full. The restaurant will confirm your event shortly.';
+        }
+
         if ($includeFinancials && $catering->invoice) {
             $data['payment_schedule'] = $this->schedules->summary($catering->invoice);
         }
@@ -152,6 +162,7 @@ class CateringPresenter
         // An invoice's authoritative balance comes from the allocation ledger, so
         // the customer sees the same amounts the payment services enforce.
         if ($includeFinancials && $document->document_type === \App\Models\CommercialDocument::TYPE_INVOICE) {
+            $data['id'] = $document->id;
             $summary = $this->payments->summaryForDocument($document);
             $data['payment_summary'] = [
                 'invoice_total' => $summary['invoice_total'],
@@ -169,6 +180,9 @@ class CateringPresenter
                     'reversal' => $payment['reversal'] ?? null,
                 ])->values(),
             ];
+            // The customer pays this invoice with the same payment service and
+            // canonical allocation ledger used everywhere else.
+            $data['invoice_payment'] = app(CustomerInvoicePaymentService::class)->present($document);
         }
 
         return $data;

@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 export type AdminInvoiceReceipt = {
   transaction_reference: string;
   provider: string | null;
@@ -18,27 +20,40 @@ export type AdminInvoicePayment = {
   outstanding_amount: string;
   payment_state: string;
   fully_paid: boolean;
+  wallet_credit_available?: string;
+  wallet_available?: boolean;
   payments: AdminInvoiceReceipt[];
+  credit_applications?: { operation_reference: string; amount: string; currency: string; reason: string; applied_by: string | null; applied_at: string | null }[];
   pending_cash: { id: number; transaction_reference: string; amount: string; currency: string; status: string; requested_at: string | null }[];
 };
 
 /**
  * Staff view of one invoice's payment state, read from the canonical allocation
  * ledger. Pending cash is confirmed here only by staff holding the existing
- * `financials.payments.confirm_cash` permission; the customer can never confirm.
+ * `financials.payments.confirm_cash` permission; credit is applied only with
+ * `financials.customer_credit.manage`; the customer can never do either.
  */
 export default function InvoicePaymentPanel({
   payment,
   canConfirmCash,
+  canManageCredit,
   busy,
   onConfirmCash,
+  onRecordCash,
+  onApplyCredit,
 }: {
   payment: AdminInvoicePayment;
   canConfirmCash: boolean;
+  canManageCredit: boolean;
   busy: boolean;
   onConfirmCash: (paymentId: number) => Promise<void>;
+  onRecordCash: (amount: string) => Promise<void>;
+  onApplyCredit: (amount: string) => Promise<void>;
 }) {
   const latest = payment.payments[0];
+  const [cashAmount, setCashAmount] = useState(payment.outstanding_amount);
+  const [creditAmount, setCreditAmount] = useState(payment.outstanding_amount);
+  const wallet = payment.wallet_credit_available ?? "0.00";
 
   return (
     <div className="mt-5 border-t pt-4" style={{ borderColor: "var(--color-border)" }}>
@@ -92,6 +107,77 @@ export default function InvoicePaymentPanel({
                 <span className="text-xs text-[var(--color-text-secondary)]">Cash confirmation requires financial permission.</span>
               )}
             </div>
+          ))}
+        </div>
+      )}
+
+      {!payment.fully_paid && (canConfirmCash || canManageCredit) && (
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          {canConfirmCash && (
+            <div className="rounded-xl border p-3" style={{ borderColor: "var(--color-border)" }}>
+              <p className="text-sm font-semibold">Record cash received</p>
+              <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">For cash handed to staff at the desk. Applied to the invoice immediately.</p>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                max={payment.outstanding_amount}
+                value={cashAmount}
+                onChange={(event) => setCashAmount(event.target.value)}
+                className="mt-2 min-h-10 w-full rounded-lg border bg-[var(--color-input-background)] px-3 text-sm"
+                style={{ borderColor: "var(--color-border)" }}
+                aria-label="Cash amount received"
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onRecordCash(cashAmount)}
+                className="mt-2 min-h-9 rounded-lg bg-[var(--color-accent)] px-3 text-sm font-bold text-white disabled:opacity-50"
+              >
+                Record cash
+              </button>
+            </div>
+          )}
+          {canManageCredit && (
+            <div className="rounded-xl border p-3" style={{ borderColor: "var(--color-border)" }}>
+              <p className="text-sm font-semibold">Apply payer credit</p>
+              <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
+                Available credit: {payment.currency} {wallet}.
+              </p>
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                max={payment.outstanding_amount}
+                value={creditAmount}
+                onChange={(event) => setCreditAmount(event.target.value)}
+                className="mt-2 min-h-10 w-full rounded-lg border bg-[var(--color-input-background)] px-3 text-sm"
+                style={{ borderColor: "var(--color-border)" }}
+                aria-label="Credit amount to apply"
+              />
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onApplyCredit(creditAmount)}
+                className="mt-2 min-h-9 rounded-lg border px-3 text-sm font-bold disabled:opacity-50"
+                style={{ borderColor: "var(--color-border)" }}
+              >
+                Apply credit
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {(payment.credit_applications?.length ?? 0) > 0 && (
+        <div className="mt-3 space-y-1 text-sm">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Credit applied</p>
+          {payment.credit_applications!.map((entry) => (
+            <p key={entry.operation_reference} className="text-[var(--color-text-secondary)]">
+              {entry.currency} {entry.amount}
+              {entry.applied_by ? ` · ${entry.applied_by}` : ""}
+              {entry.applied_at ? ` · ${new Date(entry.applied_at).toLocaleString()}` : ""}
+            </p>
           ))}
         </div>
       )}
