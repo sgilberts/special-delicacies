@@ -159,6 +159,8 @@ Route::prefix('v1')->group(function () {
     Route::get('/catering/options', [CateringController::class, 'options'])->middleware('throttle:60,1');
     Route::post('/catering/requests', [CateringController::class, 'store'])->middleware('throttle:10,1');
     Route::post('/catering/lookup', [CateringController::class, 'lookup'])->middleware('throttle:20,1');
+    // Public tracking link carried by the catering e-mails: reference + phone.
+    Route::post('/catering/track', [CateringController::class, 'track'])->middleware('throttle:20,1');
     Route::post('/catering/requests/{reference}/claim', [CateringController::class, 'claim'])->middleware('throttle:10,1');
 
     // Phase 15: public table, seating-area and whole-venue reservations.

@@ -175,13 +175,14 @@ class NotificationService
     private function sendEmail(CustomerNotification $notification): string
     {
         $subject = 'Special Delicacies — '.$notification->title;
+        $link = $notification->action_path
+            ? rtrim((string) config('app.frontend_url', config('app.url')), '/').$notification->action_path
+            : null;
         $lines = array_filter([
             $notification->title.'.',
             $notification->body,
             $notification->subject_reference ? 'Reference: '.$notification->subject_reference : null,
-            $notification->action_path
-                ? 'View: '.rtrim((string) config('app.frontend_url', config('app.url')), '/').$notification->action_path
-                : null,
+            $link ? $this->linkLabel($notification, (string) $notification->action_path).': '.$link : null,
             '',
             'Special Delicacies',
         ]);
@@ -199,6 +200,22 @@ class NotificationService
 
             return NotificationDelivery::STATUS_FAILED;
         }
+    }
+
+    /**
+     * The e-mail action link is labelled by destination, so a guest knows the
+     * link opens the public catering tracking page and a signed-in customer
+     * knows it opens their account.
+     */
+    private function linkLabel(CustomerNotification $notification, string $actionPath): string
+    {
+        if ($notification->category === CustomerNotification::CATEGORY_CATERING) {
+            return str_starts_with($actionPath, LifecycleNotifier::CATERING_TRACKING_PATH)
+                ? 'Track Catering Enquiry'
+                : 'View your catering request';
+        }
+
+        return 'View';
     }
 
     /**

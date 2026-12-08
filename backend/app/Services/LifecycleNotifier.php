@@ -68,7 +68,23 @@ class LifecycleNotifier
         ProductionJob::STATUS_PACKAGED => 'Your order is packed',
     ];
 
+    /** Public catering tracking route carried by guest e-mails. */
+    public const CATERING_TRACKING_PATH = '/track-catering-enquiry';
+
     public function __construct(private readonly NotificationService $notifications) {}
+
+    /**
+     * The public tracking path for a guest enquiry. The reference and the
+     * contact phone number are the two secrets the tracking page validates
+     * against, so both travel as encoded query parameters.
+     */
+    public static function cateringTrackingPath(CateringRequest $catering): string
+    {
+        return self::CATERING_TRACKING_PATH.'?'.http_build_query([
+            'reference' => (string) $catering->reference,
+            'phone' => (string) $catering->contact_phone,
+        ], '', '&', PHP_QUERY_RFC3986);
+    }
 
     public function orderStatusChanged(Order $order, string $previous): void
     {
@@ -111,9 +127,12 @@ class LifecycleNotifier
             'body' => $to ? (TrackingTimeline::CATERING_NEXT_STEPS[$to] ?? null) : null,
             'subject' => $catering,
             'reference' => $catering->reference,
+            // A guest has no account to sign in to, so the public tracking page
+            // receives both the enquiry reference and the contact number the
+            // enquiry was submitted with. The backend re-validates the pair.
             'action_path' => $isCustomer
                 ? '/account/catering/'.urlencode((string) $catering->reference)
-                : '/catering/track?reference='.urlencode((string) $catering->reference),
+                : self::cateringTrackingPath($catering),
             'customer_id' => $catering->customer_id,
             'email' => $catering->contact_email,
             'phone' => $catering->contact_phone,

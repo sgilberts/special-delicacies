@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, FileText, Receipt } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { useCustomerFinancialRealtime, useCustomerId } from "@/hooks/useCustomerFinancialRealtime";
 import PageHeader from "@/components/public/PageHeader";
 
 type Doc = { id: number; document_number: string; document_type: "quotation" | "invoice"; status: string; issue_date: string | null; expiry_date: string | null; total: string; currency: string; organisation: { name: string } | null };
@@ -17,6 +18,18 @@ export default function CustomerDocumentsPage() {
       .then(response => setDocuments(response.data.data))
       .catch(() => setError("We could not load your documents. Please sign in again."));
   }, [type]);
+
+  // A committed payment patches the affected row only; the list keeps its
+  // order, the selected tab and the customer's scroll position.
+  const customerId = useCustomerId();
+  useCustomerFinancialRealtime(customerId, {
+    onDocument: (event) => {
+      const resource = event.kind === "quotation" ? "quotations" : "invoices";
+      customerApi.get<{ data: Doc }>(`/customer/${resource}/${event.document_id}`)
+        .then(response => setDocuments(current => current.map(doc => (doc.id === event.document_id ? { ...doc, ...response.data.data } : doc))))
+        .catch(() => undefined);
+    },
+  });
 
   return (
     <div>

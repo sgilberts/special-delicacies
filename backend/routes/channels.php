@@ -111,6 +111,15 @@ Broadcast::channel('financials', function (User $user) {
     return $user->is_active && $user->hasPermission('financials.view');
 });
 
+// Customer-scoped financial channel. Only the signed-in customer may listen to
+// their own document and wallet updates; staff use the `financials` channel and
+// an anonymous visitor is never authorised.
+Broadcast::channel('customer.{id}', function ($user, int $id) {
+    return $user instanceof \App\Models\Customer
+        && $user->is_active
+        && (int) $user->id === $id;
+});
+
 Broadcast::channel('orders', function (User $user) {
     return $user->is_active && $user->hasPermission('orders.view');
 });

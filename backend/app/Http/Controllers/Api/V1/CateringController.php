@@ -78,6 +78,30 @@ class CateringController extends Controller
         return response()->json(['success' => true, 'data' => $this->presenter->present($catering, 'public')]);
     }
 
+    /**
+     * Public tracking link target: the enquiry reference plus the phone number
+     * the enquiry was submitted with. The backend validates both, so a link can
+     * never be re-pointed at another customer's enquiry from the browser.
+     */
+    public function track(Request $request): JsonResponse
+    {
+        $validator = Validator::make($request->all(), [
+            'reference' => ['required', 'string', 'max:40'],
+            'phone' => ['required', 'string', 'max:32'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+
+        try {
+            $catering = $this->requests->lookupByPhone($validator->validated()['reference'], $validator->validated()['phone']);
+        } catch (DomainException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 404);
+        }
+
+        return response()->json(['success' => true, 'data' => $this->presenter->present($catering, 'public')]);
+    }
+
     public function claim(Request $request, string $reference): JsonResponse
     {
         $validator = Validator::make($request->all(), [

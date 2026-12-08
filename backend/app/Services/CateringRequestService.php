@@ -14,6 +14,7 @@ use DomainException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Phase 12 — catering request intake and staff review.
@@ -173,6 +174,39 @@ class CateringRequestService
         $catering = CateringRequest::query()->with(['items', 'quotation.lines'])->where('reference', trim($reference))->first();
         if (! $catering || ! hash_equals(mb_strtolower($catering->contact_email), mb_strtolower(trim($email)))) {
             throw new DomainException('No catering request matches that reference and email address.');
+        }
+
+        return $catering;
+    }
+
+    /**
+     * Public secure lookup for the tracking link a guest receives by e-mail:
+     * reference + the phone number the enquiry was submitted with.
+     *
+     * The number is normalised through the existing Ghanaian phone rules and
+     * compared with the stored contact number, so a reformatted number still
+     * matches its own enquiry while another customer's number never does. The
+     * failure message is deliberately identical for an unknown reference and a
+     * mismatched number.
+     */
+    public function lookupByPhone(string $reference, string $phone): CateringRequest
+    {
+        $catering = CateringRequest::query()->with(['items', 'quotation.lines'])->where('reference', trim($reference))->first();
+        $stored = trim((string) $catering?->contact_phone);
+        $mismatch = new DomainException('No catering request matches that reference and phone number.');
+
+        if (! $catering || $stored === '') {
+            throw $mismatch;
+        }
+
+        try {
+            $normalized = GhanaPhoneNumber::normalize($phone);
+        } catch (ValidationException) {
+            throw $mismatch;
+        }
+
+        if (! GhanaPhoneNumber::sameNumber($stored, $normalized)) {
+            throw $mismatch;
         }
 
         return $catering;

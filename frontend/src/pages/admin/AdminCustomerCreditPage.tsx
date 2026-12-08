@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
+import echo from "@/lib/echo";
 import { useAuth } from "@/app/providers/useAuth";
 import StaffDepositPanel from "@/components/admin/StaffDepositPanel";
 import { globalLoadErrorVisible, httpStatusOf, sectionFailureState, showsEmptyState, type SectionLoadState } from "@/lib/sectionLoad";
@@ -93,6 +94,33 @@ export default function AdminCustomerCreditPage() {
   }, [canViewCredit, canViewDeposits]);
 
   useEffect(() => { void refresh(); }, [refresh]);
+
+  // Re-read only the two collections a committed payment actually changes. The
+  // invoice register is patched from the event itself, so the page, its search
+  // state and the selected record all survive an update from another session.
+  const refreshCreditCollections = useCallback(async () => {
+    if (!canViewCredit) return;
+    const [balancesResponse, ledgerResponse] = await Promise.all([
+      api.get<Response<Balance>>("/admin/customer-credit/balances").catch(() => null),
+      api.get<Response<LedgerEntry>>("/admin/customer-credit/ledger", { params: { per_page: 50 } }).catch(() => null),
+    ]);
+    if (balancesResponse) setBalances(balancesResponse.data.data);
+    if (ledgerResponse) setLedger(ledgerResponse.data.data);
+  }, [canViewCredit]);
+
+  useEffect(() => {
+    const channel = echo.private("financials");
+    const onDocument = (payload: { document?: { id: number; payment_state: string; settled_amount: string; outstanding_balance: string } }) => {
+      const incoming = payload.document;
+      if (!incoming) return;
+      setInvoices((current) => current.map((item) => (item.id === incoming.id
+        ? { ...item, payment_summary: { ...item.payment_summary, outstanding_balance: incoming.outstanding_balance } }
+        : item)));
+      void refreshCreditCollections();
+    };
+    channel.listen(".document.updated", onDocument);
+    return () => { channel.stopListening(".document.updated", onDocument); echo.leave("financials"); };
+  }, [refreshCreditCollections]);
 
   async function mutate(path: string, payload: Record<string, unknown>, confirmation: string) {
     if (!window.confirm(confirmation)) return;

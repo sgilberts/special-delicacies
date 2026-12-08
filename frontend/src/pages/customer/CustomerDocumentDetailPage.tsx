@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Printer } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { useCustomerFinancialRealtime, useCustomerId } from "@/hooks/useCustomerFinancialRealtime";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 import PageHeader from "@/components/public/PageHeader";
@@ -23,7 +24,7 @@ export default function CustomerDocumentDetailPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     try {
       const [docResponse, historyResponse] = await Promise.all([
         customerApi.get<{ data: Document }>(`/customer/${resource}/${documentId}`),
@@ -35,8 +36,19 @@ export default function CustomerDocumentDetailPage() {
         setSchedule(scheduleResponse?.data.data ?? null);
       } else setSchedule(null);
     } catch { setError("This document is unavailable for your account."); }
-  }
-  useEffect(() => { void load(); }, [documentId, resource]);
+  }, [documentId, resource, isQuotation]);
+  useEffect(() => { void load(); }, [load]);
+
+  // A payment or credit application committed elsewhere re-reads only this
+  // document (and its own schedule) and patches the open screen in place: the
+  // customer stays where they are, with nothing reloaded or remounted.
+  const customerId = useCustomerId();
+  useCustomerFinancialRealtime(customerId, {
+    onDocument: (event) => {
+      if (event.document_id !== Number(documentId)) return;
+      void load();
+    },
+  });
 
   async function respond(action: "accept" | "decline") {
     setBusy(true); setError("");

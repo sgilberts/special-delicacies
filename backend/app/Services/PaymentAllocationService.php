@@ -326,6 +326,17 @@ class PaymentAllocationService
             }
         }
 
+        // Broadcast after the commit: only a newly created operation moved money,
+        // so an idempotent replay never produces a second event.
+        if ($operation->wasRecentlyCreated) {
+            $realtime = app(FinancialRealtime::class);
+            foreach ($operation->allocations as $allocation) {
+                if ($allocation->commercialDocument !== null) {
+                    $realtime->documentChanged($allocation->commercialDocument);
+                }
+            }
+        }
+
         return $this->operationData($operation, true);
     }
 
@@ -365,6 +376,13 @@ class PaymentAllocationService
                 'reversed_at' => $now,
             ]);
         }, 3);
+
+        if ($reversal->wasRecentlyCreated) {
+            $reversedDocument = CommercialDocument::query()->find($allocation->commercial_document_id);
+            if ($reversedDocument !== null) {
+                app(FinancialRealtime::class)->documentChanged($reversedDocument);
+            }
+        }
 
         return [
             'id' => $reversal->id,

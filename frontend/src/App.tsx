@@ -12,6 +12,7 @@ const PaymentResultPage = lazy(() => import("@/pages/public/PaymentResultPage"))
 const OrderTrackingPage = lazy(() => import("@/pages/public/OrderTrackingPage"));
 const CateringRequestPage = lazy(() => import("@/pages/public/CateringRequestPage"));
 const CateringTrackPage = lazy(() => import("@/pages/public/CateringTrackPage"));
+const TrackCateringEnquiryPage = lazy(() => import("@/pages/public/TrackCateringEnquiryPage"));
 const ReservationsPage = lazy(() => import("@/pages/public/ReservationsPage"));
 const ReservationStatusPage = lazy(() => import("@/pages/public/ReservationStatusPage"));
 const CustomerReservationsPage = lazy(() => import("@/pages/customer/CustomerReservationsPage"));
@@ -167,6 +168,8 @@ function App() {
         <Route path="contact" element={<ContactPage />} />
         <Route path="catering" element={<CateringRequestPage />} />
         <Route path="catering/track" element={<CateringTrackPage />} />
+        {/* Public target of the "Track Catering Enquiry" e-mail link. */}
+        <Route path="track-catering-enquiry" element={<TrackCateringEnquiryPage />} />
         <Route path="reservations" element={<ReservationsPage />} />
         <Route path="reservations/:reference" element={<ReservationStatusPage />} />
         <Route path="account/login" element={<CustomerLoginPage />} />
