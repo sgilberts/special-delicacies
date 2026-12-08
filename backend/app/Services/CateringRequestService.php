@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CateringClarificationMessage;
 use App\Models\CateringRequest;
 use App\Models\CateringRequestEvent;
 use App\Models\Customer;
@@ -172,6 +173,8 @@ class CateringRequestService
                 'organisation_id' => $organisation?->id,
             ]);
 
+            $this->broadcastToCustomer($catering);
+
             return ['request' => $catering->fresh(['items']), 'access_token' => $token];
         });
     }
@@ -303,6 +306,19 @@ class CateringRequestService
 
             $locked->forceFill($attributes)->save();
 
+            // A clarification request opens the conversation the customer can
+            // answer, so the question itself is the first message in the thread.
+            if ($action === 'clarify') {
+                $locked->clarifications()->create([
+                    'author_type' => CateringClarificationMessage::AUTHOR_STAFF,
+                    'author_id' => $actor->id,
+                    'author_name' => $actor->name,
+                    'body' => $attributes['clarification_message'],
+                ]);
+            }
+
+            $this->broadcastToCustomer($locked);
+
             $this->recordEvent($locked, 'staff', $actor, $action, $old, $target, $request, array_filter([
                 'message' => $payload['message'] ?? null,
                 'reason' => $payload['reason'] ?? null,
@@ -389,6 +405,23 @@ class CateringRequestService
         } while (CateringRequest::query()->where('reference', $reference)->exists());
 
         return $reference;
+    }
+
+    /**
+     * Tell the signed-in customer's open views that this request changed, so the
+     * catering list and detail pages refresh without a page reload.
+     */
+    private function broadcastToCustomer(CateringRequest $catering): void
+    {
+        if ($catering->customer_id === null) {
+            return;
+        }
+
+        app(CustomerAccountBroadcaster::class)->updated(
+            (int) $catering->customer_id,
+            CustomerAccountBroadcaster::CATERING,
+            (int) $catering->id,
+        );
     }
 
     public function recordEvent(CateringRequest $catering, string $actorType, User|Customer|null $actor, string $action, ?string $from, ?string $to, ?Request $request, ?array $metadata = null): void

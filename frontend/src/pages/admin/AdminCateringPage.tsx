@@ -31,6 +31,7 @@ type CateringRow = {
   organisation: { name: string; reference: string } | null;
   items: Array<{ description: string; quantity: number; notes: string | null }>;
   history: Array<{ action: string; from_status: string | null; to_status: string | null; actor: { type: string; name: string | null }; created_at: string }>;
+  clarifications?: Array<{ id: number; author_type: string; author_name: string | null; body: string; created_at: string }>;
   internal_notes?: string | null;
 };
 
@@ -62,6 +63,7 @@ export default function AdminCateringPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [notes, setNotes] = useState("");
+  const [clarificationReply, setClarificationReply] = useState("");
   const focusedId = useFocusHighlight("request");
 
   const load = useCallback(async () => {
@@ -91,6 +93,7 @@ export default function AdminCateringPage() {
   async function openDetail(row: CateringRow) {
     setSelected(row);
     setMessage("");
+    setClarificationReply("");
     setNotes(row.internal_notes ?? "");
     try {
       const response = await api.get<{ data: CateringRow }>(`/admin/catering/${row.id}`);
@@ -116,6 +119,26 @@ export default function AdminCateringPage() {
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(detail || "That enquiry action could not be completed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendClarificationReply() {
+    if (!selected) return;
+    const body = clarificationReply.trim();
+    if (body.length < 2) { setError("Enter a message before sending."); return; }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await api.post<{ data: CateringRow }>(`/admin/catering/${selected.id}/clarifications`, { message: body });
+      setSelected(response.data.data);
+      setClarificationReply("");
+      setNotice(`Message sent to the customer on ${selected.reference}.`);
+    } catch (err: unknown) {
+      const detail = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(detail || "That message could not be sent.");
     } finally {
       setBusy(false);
     }
@@ -333,6 +356,35 @@ export default function AdminCateringPage() {
                   ))}
                 </ul>
               )}
+            </div>
+
+            <div className="mt-4 rounded-xl border border-[var(--color-border)] p-3">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Clarification conversation</p>
+              {(selected.clarifications ?? []).length === 0 ? (
+                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">No clarification has been exchanged on this enquiry yet.</p>
+              ) : (
+                <ul className="mt-2 space-y-2 text-xs">
+                  {(selected.clarifications ?? []).map((entry) => (
+                    <li key={entry.id} className={`rounded-lg p-2.5 ${entry.author_type === "customer" ? "bg-[var(--accent-bg)]" : "bg-[var(--color-surface-secondary)]"}`}>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
+                        {entry.author_type === "customer" ? `Customer · ${entry.author_name ?? "Customer"}` : `Restaurant · ${entry.author_name ?? "Staff"}`} · {dateLabel(entry.created_at)}
+                      </p>
+                      <p className="mt-0.5 whitespace-pre-line text-[var(--color-text)]">{entry.body}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <textarea
+                value={clarificationReply}
+                onChange={(e) => setClarificationReply(e.target.value)}
+                rows={2}
+                className={`${inputClass} mt-2`}
+                placeholder="Reply to the customer in this thread"
+                aria-label="Reply to the customer"
+              />
+              <button type="button" disabled={busy} onClick={() => void sendClarificationReply()} className={`${buttonSecondary} mt-2`}>
+                Send message
+              </button>
             </div>
 
             <div className="mt-4 space-y-2">

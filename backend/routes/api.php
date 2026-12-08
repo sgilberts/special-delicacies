@@ -254,6 +254,8 @@ Route::prefix('v1')->group(function () {
             Route::get('/catering/{reference}', [CustomerCateringController::class, 'show']);
             Route::post('/catering/{reference}/approve', [CustomerCateringController::class, 'approve'])->middleware('throttle:10,1');
             Route::post('/catering/{reference}/decline', [CustomerCateringController::class, 'decline'])->middleware('throttle:10,1');
+            // The customer's answer to a restaurant clarification.
+            Route::post('/catering/{reference}/clarifications', [CustomerCateringController::class, 'reply'])->middleware('throttle:20,1');
 
             // Phase 13: corporate weekly menus, weekly meal orders and approvals.
             // Corporate-only: a school organisation returns 404 before any
@@ -1170,6 +1172,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/{cateringRequest}', [AdminCateringController::class, 'show'])->middleware($cateringView);
             Route::post('/{cateringRequest}/review', [AdminCateringController::class, 'review'])->middleware('permission:catering.requests.manage');
             Route::post('/{cateringRequest}/clarify', [AdminCateringController::class, 'clarify'])->middleware('permission:catering.requests.manage');
+            Route::post('/{cateringRequest}/clarifications', [AdminCateringController::class, 'clarificationReply'])->middleware(['permission:catering.requests.manage', 'throttle:30,1']);
             Route::post('/{cateringRequest}/decline', [AdminCateringController::class, 'decline'])->middleware('permission:catering.requests.manage');
             Route::post('/{cateringRequest}/link-customer', [AdminCateringController::class, 'linkCustomer'])->middleware(['permission:catering.requests.manage', 'throttle:20,1']);
             Route::patch('/{cateringRequest}/internal', [AdminCateringController::class, 'internal'])->middleware('permission:catering.requests.manage');

@@ -26,7 +26,8 @@ export type DatasetKey =
   | "invoices"
   | "payments"
   | "deposits"
-  | "credit";
+  | "credit"
+  | "catering";
 
 export const DATASET_KEYS: DatasetKey[] = [
   "profile",
@@ -41,10 +42,11 @@ export const DATASET_KEYS: DatasetKey[] = [
   "payments",
   "deposits",
   "credit",
+  "catering",
 ];
 
 /** Datasets the API gates behind full e-mail and telephone verification. */
-export const VERIFIED_ONLY_DATASETS: DatasetKey[] = ["quotations", "invoices", "payments", "deposits", "credit"];
+export const VERIFIED_ONLY_DATASETS: DatasetKey[] = ["quotations", "invoices", "payments", "deposits", "credit", "catering"];
 
 export type DatasetStatus = "idle" | "loading" | "success" | "error";
 
@@ -300,6 +302,7 @@ export class CustomerAccountStore {
       payments: ["payments"],
       deposits: ["deposits"],
       credit: ["credit"],
+      catering: ["catering"],
       loyalty: ["loyalty"],
       notifications: ["notifications"],
     };

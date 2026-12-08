@@ -25,6 +25,7 @@ const ENDPOINTS: Record<DatasetKey, string> = {
   payments: "/customer/payments?per_page=50",
   deposits: "/customer/deposits",
   credit: "/customer/credit",
+  catering: "/customer/catering?per_page=50",
 };
 
 /** One shared store for the signed-in customer, wired to the customer API. */
