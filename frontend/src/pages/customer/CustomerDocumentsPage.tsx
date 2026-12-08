@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { ArrowLeft, FileText, Receipt } from "lucide-react";
+import customerApi from "@/lib/customerApi";
+import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
+import { useCustomerFinancialRealtime, useCustomerId } from "@/hooks/useCustomerFinancialRealtime";
+import PageHeader from "@/components/public/PageHeader";
 
 type Doc = {
   id: number;
@@ -15,6 +20,7 @@ type Doc = {
 };
 
 export default function CustomerDocumentsPage() {
+  const account = useCustomerAccount();
   const [type, setType] = useState<"quotation" | "invoice">("quotation");
   // Both document lists are preloaded at sign-in, so switching tabs is instant.
   const quotations = useCustomerDataset<Doc[]>("quotations");
@@ -25,74 +31,99 @@ export default function CustomerDocumentsPage() {
   const error = active.error;
   const loading = active.status === "loading" && active.data === undefined;
 
+  // A committed payment patches the affected row only; the list keeps its
+  // order, the selected tab and the customer's scroll position.
+  const customerId = useCustomerId();
+  useCustomerFinancialRealtime(customerId, {
+    onDocument: (event) => {
+      const resource = event.kind === "quotation" ? "quotations" : "invoices";
+      const current = (resource === "quotations" ? quotations.data : invoices.data) ?? [];
+      customerApi.get<{ data: Doc }>(`/customer/${resource}/${event.document_id}`)
+        .then((response) => {
+          account.setDataset(resource, current.map((doc) => (doc.id === event.document_id ? { ...doc, ...response.data.data } : doc)));
+        })
+        .catch(() => undefined);
+    },
+  });
+
   return (
-    <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6">
-      <div>
-        <Link to="/account" className="text-sm font-semibold text-[var(--color-accent)]">← Your account</Link>
-        <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">Quotations and invoices</h1>
-        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Issued documents for your customer account and eligible organisation memberships.</p>
-      </div>
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="Quotations and invoices"
+        subtitle="Issued documents for your customer account and eligible organisation memberships."
+        align="start"
+        actions={
+          <Link to="/account" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> Back to account
+          </Link>
+        }
+      />
 
-      <div className="flex gap-2" role="tablist" aria-label="Commercial documents">
-        {(["quotation", "invoice"] as const).map((value) => (
-          <button
-            key={value}
-            role="tab"
-            aria-selected={type === value}
-            onClick={() => setType(value)}
-            className={`min-h-11 rounded-xl border px-4 text-sm font-semibold ${type === value ? "bg-[var(--color-accent)] text-white" : "bg-[var(--color-surface)] text-[var(--color-text)]"}`}
-            style={{ borderColor: "var(--color-border)" }}
-          >
-            {value === "quotation" ? "Quotations" : "Invoices"}
-          </button>
-        ))}
-      </div>
-
-      {restricted && (
-        <p role="status" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-text-secondary)]">
-          Verify both your email address and telephone number to view quotations and invoices.{" "}
-          <Link to="/account" className="font-semibold text-[var(--color-accent)]">Go to verification</Link>.
-        </p>
-      )}
-
-      {error && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">
-          <span>{error}</span>
-          <button type="button" onClick={() => void active.refresh()} className="rounded-lg border border-[var(--color-danger)]/40 px-3 py-1 text-xs font-bold">Retry</button>
+      <div className="sd-container grid gap-4 py-8 sm:py-10">
+        <div className="sd-tabs" role="tablist" aria-label="Commercial documents">
+          {(["quotation", "invoice"] as const).map((value) => {
+            const Icon = value === "quotation" ? FileText : Receipt;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={type === value}
+                onClick={() => setType(value)}
+                className="sd-tab"
+              >
+                <Icon size={15} aria-hidden="true" /> {value === "quotation" ? "Quotations" : "Invoices"}
+              </button>
+            );
+          })}
         </div>
-      )}
 
-      {loading ? (
-        <p className="text-sm text-[var(--color-text-secondary)]">Loading documents…</p>
-      ) : restricted || error ? null : documents.length === 0 ? (
-        <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={{ borderColor: "var(--color-border)" }}>
-          No issued {type === "quotation" ? "quotations" : "invoices"} are available.
-        </p>
-      ) : (
-        <div className="space-y-3">
-          {documents.map((document) => (
-            <Link
-              key={document.id}
-              to={`/account/documents/${document.document_type}/${document.id}`}
-              className="grid gap-2 rounded-xl border bg-[var(--color-surface)] p-4 text-[var(--color-text)] no-underline hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center"
-              style={{ borderColor: "var(--color-border)" }}
-            >
-              <div>
-                <h2 className="font-bold">{document.document_number}</h2>
-                <p className="text-sm text-[var(--color-text-secondary)]">
-                  {document.organisation?.name ? `${document.organisation.name} · ` : ""}
-                  {document.issue_date ? `Issued ${document.issue_date}` : ""}
-                  {document.expiry_date ? ` · Expires ${document.expiry_date}` : ""}
-                </p>
-              </div>
-              <div className="flex items-center justify-between gap-4 sm:justify-end">
-                <span className="rounded-full bg-[var(--color-accent)]/10 px-3 py-1 text-xs font-bold capitalize">{document.status}</span>
-                <span className="font-bold">{document.currency} {document.total}</span>
-              </div>
-            </Link>
-          ))}
-        </div>
-      )}
-    </main>
+        {restricted && (
+          <p role="status" className="sd-inset p-4 text-sm text-[var(--color-text-secondary)]">
+            Verify both your email address and telephone number to view quotations and invoices.{" "}
+            <Link to="/account" className="font-semibold text-[var(--color-accent)]">Go to verification</Link>.
+          </p>
+        )}
+
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
+            <span>{error}</span>
+            <button type="button" onClick={() => void active.refresh()} className="sd-btn sd-btn--ghost sd-btn--sm">Retry</button>
+          </div>
+        )}
+
+        {loading ? (
+          <p className="text-sm text-[var(--color-text-secondary)]">Loading documents…</p>
+        ) : restricted || error ? null : documents.length === 0 ? (
+          <p className="sd-panel text-sm text-[var(--color-text-secondary)]">
+            No issued {type === "quotation" ? "quotations" : "invoices"} are available.
+          </p>
+        ) : (
+          <div className="grid gap-3">
+            {documents.map((document) => (
+              <Link
+                key={document.id}
+                to={`/account/documents/${document.document_type}/${document.id}`}
+                className="sd-card grid gap-2 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center"
+              >
+                <div>
+                  <h2 className="sd-headline-sm font-mono">{document.document_number}</h2>
+                  <p className="sd-body text-[var(--color-text-secondary)]">
+                    {document.organisation?.name ? `${document.organisation.name} · ` : ""}
+                    {document.issue_date ? `Issued ${document.issue_date}` : ""}
+                    {document.expiry_date ? ` · Expires ${document.expiry_date}` : ""}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between gap-4 sm:justify-end">
+                  <span className="sd-chip capitalize">{document.status}</span>
+                  <span className="sd-label-lg font-bold tabular-nums">{document.currency} {document.total}</span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   Building2,
   Calendar,
   Camera,
+  ChevronRight,
   CreditCard,
   FileText,
   GraduationCap,
@@ -19,6 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import CopyButton from "@/components/ui/CopyButton";
@@ -31,7 +33,7 @@ import {
   storeCustomer,
   type CustomerProfileRecord,
 } from "@/lib/customerProfile";
-import { formatCedis, getOrderStatusMeta, getSpiceTileAccent } from "@/lib/hospitality";
+import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import type { OrderRecord } from "@/types/api";
 
 type CustomerProfile = CustomerProfileRecord;
@@ -39,6 +41,7 @@ type CustomerProfile = CustomerProfileRecord;
 type PortalAccess = { corporate: boolean; school: boolean };
 
 const NO_PORTALS: PortalAccess = { corporate: false, school: false };
+
 
 export default function CustomerAccountPage() {
   const navigate = useNavigate();
@@ -185,216 +188,168 @@ export default function CustomerAccountPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-6xl space-y-7 px-4 py-8 md:py-10">
-      {/* Guest Welcome Hero Card */}
-      <div className="relative overflow-hidden rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 sm:p-8 shadow-[var(--shadow-sm)]">
-        <div
-          className="absolute inset-x-0 top-0 h-1.5"
-          style={{ background: "var(--gradient-sunset-spice)" }}
-          aria-hidden="true"
-        />
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <CustomerAvatar src={profile?.profile_photo_url} name={profile?.name} size="lg" />
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">
-                Guest Portal {profile?.reference ? `· ${profile.reference}` : ""}
-              </p>
-              <h1 className="font-display mt-1.5 text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">
-                Welcome, {profile?.name || "Guest"}
-              </h1>
-              <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-[var(--accent-bg)] px-3.5 py-1 text-xs font-bold text-[var(--color-accent)]">
-                <Award size={14} />
-                <span className="tabular-nums">{profile?.loyalty_points ?? 0} Loyalty Points</span>
+    <div>
+      <PageHeader
+        eyebrow={profile?.reference ? `Guest portal · ${profile.reference}` : "Guest portal"}
+        title={`Welcome, ${profile?.name || "Guest"}`}
+        subtitle={`${profile?.loyalty_points ?? 0} loyalty points · Manage your profile, addresses, security and the orders linked to this account.`}
+        align="start"
+        actions={
+          <>
+            <Link to="/delivery" className="sd-btn sd-btn--primary sd-btn--sm">Order delivery</Link>
+            <Link to="/account/notifications" className="sd-btn sd-btn--secondary sd-btn--sm">
+              <Bell size={15} aria-hidden="true" /> Notifications
+            </Link>
+            <button type="button" onClick={() => void logout()} className="sd-btn sd-btn--ghost sd-btn--sm">
+              <LogOut size={15} aria-hidden="true" /> Sign out
+            </button>
+            <CustomerAvatar src={profile?.profile_photo_url} name={profile?.name} size="sm" />
+          </>
+        }
+      />
+
+      <div className="sd-container grid gap-8 py-8 sm:py-10">
+        {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
+        {profileState.error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">Your account details could not be refreshed.</p>}
+
+        <nav aria-label="Account sections">
+          <h2 className="sd-eyebrow mb-3">Account sections</h2>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+            {quickLinks.map(({ to, label, icon: Icon }) => (
+              <Link
+                key={to}
+                to={to}
+                className="sd-card group flex min-h-[84px] flex-col justify-between gap-2 p-4 text-sm font-semibold text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)]"
+              >
+                <Icon size={17} className="text-[var(--color-accent)]" aria-hidden="true" />
+                <span className="flex items-center justify-between gap-2">
+                  {label}
+                  <ChevronRight size={14} className="text-[var(--color-text-secondary)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </nav>
+
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="sd-panel">
+            <h2 className="sd-headline-md">Profile details</h2>
+            <form onSubmit={saveProfile} className="mt-4 grid gap-4">
+              <label className="sd-field">
+                <span className="sd-field-label">Name</span>
+                <input value={name} onChange={(e) => setName(e.target.value)} className="sd-input" />
+              </label>
+              <label className="sd-field">
+                <span className="sd-field-label">Email</span>
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="sd-input" />
+              </label>
+              <label className="sd-field">
+                <span className="sd-field-label">Phone</span>
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} className="sd-input" />
+              </label>
+              <button type="submit" disabled={saving} className="sd-btn sd-btn--primary sm:justify-self-start">
+                {saving ? "Saving…" : "Save profile"}
+              </button>
+            </form>
+          </section>
+
+          <section className="sd-panel" aria-labelledby="profile-image-heading">
+            <div className="flex items-center gap-2">
+              <Camera size={17} className="text-[var(--color-accent)]" aria-hidden="true" />
+              <h2 id="profile-image-heading" className="sd-headline-md">Profile image</h2>
+            </div>
+            <p className="sd-body mt-1 text-[var(--color-text-secondary)]">This image appears beside your account and sign-out controls.</p>
+            <div className="mt-4 flex flex-wrap items-center gap-4">
+              <CustomerAvatar src={avatarPreview || profile?.profile_photo_url} name={profile?.name} size="lg" />
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={chooseAvatar}
+                  className="sr-only"
+                  id="avatar-file"
+                />
+                <label htmlFor="avatar-file" className="sd-btn sd-btn--ghost sd-btn--sm cursor-pointer">
+                  <Camera size={15} aria-hidden="true" /> Choose image
+                </label>
+                {avatarFile && (
+                  <button type="button" onClick={() => void uploadAvatar()} disabled={avatarBusy} className="sd-btn sd-btn--primary sd-btn--sm">
+                    {avatarBusy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : null}
+                    {avatarBusy ? "Uploading…" : "Upload image"}
+                  </button>
+                )}
+                {!avatarFile && profile?.profile_photo_url && (
+                  <button type="button" onClick={() => void removeAvatar()} disabled={avatarBusy} className="sd-btn sd-btn--ghost sd-btn--sm text-[var(--color-danger)]">
+                    <Trash2 size={15} aria-hidden="true" /> Remove
+                  </button>
+                )}
               </div>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link to="/delivery" className="btn-accent !px-5">
-              Order Delivery
-            </Link>
-            <button type="button" onClick={logout} className="btn-ghost">
-              <LogOut className="h-4 w-4" />
-              Sign out
-            </button>
-            <CustomerAvatar
-              src={profile?.profile_photo_url}
-              name={profile?.name}
-              size="sm"
-              className="ml-1"
-            />
-          </div>
+            <p className="mt-3 text-xs text-[var(--color-text-secondary)]">JPG, PNG or WebP · 5 MB maximum · at least 64 × 64 pixels.</p>
+            {avatarNotice && <p role="status" className="mt-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{avatarNotice}</p>}
+            {avatarError && <p role="alert" className="mt-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">{avatarError}</p>}
+          </section>
         </div>
-      </div>
 
-      {/* Colorful Quick-Link Module Tiles */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-        {quickLinks.map((item, idx) => {
-          const tile = getSpiceTileAccent(idx);
-          return (
-            <Link
-              key={item.to}
-              to={item.to}
-              className="pub-card pub-card-hover flex items-center gap-3 p-4 no-underline"
-            >
-              <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border ${tile.bg} ${tile.text} ${tile.border}`}>
-                <item.icon className="h-5 w-5" />
-              </span>
-              <span className="text-xs sm:text-sm font-bold leading-snug text-[var(--color-text)]">{item.label}</span>
-            </Link>
-          );
-        })}
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="pub-card p-6">
-          <h2 className="font-display text-lg font-extrabold text-[var(--color-text)]">Profile details</h2>
-          {notice && (
-            <p className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">
-              {notice}
-            </p>
-          )}
-          <form onSubmit={saveProfile} className="mt-4 space-y-4">
-            <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Name</label>
-              <input value={name} onChange={(e) => setName(e.target.value)} className="pub-input" />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Email</label>
-              <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="pub-input" />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Phone</label>
-              <input value={phone} onChange={(e) => setPhone(e.target.value)} className="pub-input" />
-            </div>
-            <button type="submit" disabled={saving} className="btn-accent">
-              {saving ? "Saving..." : "Save Profile"}
-            </button>
-          </form>
-        </section>
-
-        <section className="pub-card p-6" aria-labelledby="profile-image-heading">
-          <div className="flex items-center gap-2">
-            <Camera className="h-5 w-5 text-[var(--color-accent)]" />
-            <h2 id="profile-image-heading" className="font-display text-lg font-extrabold text-[var(--color-text)]">
-              Profile image
-            </h2>
-          </div>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-            This image appears beside your account and sign-out controls.
-          </p>
-          <div className="mt-4 flex flex-wrap items-center gap-4">
-            <CustomerAvatar
-              src={avatarPreview || profile?.profile_photo_url}
-              name={profile?.name}
-              size="lg"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={fileInput}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                onChange={chooseAvatar}
-                className="sr-only"
-                id="avatar-file"
-              />
-              <label htmlFor="avatar-file" className="btn-ghost cursor-pointer">
-                <Camera className="h-4 w-4" /> Choose image
-              </label>
-              {avatarFile && (
-                <button type="button" onClick={() => void uploadAvatar()} disabled={avatarBusy} className="btn-accent">
-                  {avatarBusy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
-                  {avatarBusy ? "Uploading…" : "Upload image"}
-                </button>
-              )}
-              {!avatarFile && profile?.profile_photo_url && (
-                <button
-                  type="button"
-                  onClick={() => void removeAvatar()}
-                  disabled={avatarBusy}
-                  className="btn-ghost !text-rose-500 !border-rose-500/40"
-                >
-                  <Trash2 className="h-4 w-4" /> Remove
-                </button>
-              )}
-            </div>
-          </div>
-          <p className="mt-3 text-xs text-[var(--color-text-secondary)]">JPG, PNG or WebP · 5 MB maximum · at least 64 × 64 pixels.</p>
-          {avatarNotice && (
-            <p role="status" className="mt-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">
-              {avatarNotice}
-            </p>
-          )}
-          {avatarError && (
-            <p role="alert" className="mt-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm font-medium text-rose-700 dark:text-rose-300">
-              {avatarError}
-            </p>
-          )}
-        </section>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <ChangePasswordPanel />
-        <AccountSecurityPanel
-          accountType="customer"
-          email={profile?.email}
-          phone={profile?.phone}
-          emailVerifiedAt={profile?.email_verified_at}
-          phoneVerifiedAt={profile?.phone_verified_at}
-          onVerified={() => { void profileState.refresh(); }}
-        />
-      </div>
-
-      <CustomerCreditPanel />
-
-      <section className="pub-card p-6">
-        <div className="flex items-center justify-between gap-2 pb-4 border-b border-[var(--color-border)]">
-          <h2 className="font-display text-lg font-extrabold text-[var(--color-text)]">Recent Orders</h2>
-          <Link to="/track-order" className="text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
-            Track order →
-          </Link>
+        <div className="grid gap-6 lg:grid-cols-2">
+          <ChangePasswordPanel />
+          <AccountSecurityPanel
+            accountType="customer"
+            email={profile?.email}
+            phone={profile?.phone}
+            emailVerifiedAt={profile?.email_verified_at}
+            phoneVerifiedAt={profile?.phone_verified_at}
+            onVerified={() => { void profileState.refresh(); }}
+          />
         </div>
-        {orders.length === 0 ? (
-          <p className="mt-4 text-sm text-[var(--color-text-secondary)]">You have not placed any orders yet.</p>
-        ) : (
-          <div className="mt-4 space-y-3">
-            {orders.map((order) => {
-              const statusMeta = getOrderStatusMeta(order.status);
-              return (
-                <div
-                  key={order.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] p-4"
-                >
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <p className="font-display font-bold tabular-nums text-[var(--color-text)]">{order.order_number}</p>
-                      <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${statusMeta.badgeClass}`}>
-                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: statusMeta.dotColor }} />
-                        {statusMeta.label}
-                      </span>
+
+        <div>
+          <h2 className="sd-eyebrow mb-3">Credit</h2>
+          <CustomerCreditPanel />
+        </div>
+
+        <section aria-labelledby="recent-orders-heading">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="recent-orders-heading" className="sd-eyebrow">Your orders</h2>
+            <Link to="/track-order" className="text-sm font-semibold text-[var(--color-accent)]">Track an order →</Link>
+          </div>
+          {orders.length === 0 ? (
+            <p className="sd-panel text-sm text-[var(--color-text-secondary)]">No orders have been linked to this account. Guest orders are not linked automatically.</p>
+          ) : (
+            <div className="grid gap-3">
+              {orders.map((order) => {
+                const statusMeta = getOrderStatusMeta(order.status);
+                return (
+                  <article key={order.id} className="sd-card p-4 sm:p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="sd-headline-sm flex flex-wrap items-center gap-2">
+                          <span className="font-mono tabular-nums">{order.order_number}</span>
+                          <span className="sd-chip px-2 py-0.5 text-[11px] capitalize">{order.order_type.replace("_", " ")}</span>
+                        </h3>
+                        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{new Date(order.created_at).toLocaleString()}</p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1.5">
+                        <p className="font-display text-lg font-bold tabular-nums">{formatCedis(order.total_amount)}</p>
+                        <span className="sd-chip px-2 py-0.5 text-[11px]">{statusMeta.label}</span>
+                      </div>
                     </div>
-                    <p className="mt-0.5 text-xs capitalize text-[var(--color-text-secondary)]">
-                      {order.order_type.replace("_", " ")} · {new Date(order.created_at).toLocaleDateString()}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="tabular-nums font-extrabold text-[var(--color-text)]">
-                      {formatCedis(order.total_amount)}
-                    </span>
-                    <CopyButton value={order.order_number} label="Copy" />
-                    <Link
-                      to={`/track-order?order=${encodeURIComponent(order.order_number)}`}
-                      className="btn-ghost !min-h-9 !px-3.5 !text-xs no-underline"
-                    >
-                      Track
-                    </Link>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
+                    <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">Payment {order.payment_status}</p>
+                    <p className="mt-2 text-sm text-[var(--color-text-secondary)]">{order.items.map((item) => `${item.quantity} × ${item.item_name}`).join(", ")}</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <CopyButton value={order.order_number} label="Copy" />
+                      <Link to={`/track-order?order=${encodeURIComponent(order.order_number)}`} className="sd-btn sd-btn--ghost sd-btn--sm">
+                        Track order
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

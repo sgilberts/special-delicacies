@@ -5,7 +5,7 @@ export default function DietaryChangeLogSection({ entries }: { entries: DietaryC
   return (
     <section className={cardClass} style={borderStyle}>
       <div>
-        <h2 className="text-lg font-bold text-[var(--color-text)]">Dietary change history</h2>
+        <h2 className="sd-headline-md">Dietary change history</h2>
         <p className="text-xs text-[var(--color-text-secondary)]">
           Every dietary change is recorded with who made it. A change does not alter orders already submitted — contact
           the restaurant if an in-flight order is affected.
@@ -15,7 +15,7 @@ export default function DietaryChangeLogSection({ entries }: { entries: DietaryC
       <ul className="space-y-2">
         {entries.length === 0 && <li className="text-sm text-[var(--color-text-secondary)]">No dietary changes recorded yet.</li>}
         {entries.map((entry) => (
-          <li key={entry.id} className="rounded-xl border p-3 text-sm" style={borderStyle}>
+          <li key={entry.id} className="sd-inset p-3 text-sm">
             <p className="font-semibold text-[var(--color-text)]">
               {subjectLabels[entry.subject_type] ?? entry.subject_type}
               {entry.subject_label ? ` · ${entry.subject_label}` : ""} — {actionLabels[entry.action] ?? entry.action}

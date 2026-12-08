@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 import { borderStyle, cardClass, inputClass, labelClass, primaryButtonClass, secondaryButtonClass } from "@/components/school/ui";
 
 type MenuItem = { id: number; name: string; unit_price: string; available_days: number[]; capacity: number | null; is_enabled: boolean; dietary_tags: string[] };
@@ -197,32 +199,39 @@ export default function SchoolNewOrderPage() {
     }
   }
 
-  if (loading) return <main className="px-4 py-8 text-sm text-[var(--color-text-secondary)]">Loading the order form…</main>;
+  if (loading) return <div className="sd-container py-10 text-sm text-[var(--color-text-secondary)]">Loading the order form…</div>;
 
   if (!menu) {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-8">
-        <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={borderStyle}>
+      <div className="sd-container max-w-3xl py-8">
+        <p className="sd-panel text-sm text-[var(--color-text-secondary)]">
           There is no published school menu to order from right now.
         </p>
-        <Link to={`/account/schools/${organisationId}`} className="mt-4 inline-block text-sm font-semibold text-[var(--color-accent)]">← School account</Link>
-      </main>
+        <Link to={`/account/schools/${organisationId}`} className="sd-btn sd-btn--ghost sd-btn--sm mt-4">School account</Link>
+      </div>
     );
   }
 
   return (
-    <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6">
-      <div>
-        <Link to={`/account/schools/${organisationId}/menus`} className="text-sm font-semibold text-[var(--color-accent)]">← Weekly menus</Link>
-        <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">New school meal order</h1>
-        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{menu.title} · {menu.week_start} – {menu.week_end}</p>
-      </div>
+    <div>
+      <PageHeader
+        eyebrow="School meal order"
+        title="New school meal order"
+        subtitle={`${menu.title} · ${menu.week_start} – ${menu.week_end}`}
+        align="start"
+        actions={
+          <Link to={`/account/schools/${organisationId}/menus`} className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> Weekly menus
+          </Link>
+        }
+      />
 
-      {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error}</p>}
+      <div className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
+      {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
 
-      <form onSubmit={submit} className="space-y-5">
+      <form onSubmit={submit} className="grid gap-5">
         <section className={cardClass} style={borderStyle}>
-          <h2 className="text-lg font-bold text-[var(--color-text)]">Service dates</h2>
+          <h2 className="sd-headline-md">Service dates</h2>
           <p className="text-sm text-[var(--color-text-secondary)]">
             Choose each date you need meals. One delivery per date and location; add another delivery only when the
             meals go to a different location that day.
@@ -254,7 +263,7 @@ export default function SchoolNewOrderPage() {
           <section key={occurrence.key} className={cardClass} style={borderStyle}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
-                <h3 className="font-bold text-[var(--color-text)]">{formatDate(occurrence.date)}</h3>
+                <h3 className="sd-headline-sm">{formatDate(occurrence.date)}</h3>
                 <p className="text-xs text-[var(--color-text-secondary)]">
                   {occurrence.fulfilment === "delivery" ? "Delivery" : "Collection from the restaurant"}
                 </p>
@@ -286,7 +295,7 @@ export default function SchoolNewOrderPage() {
               {occurrence.lines.map((line) => {
                 const available = itemsFor(occurrence.date);
                 return (
-                  <div key={line.key} className="grid gap-2 rounded-xl border p-3 sm:grid-cols-2 lg:grid-cols-4" style={borderStyle}>
+                  <div key={line.key} className="sd-inset grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-4">
                     <label className="space-y-1 lg:col-span-2">
                       <span className={labelClass}>Meal</span>
                       <select value={line.menuItemId} onChange={(event) => updateLine(occurrence.key, line.key, { menuItemId: event.target.value })} className={inputClass} style={borderStyle}>
@@ -348,7 +357,7 @@ export default function SchoolNewOrderPage() {
         ))}
 
         <section className={cardClass} style={borderStyle}>
-          <h2 className="text-lg font-bold text-[var(--color-text)]">Contact and review</h2>
+          <h2 className="sd-headline-md">Contact and review</h2>
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="space-y-1">
               <span className={labelClass}>Contact name</span>
@@ -368,7 +377,7 @@ export default function SchoolNewOrderPage() {
             <textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={3} className={`${inputClass} py-3`} style={borderStyle} />
           </label>
 
-          <div className="rounded-xl border p-4 text-sm" style={borderStyle}>
+          <div className="sd-inset p-4 text-sm">
             <div className="flex justify-between"><span>Meals subtotal</span><span className="font-semibold">GH₵ {subtotal.toFixed(2)}</span></div>
             <div className="flex justify-between"><span>Delivery</span><span className="font-semibold">GH₵ {deliveryFee.toFixed(2)}</span></div>
             <div className="mt-2 flex justify-between text-base font-bold"><span>Estimated total</span><span>GH₵ {(subtotal + deliveryFee).toFixed(2)}</span></div>
@@ -378,7 +387,7 @@ export default function SchoolNewOrderPage() {
             </p>
           </div>
 
-          <div className="rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/5 p-4 text-sm text-[var(--color-text)]">
+          <div className="rounded-[var(--radius-md)] border border-[color-mix(in_srgb,var(--accent-saffron)_45%,transparent)] bg-[color-mix(in_srgb,var(--accent-saffron)_10%,var(--color-surface))] p-4 text-sm text-[var(--color-text)]">
             <p className="font-semibold">Dietary and allergy review</p>
             <p className="mt-1 text-[var(--color-text-secondary)]">
               Your school-wide requirements, each class's summary and every student allergy on file are attached to the
@@ -397,6 +406,7 @@ export default function SchoolNewOrderPage() {
           </div>
         </section>
       </form>
-    </main>
+      </div>
+    </div>
   );
 }

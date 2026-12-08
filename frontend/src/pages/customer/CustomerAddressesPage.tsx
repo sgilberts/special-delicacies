@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, MapPin, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { ArrowLeft, MapPin, Plus } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { formatCedis } from "@/lib/hospitality";
 import type { DeliveryZone } from "@/types/api";
+import PageHeader from "@/components/public/PageHeader";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 
 type SavedAddress = {
   id: number;
@@ -17,8 +19,10 @@ type SavedAddress = {
   address_line: string;
   city: string;
   area: string | null;
+  region: string | null;
   delivery_instructions: string | null;
   is_default: boolean;
+  is_active: boolean;
 };
 
 type Profile = { name: string; phone: string; email: string | null };
@@ -28,12 +32,18 @@ const emptyForm = {
   delivery_zone_id: "",
   address_line: "",
   city: "",
+  area: "",
+  region: "",
   contact_name: "",
   contact_phone: "",
   delivery_instructions: "",
+  is_default: false,
 };
 
+type TextField = Exclude<keyof typeof emptyForm, "is_default">;
+
 export default function CustomerAddressesPage() {
+  const confirm = useConfirm();
   const account = useCustomerAccount();
   const addressesState = useCustomerDataset<SavedAddress[]>("addresses");
   const profileState = useCustomerDataset<Profile>("profile");
@@ -104,9 +114,12 @@ export default function CustomerAddressesPage() {
       delivery_zone_id: address.delivery_zone_id ? String(address.delivery_zone_id) : "",
       address_line: address.address_line,
       city: address.city,
+      area: address.area ?? "",
+      region: address.region ?? "",
       contact_name: address.contact_name,
       contact_phone: address.contact_phone,
       delivery_instructions: address.delivery_instructions || "",
+      is_default: address.is_default,
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -121,9 +134,12 @@ export default function CustomerAddressesPage() {
       delivery_zone_id: form.delivery_zone_id ? Number(form.delivery_zone_id) : null,
       address_line: form.address_line.trim(),
       city: form.city.trim(),
+      area: form.area.trim() || null,
+      region: form.region.trim() || null,
       contact_name: form.contact_name.trim(),
       contact_phone: form.contact_phone.trim(),
       delivery_instructions: form.delivery_instructions.trim() || null,
+      is_default: form.is_default,
     };
     try {
       if (editingId) {
@@ -166,6 +182,13 @@ export default function CustomerAddressesPage() {
   }
 
   async function removeAddress(address: SavedAddress) {
+    const confirmed = await confirm({
+      title: "Delete this address?",
+      message: `${address.label} will be removed from your address book.`,
+      confirmLabel: "Delete address",
+      tone: "danger",
+    });
+    if (!confirmed) return;
     setBusy(true);
     setError("");
     try {
@@ -180,137 +203,152 @@ export default function CustomerAddressesPage() {
     }
   }
 
+  async function toggleActive(address: SavedAddress) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await customerApi.patch<{ data: SavedAddress }>(`/customer/addresses/${address.id}`, {
+        is_active: !address.is_active,
+      });
+      const updated = response.data.data;
+      setAddresses(addresses.map((row) => (row.id === updated.id ? updated : row)));
+      setNotice(address.is_active ? "Address deactivated." : "Address activated.");
+    } catch {
+      setError("This address could not be updated.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const text = (key: TextField, label: string, options: { type?: string; required?: boolean; span?: boolean; placeholder?: string } = {}) => (
+    <label className={`sd-field ${options.span ? "sm:col-span-2" : ""}`}>
+      <span className="sd-field-label">{label}</span>
+      <input
+        required={options.required}
+        type={options.type ?? "text"}
+        value={form[key]}
+        placeholder={options.placeholder}
+        onChange={(event) => setForm({ ...form, [key]: event.target.value })}
+        className="sd-input"
+      />
+    </label>
+  );
+
   const selectedZone = zones.find((zone) => String(zone.id) === form.delivery_zone_id);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 md:py-10">
-      <Link to="/account" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
-        <ArrowLeft className="h-4 w-4" /> Back to account
-      </Link>
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="Delivery addresses"
+        subtitle="Saved addresses belong to your customer account. They are never shared with organisations, memberships or staff records."
+        align="start"
+        actions={
+          <Link to="/account" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> Back to account
+          </Link>
+        }
+      />
 
-      <div>
-        <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">Saved Delivery Addresses</h1>
-        <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Store home or office Accra landmarks for faster checkout.</p>
-      </div>
+      <div className="sd-container grid gap-8 py-8 sm:py-10">
+        {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
+        {displayError && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">
+            <span>{displayError}</span>
+            <button type="button" onClick={() => { void load(); void refreshAddresses(); }} className="sd-btn sd-btn--ghost sd-btn--sm">Retry</button>
+          </div>
+        )}
 
-      {notice && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{notice}</p>}
-      {displayError && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm font-semibold text-rose-700 dark:text-rose-300">
-          <span>{displayError}</span>
-          <button type="button" onClick={() => { void load(); void refreshAddresses(); }} className="rounded-lg border border-rose-500/40 px-3 py-1 text-xs font-bold">Retry</button>
-        </div>
-      )}
-
-      {showLoading ? (
-        <p className="text-sm text-[var(--color-text-secondary)]">Loading your addresses…</p>
-      ) : (
-        <div className="grid gap-6 md:grid-cols-2">
-          <form onSubmit={saveAddress} className="pub-card space-y-4 p-5 sm:p-6">
-            <h2 className="font-display font-extrabold text-[var(--color-text)]">{editingId ? "Edit Address" : "Add New Address"}</h2>
-
-            {zones.length === 0 && (
-              <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                No delivery zones are configured yet, so a zone cannot be selected. Please contact the restaurant.
-              </p>
-            )}
-
-            <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Label</label>
-              <input required value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} className="pub-input" />
+        <section aria-labelledby="address-list-heading">
+          <h2 id="address-list-heading" className="sd-eyebrow mb-3">Your addresses</h2>
+          {showLoading ? (
+            <p className="text-sm text-[var(--color-text-secondary)]">Loading your addresses…</p>
+          ) : addresses.length === 0 ? (
+            <p className="sd-panel text-sm text-[var(--color-text-secondary)]">You have not saved an address yet.</p>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {addresses.map((address) => (
+                <article key={address.id} className="sd-card flex flex-col gap-2 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
+                      <MapPin size={16} aria-hidden="true" />
+                    </span>
+                    <h3 className="sd-headline-sm">{address.label}</h3>
+                    {address.is_default && <span className="sd-chip sd-chip--accent">Default</span>}
+                    {!address.is_active && <span className="sd-chip">Inactive</span>}
+                  </div>
+                  <p className="sd-label text-[var(--color-text)]">{address.contact_name} · {address.contact_phone}</p>
+                  <p className="sd-body text-[var(--color-text-secondary)]">
+                    {address.address_line}
+                    {address.area ? `, ${address.area}` : ""}, {address.city}
+                    {address.region ? `, ${address.region}` : ""}
+                    {address.zone_name ? ` · ${address.zone_name}` : ""}
+                  </p>
+                  {address.delivery_instructions && <p className="sd-body text-[var(--color-text-secondary)]">Note: {address.delivery_instructions}</p>}
+                  <div className="mt-auto flex flex-wrap gap-2 pt-3">
+                    <button type="button" onClick={() => editAddress(address)} className="sd-btn sd-btn--secondary sd-btn--sm">Edit</button>
+                    {!address.is_default && <button type="button" disabled={busy} onClick={() => void setDefault(address)} className="sd-btn sd-btn--ghost sd-btn--sm">Set default</button>}
+                    <button type="button" disabled={busy} onClick={() => void toggleActive(address)} className="sd-btn sd-btn--ghost sd-btn--sm">{address.is_active ? "Deactivate" : "Activate"}</button>
+                    <button type="button" disabled={busy} onClick={() => void removeAddress(address)} className="sd-btn sd-btn--ghost sd-btn--sm text-[var(--color-danger)]">Delete</button>
+                  </div>
+                </article>
+              ))}
             </div>
-            <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Delivery Zone</label>
+          )}
+        </section>
+
+        <section className="sd-panel">
+          <h2 className="sd-headline-md">{editingId ? "Edit address" : "Add an address"}</h2>
+          <p className="sd-body mt-1 text-[var(--color-text-secondary)]">Your first address becomes the default automatically.</p>
+
+          {zones.length === 0 && (
+            <p className="sd-inset mt-3 p-3 text-sm text-[var(--color-text-secondary)]">
+              No delivery zones are configured yet, so a zone cannot be selected. Please contact the restaurant.
+            </p>
+          )}
+
+          <form onSubmit={saveAddress} className="mt-5 grid gap-4 sm:grid-cols-2">
+            {text("label", "Label", { required: true, placeholder: "Home, Office…" })}
+            <label className="sd-field">
+              <span className="sd-field-label">Delivery zone</span>
               <select
                 required
                 value={form.delivery_zone_id}
-                onChange={(e) => {
-                  const zone = zones.find((row) => String(row.id) === e.target.value);
-                  setForm({ ...form, delivery_zone_id: e.target.value, city: form.city || zone?.name || "" });
+                onChange={(event) => {
+                  const zone = zones.find((row) => String(row.id) === event.target.value);
+                  setForm({ ...form, delivery_zone_id: event.target.value, city: form.city || zone?.name || "" });
                 }}
-                className="pub-input"
+                className="sd-select"
               >
                 {zones.length === 0 && <option value="">No zones available</option>}
                 {zones.map((zone) => (
                   <option key={zone.id} value={zone.id}>{zone.name} ({formatCedis(zone.delivery_fee)})</option>
                 ))}
               </select>
-              {selectedZone?.description && <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">{selectedZone.description}</p>}
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Street / Landmark</label>
-              <input required value={form.address_line} onChange={(e) => setForm({ ...form, address_line: e.target.value })} placeholder="House 14, Agostino Neto Rd" className="pub-input" />
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">City / Area</label>
-                <input required value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} className="pub-input" />
-              </div>
-              <div>
-                <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Recipient Name</label>
-                <input required value={form.contact_name} onChange={(e) => setForm({ ...form, contact_name: e.target.value })} className="pub-input" />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Recipient Telephone</label>
-              <input required value={form.contact_phone} onChange={(e) => setForm({ ...form, contact_phone: e.target.value })} placeholder="+233 24 400 0001" className="pub-input" />
-            </div>
-            <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Rider Instructions</label>
-              <input value={form.delivery_instructions} onChange={(e) => setForm({ ...form, delivery_instructions: e.target.value })} placeholder="Call at security gate" className="pub-input" />
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <button type="submit" disabled={busy || zones.length === 0} className="btn-accent">
-                <Plus className="h-4 w-4" /> {busy ? "Saving..." : editingId ? "Save Changes" : "Save Address"}
+              {selectedZone?.description && <span className="mt-1 text-[11px] text-[var(--color-text-secondary)]">{selectedZone.description}</span>}
+            </label>
+            {text("contact_name", "Recipient name", { required: true })}
+            {text("contact_phone", "Contact telephone", { required: true, type: "tel" })}
+            {text("city", "City", { required: true })}
+            {text("address_line", "Address details", { required: true, span: true, placeholder: "House 14, Agostino Neto Rd" })}
+            {text("area", "Area / locality")}
+            {text("region", "Region")}
+            {text("delivery_instructions", "Delivery instructions", { span: true, placeholder: "Call at security gate" })}
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-[var(--color-text)] sm:col-span-2">
+              <input type="checkbox" checked={form.is_default} onChange={(event) => setForm({ ...form, is_default: event.target.checked })} className="h-4 w-4 accent-[var(--color-accent)]" />
+              Use as my default address
+            </label>
+            <div className="flex flex-wrap gap-2 sm:col-span-2">
+              <button disabled={busy || zones.length === 0} className="sd-btn sd-btn--primary">
+                <Plus size={16} aria-hidden="true" />
+                {busy ? "Saving…" : editingId ? "Save address" : "Add address"}
               </button>
-              {editingId && (
-                <button type="button" onClick={resetForm} className="rounded-xl border border-[var(--color-border)] px-4 text-sm font-bold text-[var(--color-text)]">Cancel</button>
-              )}
+              {editingId !== null && <button type="button" onClick={resetForm} className="sd-btn sd-btn--secondary">Cancel</button>}
             </div>
           </form>
-
-          <div className="space-y-3">
-            {addresses.length === 0 ? (
-              <div className="pub-card p-8 text-center">
-                <MapPin className="mx-auto h-8 w-8 text-[var(--color-accent)]" />
-                <p className="mt-2 text-sm font-bold text-[var(--color-text)]">No saved addresses yet</p>
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Add one using the form to speed up delivery checkout.</p>
-              </div>
-            ) : (
-              addresses.map((addr) => (
-                <div key={addr.id} className="pub-card flex items-start justify-between gap-3 p-4">
-                  <div className="flex gap-3">
-                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--accent-bg)] text-[var(--color-accent)]">
-                      <MapPin className="h-5 w-5" />
-                    </span>
-                    <div>
-                      <p className="font-display font-bold text-[var(--color-text)]">
-                        {addr.label} · {addr.zone_name || addr.city}
-                        {addr.is_default && <span className="ml-2 rounded-full bg-[var(--accent-bg)] px-2 py-0.5 text-[10px] font-bold uppercase text-[var(--color-accent)]">Default</span>}
-                      </p>
-                      <p className="text-sm text-[var(--color-text-secondary)]">{addr.address_line}, {addr.city}</p>
-                      <p className="mt-0.5 text-[11px] text-[var(--color-text-secondary)]">{addr.contact_name} · {addr.contact_phone}</p>
-                      {addr.delivery_instructions && <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{addr.delivery_instructions}</p>}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 flex-col gap-1">
-                    {!addr.is_default && (
-                      <button type="button" disabled={busy} onClick={() => void setDefault(addr)} title="Set as default" className="rounded-xl p-2 text-[var(--color-text-secondary)] hover:bg-[var(--accent-bg)] hover:text-[var(--color-accent)]">
-                        <Star className="h-4 w-4" />
-                      </button>
-                    )}
-                    <button type="button" disabled={busy} onClick={() => editAddress(addr)} title="Edit address" className="rounded-xl p-2 text-[var(--color-text-secondary)] hover:bg-[var(--accent-bg)] hover:text-[var(--color-accent)]">
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                    <button type="button" disabled={busy} onClick={() => void removeAddress(addr)} title="Remove address" className="rounded-xl p-2 text-rose-500 hover:bg-rose-500/10">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
+        </section>
+      </div>
     </div>
   );
 }

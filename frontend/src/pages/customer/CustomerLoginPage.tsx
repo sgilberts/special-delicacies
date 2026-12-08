@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { LoaderCircle, LogIn, Utensils } from "lucide-react";
+import { LogIn, ShieldCheck, Utensils } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import { customerAccount } from "@/lib/customerAccountCache";
 import type { CustomerProfileRecord } from "@/lib/customerProfile";
@@ -54,12 +54,10 @@ export default function CustomerLoginPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md px-4 py-10 md:py-14">
-      <div className="pub-card overflow-hidden shadow-[var(--shadow)]">
-        <div className="relative h-28 w-full overflow-hidden bg-[#1B1410]">
-          <img src="/images/hero-jollof.jpg" alt="" className="h-full w-full object-cover opacity-55" />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-black/25" />
-          <div className="absolute bottom-4 left-6 flex items-center gap-2.5 text-white">
+    <div className="sd-container grid min-h-[72vh] place-items-center py-10 sm:py-16">
+      <div className="w-full max-w-4xl overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-md)] lg:grid lg:grid-cols-[1.05fr_1fr]">
+        <aside className="hidden flex-col justify-between gap-8 bg-[var(--color-primary)] p-10 text-[var(--color-on-primary)] lg:flex">
+          <span className="flex items-center gap-2.5">
             {brandLogo ? (
               <img
                 src={brandLogo}
@@ -67,86 +65,60 @@ export default function CustomerLoginPage() {
                 className="h-9 w-9 shrink-0 rounded-xl border border-white/25 bg-white/95 object-contain p-1"
               />
             ) : (
-              <span className="grid h-9 w-9 place-items-center rounded-xl" style={{ background: "var(--gradient-sunset-spice)" }}>
-                <Utensils size={16} />
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--color-on-primary)_16%,transparent)]">
+                <Utensils size={16} aria-hidden="true" />
               </span>
             )}
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#F5D293]">Guest Portal</p>
-              <p className="font-display text-sm font-extrabold">{content.restaurant_name}</p>
-            </div>
+            <span className="sd-eyebrow text-[var(--color-on-primary)] opacity-80">{content.restaurant_name}</span>
+          </span>
+          <div>
+            <h2 className="sd-headline-lg">Your table, your orders, your history — all in one place.</h2>
+            <p className="sd-body mt-3 text-[color-mix(in_srgb,var(--color-on-primary)_78%,transparent)]">
+              Sign in to track deliveries, review receipts, manage reservations and keep your organisation meals moving.
+            </p>
           </div>
-        </div>
-
-        <div className="p-6 sm:p-8">
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">
-            Welcome back
-          </h1>
-          <p className="mt-1.5 text-sm text-[var(--color-text-secondary)]">
-            Manage orders, table reservations, deposits, loyalty rewards, and corporate meal plans.
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color-mix(in_srgb,var(--color-on-primary)_70%,transparent)]">
+            <ShieldCheck size={15} aria-hidden="true" /> Secure customer access
           </p>
+        </aside>
+
+        <section className="p-6 sm:p-9">
+          <span className="sd-eyebrow">Customer sign in</span>
+          <h1 className="sd-headline-lg mt-2">Welcome back</h1>
+          <p className="sd-body mt-2 text-[var(--color-text-secondary)]">Use your email address or telephone number to continue.</p>
 
           {error && (
-            <p role="alert" className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm font-medium text-rose-700 dark:text-rose-300">
+            <p role="alert" className="mt-4 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">
               {error}
             </p>
           )}
 
           <form onSubmit={submit} className="mt-6 space-y-4">
-            <div>
-              <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                Email or phone number
-              </label>
-              <input
-                required
-                type="text"
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="you@example.com or +233XXXXXXXXX"
-                className="pub-input"
-              />
-            </div>
-
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  Password
-                </label>
-                <Link to="/account/password/forgot" className="text-xs font-bold no-underline hover:underline text-[var(--color-accent)]">
-                  Forgot password?
-                </Link>
-              </div>
-              <PasswordInput
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="pub-input"
-              />
-            </div>
-
-            <label className="flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
-              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-[var(--color-accent)]" />
-              Keep me signed in on this device
+            <label className="sd-field">
+              <span className="sd-field-label">Email or telephone number</span>
+              <input required autoComplete="username" value={identifier} onChange={e => setIdentifier(e.target.value)} className="sd-input" />
             </label>
-
-            <button
-              type="submit"
-              disabled={busy}
-              className="btn-accent w-full"
-            >
-              {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
-              {busy ? "Signing in..." : "Sign In"}
+            <label className="sd-field">
+              <span className="sd-field-label">Password</span>
+              <PasswordInput required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className="sd-input" />
+            </label>
+            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-[var(--color-text)]">
+              <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
+              Remember me on this device
+            </label>
+            <button disabled={busy} className="sd-btn sd-btn--primary sd-btn--block">
+              <LogIn size={16} aria-hidden="true" />
+              {busy ? "Signing in…" : "Sign in"}
             </button>
           </form>
 
-          <p className="mt-6 text-center text-sm text-[var(--color-text-secondary)]">
-            New to Special Delicacies?{" "}
-            <Link to="/account/register" className="font-bold no-underline hover:underline text-[var(--color-accent)]">
-              Create an account
-            </Link>
-          </p>
-        </div>
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm">
+            <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/account/password/forgot">Forgot password?</Link>
+            <span className="text-[var(--color-text-secondary)]">
+              New here? <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/account/register">Create an account</Link>
+            </span>
+          </div>
+        </section>
       </div>
     </div>
   );

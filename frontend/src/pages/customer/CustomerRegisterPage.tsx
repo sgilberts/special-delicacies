@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { LoaderCircle, UserPlus } from "lucide-react";
+import { UserPlus } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import { customerAccount } from "@/lib/customerAccountCache";
 import type { CustomerProfileRecord } from "@/lib/customerProfile";
@@ -48,73 +48,51 @@ export default function CustomerRegisterPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md px-4 py-10 md:py-14">
-      <div className="pub-card p-6 sm:p-8 shadow-[var(--shadow)]">
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">
-          Join Special Delicacies
-        </p>
-        <h1 className="font-display mt-2 text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">
-          Create Guest Account
-        </h1>
-        <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-          Earn loyalty points on every order, track catering quotes, and save Accra delivery addresses.
+    <div className="sd-container grid min-h-[72vh] place-items-center py-10 sm:py-16">
+      <section className="w-full max-w-xl rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-6 shadow-[var(--shadow-md)] sm:p-9">
+        <span className="sd-eyebrow">Customer access</span>
+        <h1 className="sd-headline-lg mt-2">Create your account</h1>
+        <p className="sd-body mt-2 text-[var(--color-text-secondary)]">
+          Save addresses, follow every order and keep your receipts together. Guest checkout remains available if you prefer not to register.
         </p>
 
         {error && (
-          <p role="alert" className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm font-medium text-rose-700 dark:text-rose-300">
+          <p role="alert" className="mt-4 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">
             {error}
           </p>
         )}
 
-        <form onSubmit={submit} className="mt-6 space-y-4">
-          <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-              Full Name
-            </label>
-            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ama Serwaa" className="pub-input" />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-              Telephone Number
-            </label>
-            <input required value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+233244112233" className="pub-input" />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-              Email Address
-            </label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ama@example.com" className="pub-input" />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-              Password
-            </label>
-            <PasswordInput required minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 10 characters" className="pub-input" />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-              Confirm Password
-            </label>
-            <PasswordInput required minLength={10} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter your password" className="pub-input" />
-          </div>
-
-          <button type="submit" disabled={busy} className="btn-accent w-full">
-            {busy ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
-            {busy ? "Creating account..." : "Create Account"}
+        <form onSubmit={submit} className="mt-6 grid gap-4 sm:grid-cols-2">
+          <label className="sd-field sm:col-span-2">
+            <span className="sd-field-label">Full name</span>
+            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ama Serwaa" className="sd-input" />
+          </label>
+          <label className="sd-field sm:col-span-2">
+            <span className="sd-field-label">Telephone number</span>
+            <input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+233244112233" className="sd-input" />
+          </label>
+          <label className="sd-field sm:col-span-2">
+            <span className="sd-field-label">Email address (optional)</span>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ama@example.com" className="sd-input" />
+          </label>
+          <label className="sd-field">
+            <span className="sd-field-label">Password</span>
+            <PasswordInput required minLength={10} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 10 characters" className="sd-input" />
+          </label>
+          <label className="sd-field">
+            <span className="sd-field-label">Confirm password</span>
+            <PasswordInput required minLength={10} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter your password" className="sd-input" />
+          </label>
+          <button disabled={busy} className="sd-btn sd-btn--primary sd-btn--block mt-1 sm:col-span-2">
+            <UserPlus size={16} aria-hidden="true" />
+            {busy ? "Creating account…" : "Create account"}
           </button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-[var(--color-text-secondary)]">
-          Already registered?{" "}
-          <Link to="/account/login" className="font-bold no-underline hover:underline text-[var(--color-accent)]">
-            Sign in
-          </Link>
+        <p className="sd-body mt-5 text-[var(--color-text-secondary)]">
+          Already registered? <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/account/login">Sign in</Link>
         </p>
-      </div>
+      </section>
     </div>
   );
 }

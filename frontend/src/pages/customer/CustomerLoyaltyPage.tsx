@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Award } from "lucide-react";
+import { ArrowLeft, Coins } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 
 type LoyaltySummary = {
   points_balance: number;
@@ -32,50 +33,61 @@ export default function CustomerLoyaltyPage() {
     });
   }, []);
 
+  const stat = (label: string, value: string) => (
+    <div className="sd-panel">
+      <p className="sd-eyebrow">{label}</p>
+      <p className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[var(--color-text)]">{value}</p>
+    </div>
+  );
+
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 md:py-10">
-      <Link to="/account" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
-        <ArrowLeft className="h-4 w-4" /> Back to account
-      </Link>
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="Loyalty points"
+        subtitle="Points are earned on verified receipts and can be redeemed against future orders."
+        align="start"
+        actions={
+          <Link to="/account" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> Back to account
+          </Link>
+        }
+      />
 
-      <div className="pub-card overflow-hidden p-6 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <span className="grid h-14 w-14 place-items-center rounded-2xl text-white shadow-md" style={{ background: "var(--gradient-sunset-spice)" }}>
-              <Award className="h-7 w-7" />
-            </span>
-            <div>
-              <p className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)]">
-                {summary?.tier || "Member"} Tier
-              </p>
-              <h1 className="font-display tabular-nums text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">
-                {summary?.points_balance ?? 0} Loyalty Points
-              </h1>
+      <div className="sd-container grid gap-6 py-8 sm:py-10">
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {stat("Available points", new Intl.NumberFormat("en-GB").format(summary?.points_balance ?? 0))}
+          {stat("Tier", summary?.tier || "Member")}
+          {stat("Redeemable value", `${summary?.currency || "GH₵"} ${summary?.redeemable_value || "0.00"}`)}
+        </section>
+
+        <section aria-labelledby="loyalty-history-heading">
+          <h2 id="loyalty-history-heading" className="sd-eyebrow mb-3">Points history</h2>
+          {history.length === 0 ? (
+            <div className="sd-panel text-center">
+              <Coins size={26} strokeWidth={1.5} className="mx-auto text-[var(--color-text-secondary)]" aria-hidden="true" />
+              <p className="sd-headline-sm mt-2">No points yet</p>
+              <p className="sd-body mt-1 text-[var(--color-text-secondary)]">Points appear once a payment for one of your orders is verified.</p>
             </div>
-          </div>
-          <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] px-5 py-3 text-right">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Redeemable Value</p>
-            <p className="font-display tabular-nums text-xl font-extrabold text-[var(--color-accent)]">
-              {summary?.currency || "GH₵"} {summary?.redeemable_value || "0.00"}
-            </p>
-          </div>
-        </div>
+          ) : (
+            <ul className="sd-card divide-y divide-[var(--color-border)]">
+              {history.map((entry) => (
+                <li key={entry.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3.5 text-sm sm:px-5">
+                  <span className="min-w-0">
+                    <span className="font-semibold text-[var(--color-text)]">{entry.description || entry.type}</span>
+                    <span className="ml-2 text-xs text-[var(--color-text-secondary)]">{new Date(entry.created_at).toLocaleString()}</span>
+                  </span>
+                  <span className={`font-mono font-bold ${entry.points < 0 ? "text-[var(--color-danger)]" : "text-[var(--color-success)]"}`}>
+                    {entry.points > 0 ? "+" : ""}{entry.points}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <p className="sd-hint">Points are not money and are not part of your customer credit.</p>
       </div>
-
-      <section className="pub-card p-6">
-        <h2 className="font-display text-lg font-extrabold text-[var(--color-text)]">Points Activity</h2>
-        <div className="mt-4 divide-y divide-[var(--color-border)]">
-          {history.map((entry) => (
-            <div key={entry.id} className="flex items-center justify-between py-3.5 text-sm">
-              <div>
-                <p className="font-bold text-[var(--color-text)]">{entry.description}</p>
-                <p className="text-xs text-[var(--color-text-secondary)]">{new Date(entry.created_at).toLocaleDateString()}</p>
-              </div>
-              <span className="tabular-nums font-extrabold text-emerald-600 dark:text-emerald-400">+{entry.points} pts</span>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }

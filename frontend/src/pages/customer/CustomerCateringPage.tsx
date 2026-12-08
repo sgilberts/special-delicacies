@@ -4,6 +4,7 @@ import { AlertCircle, ArrowLeft, Plus, Search } from "lucide-react";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import type { CateringRequestRecord } from "@/types/api";
+import PageHeader from "@/components/public/PageHeader";
 
 const PAGE_SIZE = 10;
 
@@ -61,162 +62,156 @@ export default function CustomerCateringPage() {
   const lastPage = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, lastPage);
   const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
-
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 md:py-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link to="/account" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
-            <ArrowLeft className="h-4 w-4" /> Back to account
-          </Link>
-          <h1 className="font-display mt-2 text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">My Catering Requests</h1>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-            Every catering enquiry on your account, with its quotation, invoice and payment status.
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="Catering & bulk orders"
+        subtitle="Every catering enquiry on your account, with its quotation, invoice and payment status."
+        align="start"
+        actions={
+          <>
+            <Link to="/catering" className="sd-btn sd-btn--primary sd-btn--sm">
+              <Plus size={15} aria-hidden="true" /> New catering request
+            </Link>
+            <Link to="/account" className="sd-btn sd-btn--ghost sd-btn--sm">
+              <ArrowLeft size={15} aria-hidden="true" /> Back to account
+            </Link>
+          </>
+        }
+      />
+
+      <div className="sd-container grid gap-4 py-8 sm:py-10">
+        {restricted && (
+          <p role="status" className="sd-inset p-4 text-sm text-[var(--color-text-secondary)]">
+            Verify both your email address and telephone number to see your catering requests and their financial details.{" "}
+            <Link to="/account" className="font-semibold text-[var(--color-accent)]">Go to verification</Link>.
           </p>
-        </div>
-        <Link to="/catering" className="btn-accent no-underline">
-          <Plus className="h-4 w-4" /> Request Catering
-        </Link>
+        )}
+
+        {error && !restricted && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
+            <span>{error}</span>
+            <button type="button" onClick={() => void refresh()} className="sd-btn sd-btn--ghost sd-btn--sm">Retry</button>
+          </div>
+        )}
+
+        {!restricted && requests.length > 0 && (
+          <div className="flex flex-wrap gap-3">
+            <label className="relative min-w-[220px] flex-1">
+              <span className="sr-only">Search catering requests</span>
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]" aria-hidden="true" />
+              <input
+                value={query}
+                onChange={(event) => { setQuery(event.target.value); setPage(1); }}
+                placeholder="Search by reference, event or venue"
+                className="sd-input pl-9"
+              />
+            </label>
+            <label>
+              <span className="sr-only">Filter by status</span>
+              <select
+                value={statusFilter}
+                onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
+                className="sd-select"
+              >
+                {STATUS_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        )}
+
+        {loading ? (
+          <p role="status" className="text-sm text-[var(--color-text-secondary)]">Loading your catering requests…</p>
+        ) : restricted || error ? null : requests.length === 0 ? (
+          <div className="sd-panel space-y-3 text-center">
+            <p className="sd-headline-md">No catering requests yet</p>
+            <p className="sd-body text-[var(--color-text-secondary)]">When you send us a catering enquiry it will appear here with its quotation and payment status.</p>
+            <Link to="/catering" className="sd-btn sd-btn--primary sm:justify-self-center">
+              <Plus size={15} aria-hidden="true" /> Request catering
+            </Link>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="sd-panel flex items-center gap-3 text-sm text-[var(--color-text-secondary)]">
+            <AlertCircle size={18} className="shrink-0" aria-hidden="true" />
+            <span>No catering requests match that search or status.</span>
+          </div>
+        ) : (
+          <div className="grid gap-3">
+            {visible.map((request) => {
+              const meta = getOrderStatusMeta(request.status);
+              const balance = balanceOf(request);
+              return (
+                <Link
+                  key={request.reference}
+                  to={`/account/catering/${encodeURIComponent(request.reference)}`}
+                  className="sd-card block p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:p-5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="sd-headline-sm">
+                        {request.reference} · {request.event_name || request.event_type || "Catering enquiry"}
+                      </p>
+                      <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
+                        {[request.event_date, request.guest_count ? `${request.guest_count} guests` : null, request.venue_name || request.venue_address]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    </div>
+                    <span className="sd-chip sd-chip--accent">{meta.label}</span>
+                  </div>
+                  <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--color-border)] pt-3 text-xs sm:grid-cols-4">
+                    <div>
+                      <dt className="uppercase tracking-wider text-[var(--color-text-secondary)]">Quotation</dt>
+                      <dd className="font-bold capitalize text-[var(--color-text)]">{request.quotation?.status ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="uppercase tracking-wider text-[var(--color-text-secondary)]">Invoice</dt>
+                      <dd className="font-bold capitalize text-[var(--color-text)]">{request.invoice?.status ?? "—"}</dd>
+                    </div>
+                    <div>
+                      <dt className="uppercase tracking-wider text-[var(--color-text-secondary)]">Payment</dt>
+                      <dd className="font-bold capitalize text-[var(--color-text)]">
+                        {request.invoice?.payment_summary?.payment_state?.replace(/_/g, " ") ?? "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="uppercase tracking-wider text-[var(--color-text-secondary)]">Balance</dt>
+                      <dd className="font-bold tabular-nums text-[var(--color-text)]">{balance ? money(balance) : "—"}</dd>
+                    </div>
+                  </dl>
+                </Link>
+              );
+            })}
+
+            {lastPage > 1 && (
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPage((value) => Math.max(1, value - 1))}
+                  disabled={currentPage === 1}
+                  className="sd-btn sd-btn--ghost sd-btn--sm disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <span className="text-xs font-semibold text-[var(--color-text-secondary)]">
+                  Page {currentPage} of {lastPage}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPage((value) => Math.min(lastPage, value + 1))}
+                  disabled={currentPage === lastPage}
+                  className="sd-btn sd-btn--ghost sd-btn--sm disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
-
-      {restricted && (
-        <p role="status" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm text-[var(--color-text-secondary)]">
-          Verify both your email address and telephone number to see your catering requests and their financial details.{" "}
-          <Link to="/account" className="font-semibold text-[var(--color-accent)]">Go to verification</Link>.
-        </p>
-      )}
-
-      {error && !restricted && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">
-          <span>{error}</span>
-          <button type="button" onClick={() => void refresh()} className="rounded-lg border border-[var(--color-danger)]/40 px-3 py-1 text-xs font-bold">
-            Retry
-          </button>
-        </div>
-      )}
-
-      {!restricted && requests.length > 0 && (
-        <div className="flex flex-wrap gap-3">
-          <label className="relative flex-1 min-w-[220px]">
-            <span className="sr-only">Search catering requests</span>
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]" />
-            <input
-              value={query}
-              onChange={(event) => { setQuery(event.target.value); setPage(1); }}
-              placeholder="Search by reference, event or venue"
-              className="min-h-11 w-full rounded-xl border bg-[var(--color-surface)] pl-9 pr-3 text-sm text-[var(--color-text)]"
-              style={{ borderColor: "var(--color-border)" }}
-            />
-          </label>
-          <label>
-            <span className="sr-only">Filter by status</span>
-            <select
-              value={statusFilter}
-              onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
-              className="min-h-11 rounded-xl border bg-[var(--color-surface)] px-3 text-sm font-semibold text-[var(--color-text)]"
-              style={{ borderColor: "var(--color-border)" }}
-            >
-              {STATUS_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-
-      {loading ? (
-        <p className="text-sm text-[var(--color-text-secondary)]">Loading your catering requests…</p>
-      ) : restricted || error ? null : requests.length === 0 ? (
-        <div className="pub-card space-y-3 p-8 text-center">
-          <p className="font-display text-lg font-bold text-[var(--color-text)]">No catering requests yet</p>
-          <p className="text-sm text-[var(--color-text-secondary)]">
-            When you send us a catering enquiry it will appear here with its quotation and payment status.
-          </p>
-          <Link to="/catering" className="btn-accent inline-flex no-underline">
-            <Plus className="h-4 w-4" /> Request Catering
-          </Link>
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="pub-card flex items-center gap-3 p-6 text-sm text-[var(--color-text-secondary)]">
-          <AlertCircle className="h-5 w-5 shrink-0" />
-          <span>No catering requests match that search or status.</span>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {visible.map((request) => {
-            const meta = getOrderStatusMeta(request.status);
-            const balance = balanceOf(request);
-            return (
-              <Link
-                key={request.reference}
-                to={`/account/catering/${encodeURIComponent(request.reference)}`}
-                className="pub-card pub-card-hover block p-5 no-underline"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="font-display font-bold text-[var(--color-text)]">
-                      {request.reference} · {request.event_name || request.event_type || "Catering enquiry"}
-                    </p>
-                    <p className="mt-0.5 text-sm text-[var(--color-text-secondary)]">
-                      {[request.event_date, request.guest_count ? `${request.guest_count} guests` : null, request.venue_name || request.venue_address]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                  </div>
-                  <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase ${meta.badgeClass}`}>
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.dotColor }} />
-                    {meta.label}
-                  </span>
-                </div>
-                <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--color-border)] pt-3 text-xs sm:grid-cols-4">
-                  <div>
-                    <dt className="uppercase tracking-wider text-[var(--color-text-secondary)]">Quotation</dt>
-                    <dd className="font-bold capitalize text-[var(--color-text)]">{request.quotation?.status ?? "—"}</dd>
-                  </div>
-                  <div>
-                    <dt className="uppercase tracking-wider text-[var(--color-text-secondary)]">Invoice</dt>
-                    <dd className="font-bold capitalize text-[var(--color-text)]">{request.invoice?.status ?? "—"}</dd>
-                  </div>
-                  <div>
-                    <dt className="uppercase tracking-wider text-[var(--color-text-secondary)]">Payment</dt>
-                    <dd className="font-bold capitalize text-[var(--color-text)]">
-                      {request.invoice?.payment_summary?.payment_state?.replace(/_/g, " ") ?? "—"}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="uppercase tracking-wider text-[var(--color-text-secondary)]">Balance</dt>
-                    <dd className="font-bold tabular-nums text-[var(--color-text)]">{balance ? money(balance) : "—"}</dd>
-                  </div>
-                </dl>
-              </Link>
-            );
-          })}
-
-          {lastPage > 1 && (
-            <div className="flex items-center justify-between pt-2">
-              <button
-                type="button"
-                onClick={() => setPage((value) => Math.max(1, value - 1))}
-                disabled={currentPage === 1}
-                className="btn-ghost !min-h-9 !px-3.5 !text-xs disabled:opacity-40"
-              >
-                Previous
-              </button>
-              <span className="text-xs font-semibold text-[var(--color-text-secondary)]">
-                Page {currentPage} of {lastPage}
-              </span>
-              <button
-                type="button"
-                onClick={() => setPage((value) => Math.min(lastPage, value + 1))}
-                disabled={currentPage === lastPage}
-                className="btn-ghost !min-h-9 !px-3.5 !text-xs disabled:opacity-40"
-              >
-                Next
-              </button>
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

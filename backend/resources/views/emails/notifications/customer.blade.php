@@ -18,7 +18,7 @@
         ['Recorded', optional($notification->created_at)->format('D, d M Y H:i')],
     ]])
 
-    @include('emails.partials.button', ['url' => $actionUrl, 'label' => 'View in your account'])
+    @include('emails.partials.button', ['url' => $actionUrl, 'label' => $actionLabel])
 
     <p style="margin:22px 0 0;font-family:'Inter','Segoe UI',Helvetica,Arial,sans-serif;font-size:13px;line-height:20px;color:#685C53;">
         This message reflects the latest recorded state of your {{ strtolower($categoryLabel) }} with {{ $brand['name'] }}.

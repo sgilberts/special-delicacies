@@ -2,15 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, CreditCard, FileText, LoaderCircle, RefreshCw, ShieldAlert } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 import CopyButton from "@/components/ui/CopyButton";
 import { formatTimestamp } from "@/lib/reservationDetail";
 import type { ReservationInvoice, ReservationRecord } from "@/types/reservations";
 
-function statusTone(status: string): string {
-  if (["confirmed", "completed"].includes(status)) return "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-  if (["cancelled", "declined", "expired"].includes(status)) return "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300";
-  return "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300";
-}
 
 /** Repeat the date on the end only when the booking runs into another day. */
 function formatRange(record: ReservationRecord): string {
@@ -191,23 +187,37 @@ export default function CustomerReservationDetailPage() {
     : record?.seating_areas?.map((area) => area.name).filter(Boolean).join(", ");
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 md:py-10">
-      <Link to="/account/reservations" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
-        <ArrowLeft className="h-4 w-4" /> Back to reservations
-      </Link>
+    <div>
+      <PageHeader
+        eyebrow="Reservation"
+        title={record?.category.name ?? "Your reservation"}
+        subtitle={
+          record
+            ? `${record.reference} · ${formatRange(record)}`
+            : "Loading your booking details…"
+        }
+        align="start"
+        actions={
+          <Link to="/account/reservations" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> My reservations
+          </Link>
+        }
+      />
+
+      <div className="sd-container grid max-w-3xl gap-5 py-8 sm:py-10">
 
       {error && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-300">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">
           <span>{error}</span>
           {!error.includes("session") && (
-            <button type="button" onClick={() => void load()} className="rounded-lg border border-rose-500/40 px-3 py-1 text-xs font-bold">
+            <button type="button" onClick={() => void load()} className="sd-btn sd-btn--ghost sd-btn--sm">
               Retry
             </button>
           )}
         </div>
       )}
       {notice && (
-        <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+        <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">
           {notice}
         </p>
       )}
@@ -219,35 +229,33 @@ export default function CustomerReservationDetailPage() {
       ) : !record ? (
         <p className="text-sm text-rose-500">Reservation not found.</p>
       ) : (
-        <div className="pub-card space-y-5 p-6 sm:p-7">
+        <section className="sd-panel space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border)] pb-4">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="font-display tabular-nums text-2xl font-extrabold text-[var(--color-text)]">{record.reference}</h1>
+              <h2 className="sd-headline-md font-mono tabular-nums">{record.reference}</h2>
               <CopyButton value={record.reference} label="Copy Reference" />
             </div>
-            <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold uppercase ${statusTone(record.status)}`}>
-              {record.status_label}
-            </span>
+            <span className="sd-chip sd-chip--accent">{record.status_label}</span>
           </div>
           <div className="grid gap-3 text-sm sm:grid-cols-2 text-[var(--color-text-secondary)]">
-            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
+            <div className="sd-inset p-3.5">
               <strong className="block text-[11px] uppercase tracking-wider">Category</strong>
               <span className="font-bold text-[var(--color-text)]">{record.category.name}</span>
             </div>
-            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
+            <div className="sd-inset p-3.5">
               <strong className="block text-[11px] uppercase tracking-wider">{record.resource_mode === "venue" ? "Booking" : "Seating"}</strong>
               <span className="font-bold text-[var(--color-text)]">{record.resource_mode === "venue" ? "Whole venue" : resources || "Allocated by the restaurant"}</span>
             </div>
-            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
+            <div className="sd-inset p-3.5">
               <strong className="block text-[11px] uppercase tracking-wider">Party Size</strong>
               <span className="font-bold text-[var(--color-text)]">{record.party_size} guests</span>
             </div>
-            <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
+            <div className="sd-inset p-3.5">
               <strong className="block text-[11px] uppercase tracking-wider">Date &amp; Time</strong>
               <span className="font-bold text-[var(--color-text)]">{formatRange(record)}</span>
             </div>
           </div>
-          <p className="rounded-xl border border-[var(--color-border)] p-3.5 text-sm">
+          <p className="sd-inset p-3.5 text-sm">
             <strong className="font-bold">Payment:</strong> {record.payment_status_label}
             {record.status === "awaiting_payment" && record.hold_expires_at && (
               <span className="mt-1 block text-xs font-bold text-amber-600 dark:text-amber-400">
@@ -256,7 +264,7 @@ export default function CustomerReservationDetailPage() {
             )}
           </p>
           {record.special_requests && (
-            <p className="rounded-xl bg-[var(--color-surface-secondary)] p-3.5 text-sm text-[var(--color-text)]">
+            <p className="sd-inset p-3.5 text-sm text-[var(--color-text)]">
               Requests: {record.special_requests}
             </p>
           )}
@@ -265,20 +273,20 @@ export default function CustomerReservationDetailPage() {
               type="button"
               onClick={() => void cancelBooking()}
               disabled={cancelling}
-              className="btn-ghost !text-rose-500 !border-rose-500/40"
+              className="sd-btn sd-btn--ghost text-[var(--color-danger)]"
             >
-              {cancelling ? "Cancelling…" : "Cancel Reservation"}
+              {cancelling ? "Cancelling…" : "Cancel reservation"}
             </button>
           )}
-        </div>
+        </section>
       )}
 
       {record && (
-        <section id="invoice" className="pub-card space-y-4 p-6 sm:p-7" aria-labelledby="invoice-heading">
+        <section id="invoice" className="sd-panel space-y-4" aria-labelledby="invoice-heading">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <FileText className="h-5 w-5 text-[var(--color-accent)]" />
-              <h2 id="invoice-heading" className="font-display text-xl font-extrabold text-[var(--color-text)]">
+              <h2 id="invoice-heading" className="sd-headline-md">
                 Reservation invoice
               </h2>
             </div>
@@ -286,14 +294,14 @@ export default function CustomerReservationDetailPage() {
               type="button"
               onClick={() => void loadInvoice()}
               disabled={invoiceLoading}
-              className="btn-ghost !min-h-9 !px-3 !text-xs"
+              className="sd-btn sd-btn--ghost sd-btn--sm"
             >
-              <RefreshCw className={`h-4 w-4 ${invoiceLoading ? "animate-spin" : ""}`} /> Refresh
+              <RefreshCw size={14} className={invoiceLoading ? "animate-spin" : ""} /> Refresh
             </button>
           </div>
 
           {invoiceError && (
-            <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-700 dark:text-rose-300">
+            <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">
               {invoiceError}
             </p>
           )}
@@ -301,12 +309,12 @@ export default function CustomerReservationDetailPage() {
           {invoiceLoading && !invoice ? (
             <p className="text-sm text-[var(--color-text-secondary)]">Loading invoice…</p>
           ) : !invoice ? (
-            <p className="rounded-xl border border-dashed border-[var(--color-border)] p-4 text-sm text-[var(--color-text-secondary)]">
+            <p className="sd-inset p-4 text-sm text-[var(--color-text-secondary)]">
               No invoice has been issued for this reservation yet. The restaurant will prepare one after reviewing your booking.
             </p>
           ) : (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2 sd-inset p-4">
                 <div>
                   <p className="font-mono text-sm font-bold text-[var(--color-text)]">{invoice.document_number}</p>
                   <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">
@@ -314,19 +322,19 @@ export default function CustomerReservationDetailPage() {
                     {invoice.accepted_at ? `Accepted ${formatTimestamp(invoice.accepted_at)}` : "Not yet accepted"}
                   </p>
                 </div>
-                <span className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold uppercase ${invoice.payment_state === "fully_paid" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300"}`}>
+                <span className="sd-chip">{invoiceStateLabel(invoice.payment_state)}</span>
                   {invoiceStateLabel(invoice.payment_state)}
                 </span>
               </div>
 
               {invoice.non_refundable_notice && (
-                <div className="flex gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+                <div className="flex gap-2 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--accent-saffron)_14%,transparent)] p-3 text-sm text-[var(--color-text)]">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
                   <p>{invoice.non_refundable_notice}</p>
                 </div>
               )}
 
-              <div className="divide-y divide-[var(--color-border)] rounded-xl border border-[var(--color-border)]">
+              <div className="sd-card divide-y divide-[var(--color-border)]">
                 {invoice.lines.map((line) => (
                   <div key={line.id} className="flex justify-between gap-3 p-3 text-sm">
                     <span className="text-[var(--color-text)]">
@@ -343,21 +351,21 @@ export default function CustomerReservationDetailPage() {
               </div>
 
               <dl className="grid gap-2 text-sm sm:grid-cols-2">
-                <div className="rounded-xl border border-[var(--color-border)] p-3">
+                <div className="sd-inset p-3">
                   <dt className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Invoice total</dt>
                   <dd className="font-extrabold tabular-nums text-[var(--color-text)]">{invoice.currency} {invoice.total}</dd>
                 </div>
-                <div className="rounded-xl border border-[var(--color-border)] p-3">
+                <div className="sd-inset p-3">
                   <dt className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Minimum confirmation payment</dt>
                   <dd className="font-extrabold tabular-nums text-[var(--color-text)]">
                     {invoice.minimum_payment_percentage}% · {invoice.currency} {invoice.minimum_payment_amount}
                   </dd>
                 </div>
-                <div className="rounded-xl border border-[var(--color-border)] p-3">
+                <div className="sd-inset p-3">
                   <dt className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Amount paid</dt>
                   <dd className="font-extrabold tabular-nums text-[var(--color-text)]">{invoice.currency} {invoice.paid_amount}</dd>
                 </div>
-                <div className="rounded-xl border border-[var(--color-border)] p-3">
+                <div className="sd-inset p-3">
                   <dt className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Outstanding balance</dt>
                   <dd className="font-extrabold tabular-nums text-[var(--color-text)]">{invoice.currency} {invoice.outstanding_amount}</dd>
                 </div>
@@ -371,13 +379,13 @@ export default function CustomerReservationDetailPage() {
 
               <div className="flex flex-wrap gap-2">
                 {invoice.can_accept && (
-                  <button type="button" onClick={() => void acceptInvoice()} disabled={accepting} className="btn-accent">
+                  <button type="button" onClick={() => void acceptInvoice()} disabled={accepting} className="sd-btn sd-btn--primary">
                     {accepting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                     {accepting ? "Accepting…" : "Accept Invoice"}
                   </button>
                 )}
                 {invoice.can_pay && (
-                  <div className="flex w-full flex-wrap items-end gap-2 rounded-xl border border-[var(--color-border)] p-3">
+                  <div className="flex w-full flex-wrap items-end gap-2 sd-inset p-3">
                     <label className="min-w-[180px] flex-1 text-xs font-bold text-[var(--color-text-secondary)]">
                       Payment amount ({invoice.currency})
                       <input
@@ -387,17 +395,17 @@ export default function CustomerReservationDetailPage() {
                         value={payAmount}
                         onChange={(event) => setPayAmount(event.target.value)}
                         placeholder={`Minimum ${invoice.minimum_payment_outstanding}`}
-                        className="pub-input mt-1 w-full"
+                        className="sd-input mt-1 w-full"
                       />
                     </label>
-                    <button type="button" onClick={() => void payInvoice()} disabled={paying} className="btn-accent">
+                    <button type="button" onClick={() => void payInvoice()} disabled={paying} className="sd-btn sd-btn--primary">
                       {paying ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
                       {paying ? "Starting…" : "Make Payment"}
                     </button>
                     <button
                       type="button"
                       onClick={() => setPayAmount(invoice.outstanding_amount)}
-                      className="btn-ghost !min-h-10 !px-3 !text-xs"
+                      className="sd-btn sd-btn--ghost sd-btn--sm"
                     >
                       Pay full balance
                     </button>
@@ -410,7 +418,7 @@ export default function CustomerReservationDetailPage() {
                   <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Payments</h3>
                   <ul className="space-y-2">
                     {invoice.payments.map((payment) => (
-                      <li key={payment.transaction_reference} className="rounded-xl border border-[var(--color-border)] p-3 text-sm">
+                      <li key={payment.transaction_reference} className="sd-inset p-3 text-sm">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-mono text-xs font-bold text-[var(--color-text)]">{payment.transaction_reference}</span>
                           <span className="text-xs font-bold capitalize text-[var(--color-text-secondary)]">{payment.status}</span>
@@ -432,7 +440,7 @@ export default function CustomerReservationDetailPage() {
                   <h3 className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Invoice history</h3>
                   <ol className="space-y-2">
                     {invoice.history.map((entry, index) => (
-                      <li key={`${entry.event}-${entry.timestamp ?? "unknown"}-${index}`} className="rounded-xl border border-[var(--color-border)] p-3 text-sm">
+                      <li key={`${entry.event}-${entry.timestamp ?? "unknown"}-${index}`} className="sd-inset p-3 text-sm">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="font-bold text-[var(--color-text)]">{actionLabel(entry.event)}</span>
                           <span className="text-[11px] text-[var(--color-text-secondary)]">{formatTimestamp(entry.timestamp)}</span>

@@ -11,7 +11,7 @@ Reference: {{ $notification->subject_reference }}
 Category: {{ $categoryLabel }}
 @if ($actionUrl)
 
-View in your account:
+{{ $actionLabel }}:
 {!! $actionUrl !!}
 @endif
 

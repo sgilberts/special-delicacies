@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import api from "@/lib/api";
+import echo from "@/lib/echo";
 import { useAuth } from "@/app/providers/useAuth";
 import { useFocusHighlight } from "@/hooks/useFocusHighlight";
 import { useFinancialsRealTime } from "@/hooks/useFinancialsRealTime";
@@ -69,6 +70,28 @@ export default function AdminCommercialDocumentsPage() {
     if (match) void selectDocument(match);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusedDocumentId, documents.length]);
+
+  // A payment committed in another staff session patches the affected register
+  // row and the open preview in place. The register is never re-fetched, so the
+  // filters, the scroll position and the selected document are preserved.
+  const selectedRef = useRef<CommercialDocument | null>(null);
+  useEffect(() => { selectedRef.current = selected; }, [selected]);
+  useEffect(() => {
+    const channel = echo.private("financials");
+    const onDocument = (payload: { document?: { id: number; status: string } }) => {
+      const incoming = payload.document;
+      if (!incoming) return;
+      setDocuments(current => current.map(item => (item.id === incoming.id ? { ...item, status: incoming.status } : item)));
+      setSelected(current => (current && current.id === incoming.id ? { ...current, status: incoming.status } : current));
+      if (selectedRef.current?.id === incoming.id && selectedRef.current.document_type === "invoice") {
+        api.get<{ data: Schedule }>(`/admin/commercial-documents/${incoming.id}/payment-schedule`)
+          .then(response => setSchedule(response.data.data))
+          .catch(() => undefined);
+      }
+    };
+    channel.listen(".document.updated", onDocument);
+    return () => { channel.stopListening(".document.updated", onDocument); echo.leave("financials"); };
+  }, []);
 
   function editDraft(document: CommercialDocument) {
     setEditingId(document.id); setSelected(document); setDocumentType(document.document_type); setCustomerId(String(document.customer?.id ?? "")); setOrganisationId(String(document.organisation?.id ?? "")); setExpiryDate(document.expiry_date ?? ""); setDiscount(document.discount_amount); setDiscountDescription(document.discount_description ?? ""); setNotes(document.notes ?? ""); setTerms(document.terms ?? "");

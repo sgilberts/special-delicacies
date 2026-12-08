@@ -5,22 +5,23 @@ import customerApi from "@/lib/customerApi";
 import { getCustomerEcho } from "@/lib/customerEcho";
 import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import PageHeader from "@/components/public/PageHeader";
 import {
   announceNotificationsUpdated,
   formatNotificationDate,
   NOTIFICATIONS_UPDATED_EVENT,
 } from "@/lib/notifications";
+import { NOTIFICATION_CATEGORIES, notificationFilterParams } from "@/lib/notificationFilters";
 import type { NotificationListResponse, NotificationRecord } from "@/types/notifications";
 
-const CATEGORY_FILTERS = [
-  { key: "", label: "All" },
-  { key: "order", label: "Orders" },
-  { key: "reservation", label: "Reservations" },
-  { key: "catering", label: "Catering" },
-  { key: "document", label: "Documents" },
-  { key: "payment", label: "Payments" },
-];
+type Preferences = { email_enabled: boolean; sms_enabled: boolean; in_app_enabled: boolean };
 
+/**
+ * The customer notification centre and communication history.
+ *
+ * Every entry is a recorded milestone from an authoritative business record.
+ * Reading a notification here never changes an order, payment or document.
+ */
 export default function NotificationCentrePage() {
   const navigate = useNavigate();
   const confirm = useConfirm();
@@ -29,24 +30,31 @@ export default function NotificationCentrePage() {
   const [items, setItems] = useState<NotificationRecord[]>([]);
   const [unread, setUnread] = useState(0);
   const [category, setCategory] = useState("");
+  const [onlyUnread, setOnlyUnread] = useState(false);
+  const [preferences, setPreferences] = useState<Preferences | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
   const [customerId, setCustomerId] = useState<number | null>(account.customerId);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const response = await customerApi.get<{ data: NotificationListResponse }>("/customer/notifications", {
-        params: { per_page: 50, ...(category ? { category } : {}) },
+        params: { per_page: 50, ...notificationFilterParams({ category, onlyUnread }) },
       });
       setItems(response.data.data?.notifications ?? []);
       setUnread(response.data.data?.unread_count ?? 0);
       setSelected([]);
+      setError("");
+    } catch {
+      setError("We could not load your notifications. Please sign in again.");
     } finally {
       setLoading(false);
     }
-  }, [category]);
+  }, [category, onlyUnread]);
 
   useEffect(() => {
     void load();
@@ -57,6 +65,15 @@ export default function NotificationCentrePage() {
     window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
     return () => window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, refresh);
   }, [load]);
+
+  useEffect(() => {
+    customerApi
+      .get<{ data: Preferences }>("/customer/notifications/preferences")
+      .then((response) => setPreferences(response.data.data))
+      .catch(() => {
+        // Preferences are optional: the history above still works without them.
+      });
+  }, []);
 
   // The customer's own private channel: a deletion in another session removes the row here.
   // It must authorise with the customer token, never the staff session.
@@ -82,6 +99,7 @@ export default function NotificationCentrePage() {
   async function markAllRead() {
     await customerApi.post("/customer/notifications/read-all").catch(() => undefined);
     announceNotificationsUpdated("customer");
+    setMessage("All notifications marked as read.");
     await load();
   }
 
@@ -132,79 +150,111 @@ export default function NotificationCentrePage() {
     }
   }
 
+  async function savePreferences(next: Preferences) {
+    setPreferences(next);
+    setMessage("");
+    setError("");
+    try {
+      const response = await customerApi.patch<{ data: Preferences }>("/customer/notifications/preferences", {
+        email_enabled: next.email_enabled,
+        sms_enabled: next.sms_enabled,
+      });
+      setPreferences(response.data.data);
+      setMessage("Notification preferences saved.");
+    } catch {
+      setError("We could not save your preferences. Please try again.");
+    }
+  }
+
   const allSelected = items.length > 0 && selected.length === items.length;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5 px-4 py-8 md:py-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link to="/account" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
-            <ArrowLeft className="h-4 w-4" /> Back to account
-          </Link>
-          <h1 className="font-display mt-2 text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">Notifications</h1>
-          <p className="mt-1 text-xs text-[var(--color-text-secondary)]">
-            {unread > 0 ? `${unread} unread` : "You are all caught up."}
-          </p>
-        </div>
-        <button type="button" onClick={() => void markAllRead()} className="btn-ghost">
-          <CheckCheck className="h-4 w-4" /> Mark all as read
-        </button>
-      </div>
-
-      <div className="-mx-1 flex gap-2 overflow-x-auto no-scrollbar px-1 pb-1">
-        {CATEGORY_FILTERS.map((filter) => (
-          <button
-            key={filter.key || "all"}
-            type="button"
-            onClick={() => setCategory(filter.key)}
-            className={`shrink-0 rounded-full border px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider transition-all ${
-              category === filter.key
-                ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)]"
-                : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)]"
-            }`}
-          >
-            {filter.label}
-          </button>
-        ))}
-      </div>
-
-      {loading ? (
-        <p className="text-sm text-[var(--color-text-secondary)]">Loading notifications…</p>
-      ) : items.length === 0 ? (
-        <div className="pub-card p-10 text-center">
-          <Bell className="mx-auto h-9 w-9 text-[var(--color-accent)]" />
-          <p className="mt-2 text-sm text-[var(--color-text-secondary)]">You are all caught up.</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="inline-flex items-center gap-2 text-xs font-bold text-[var(--color-text-secondary)]">
-              <input
-                type="checkbox"
-                checked={allSelected}
-                onChange={() => setSelected(allSelected ? [] : items.map((item) => item.id))}
-                aria-label="Select all notifications"
-                className="h-4 w-4 accent-[var(--color-accent)]"
-              />
-              Select all
-            </label>
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="Notifications"
+        subtitle="Every update about your orders, requests, documents and reservations — and how we contacted you."
+        align="start"
+        actions={
+          <>
             <button
               type="button"
-              onClick={() => void deleteSelected()}
-              disabled={selected.length === 0 || busy}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-bold text-[var(--color-danger)] disabled:opacity-40"
-              style={{ borderColor: "var(--color-border)" }}
+              onClick={() => void markAllRead()}
+              disabled={unread === 0}
+              className="sd-btn sd-btn--secondary sd-btn--sm"
             >
-              <Trash2 className="h-3.5 w-3.5" /> Delete selected{selected.length > 0 ? ` (${selected.length})` : ""}
+              <CheckCheck size={15} aria-hidden="true" /> Mark all read
             </button>
-          </div>
+            <Link to="/account" className="sd-btn sd-btn--ghost sd-btn--sm">
+              <ArrowLeft size={15} aria-hidden="true" /> Back to account
+            </Link>
+          </>
+        }
+      />
 
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className={`pub-card p-4 transition-colors ${!item.read_at ? "border-[var(--color-accent)] bg-[var(--accent-bg)]" : ""}`}
-            >
-              <div className="flex items-start gap-3">
+      <div className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
+        {message && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{message}</p>}
+        {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">{error}</p>}
+
+        <div className="sd-panel flex flex-wrap items-end gap-4">
+          <label className="sd-field min-w-[12rem] flex-1">
+            <span className="sd-field-label">Category</span>
+            <select value={category} onChange={(event) => setCategory(event.target.value)} className="sd-select">
+              {NOTIFICATION_CATEGORIES.map((option) => (
+                <option key={option.value || "all"} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-semibold text-[var(--color-text)]">
+            <input
+              type="checkbox"
+              checked={onlyUnread}
+              onChange={(event) => setOnlyUnread(event.target.checked)}
+              className="h-4 w-4 accent-[var(--color-accent)]"
+            />
+            Unread only
+          </label>
+          <p className="ml-auto text-sm font-semibold text-[var(--color-text-secondary)]">
+            <span className="text-[var(--color-text)]">{unread}</span> unread
+          </p>
+        </div>
+
+        {loading ? (
+          <p className="sd-panel text-sm text-[var(--color-text-secondary)]">Loading your notifications…</p>
+        ) : items.length === 0 ? (
+          <div className="sd-panel text-center">
+            <Bell className="mx-auto text-[var(--color-text-secondary)]" size={28} aria-hidden="true" />
+            <p className="sd-headline-sm mt-3">You are all caught up.</p>
+            <p className="sd-body mt-1 text-[var(--color-text-secondary)]">Updates about your orders, requests, documents and reservations will appear here.</p>
+          </div>
+        ) : (
+          <div className="grid gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="inline-flex items-center gap-2 text-xs font-bold text-[var(--color-text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  onChange={() => setSelected(allSelected ? [] : items.map((item) => item.id))}
+                  aria-label="Select all notifications"
+                  className="h-4 w-4 accent-[var(--color-accent)]"
+                />
+                Select all
+              </label>
+              <button
+                type="button"
+                onClick={() => void deleteSelected()}
+                disabled={selected.length === 0 || busy}
+                className="sd-btn sd-btn--ghost sd-btn--sm text-[var(--color-danger)] disabled:opacity-40"
+              >
+                <Trash2 size={14} aria-hidden="true" /> Delete selected{selected.length > 0 ? ` (${selected.length})` : ""}
+              </button>
+            </div>
+
+            {items.map((item) => (
+              <article
+                key={item.id}
+                className={`sd-card flex items-start gap-3 p-4 transition-colors sm:p-5 ${!item.read_at ? "border-l-4 border-l-[var(--color-accent)]" : ""}`}
+              >
                 <input
                   type="checkbox"
                   checked={selected.includes(item.id)}
@@ -218,19 +268,11 @@ export default function NotificationCentrePage() {
                 />
                 <button type="button" onClick={() => void openNotification(item)} className="min-w-0 flex-1 text-left">
                   <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--color-accent)]">
-                      {item.category_label}
-                    </span>
-                    {!item.read_at ? (
-                      <span className="rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider" style={{ background: "var(--accent-bg)", color: "var(--color-accent)" }}>
-                        Unread
-                      </span>
-                    ) : null}
+                    <span className="sd-chip sd-chip--accent px-2 py-0.5 text-[11px]">{item.category_label}</span>
+                    {!item.read_at ? <span className="sd-chip px-2 py-0.5 text-[11px]">Unread</span> : null}
                   </span>
-                  <span className="mt-1 block font-display text-sm font-bold text-[var(--color-text)]">{item.title}</span>
-                  {item.body ? (
-                    <span className="mt-1 block line-clamp-2 text-xs leading-relaxed text-[var(--color-text-secondary)]">{item.body}</span>
-                  ) : null}
+                  <span className="sd-headline-sm mt-2 block">{item.title}</span>
+                  {item.body ? <span className="sd-body mt-1 block text-[var(--color-text-secondary)]">{item.body}</span> : null}
                   <span className="mt-1 block text-[11px] text-[var(--color-text-secondary)]">
                     {formatNotificationDate(item.created_at)}
                     {item.reference ? ` · ${item.reference}` : ""}
@@ -241,16 +283,40 @@ export default function NotificationCentrePage() {
                   onClick={() => void remove(item)}
                   disabled={busy}
                   aria-label={`Delete notification ${item.title}`}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border text-[var(--color-text-secondary)] hover:bg-red-500/10 hover:text-red-600 disabled:opacity-40"
-                  style={{ borderColor: "var(--color-border)" }}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-danger)] disabled:opacity-40"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 size={16} aria-hidden="true" />
                 </button>
-              </div>
+              </article>
+            ))}
+          </div>
+        )}
+
+        {preferences && (
+          <section className="sd-panel" aria-labelledby="preferences-heading">
+            <h2 id="preferences-heading" className="sd-headline-md">How we contact you</h2>
+            <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
+              Updates always appear in this notification centre. You can switch off the extra e-mail and SMS copies.
+            </p>
+            <div className="mt-4 grid gap-2">
+              {([
+                ["email_enabled", "E-mail updates"],
+                ["sms_enabled", "SMS updates"],
+              ] as const).map(([key, label]) => (
+                <label key={key} className="flex cursor-pointer items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--color-border)] px-4 py-3 text-sm font-semibold text-[var(--color-text)]">
+                  <span>{label}</span>
+                  <input
+                    type="checkbox"
+                    checked={preferences[key]}
+                    onChange={(event) => void savePreferences({ ...preferences, [key]: event.target.checked })}
+                    className="h-5 w-5 accent-[var(--color-accent)]"
+                  />
+                </label>
+              ))}
             </div>
-          ))}
-        </div>
-      )}
+          </section>
+        )}
+      </div>
     </div>
   );
 }

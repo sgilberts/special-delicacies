@@ -25,10 +25,10 @@ type Deposit = {
 };
 
 const statusTone: Record<string, string> = {
-  pending: "text-[var(--color-warning)] bg-[var(--color-warning)]/10",
-  succeeded: "text-[var(--color-success)] bg-[var(--color-success)]/10",
-  failed: "text-[var(--color-danger)] bg-[var(--color-danger)]/10",
-  cancelled: "text-[var(--color-text-secondary)] bg-[var(--color-background)]",
+  pending: "text-[var(--color-warning)]",
+  succeeded: "text-[var(--color-success)]",
+  failed: "text-[var(--color-danger)]",
+  cancelled: "text-[var(--color-text-secondary)]",
 };
 
 const statusLabel = (status: string) => status.charAt(0).toUpperCase() + status.slice(1);
@@ -132,80 +132,80 @@ export default function CustomerDepositPanel() {
     }
   }
 
-  const controlClass = "mt-1 min-h-11 w-full rounded-lg border bg-[var(--color-input-background)] px-3 text-sm";
+  const controlClass = "sd-input mt-1";
   const borderStyle = { borderColor: "var(--color-border)" };
   const noGateways = options !== null && options.gateways.length === 0;
 
   return <section className="space-y-6">
-    {restricted && <div className="rounded-2xl border bg-[var(--color-surface)] p-5" style={borderStyle}>
-      <h2 className="text-xl font-bold">Verification required</h2>
-      <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Verify both your email address and telephone number to unlock deposits, advances and deposit history.</p>
-      <Link to="/account" className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-bold text-white no-underline">Go to verification</Link>
+    {restricted && <div className="sd-panel">
+      <h2 className="sd-headline-md">Verification required</h2>
+      <p className="sd-body mt-1 text-[var(--color-text-secondary)]">Verify both your email address and telephone number to unlock deposits, advances and deposit history.</p>
+      <Link to="/account" className="sd-btn sd-btn--primary mt-3">Go to verification</Link>
     </div>}
-    {!restricted && <div className="rounded-2xl border bg-[var(--color-surface)] p-5" style={borderStyle}>
-      <h2 className="text-xl font-bold">Make a deposit</h2>
+    {!restricted && <div className="sd-panel">
+      <h2 className="sd-headline-md">Make a deposit</h2>
       <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
         Pay a deposit or advance towards a future order or invoice. Your receipt is only confirmed after the payment provider verifies it.
       </p>
 
       {loading && <p role="status" className="mt-4 text-sm text-[var(--color-text-secondary)]">Loading deposit options…</p>}
-      {message && <p role="status" className="mt-4 rounded-lg bg-[var(--color-success)]/10 p-3 text-sm">{message}</p>}
-      {error && <p role="alert" className="mt-4 rounded-lg bg-[var(--color-danger)]/10 p-3 text-sm text-[var(--color-danger)]">{error}</p>}
+      {message && <p role="status" className="mt-4 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{message}</p>}
+      {error && <p role="alert" className="mt-4 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">{error}</p>}
 
       {options && !noGateways && <form onSubmit={submit} className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label className="text-sm font-semibold">Paying as
+        <label className="sd-field-label">Paying as
           <select value={payer} onChange={event => setPayer(event.target.value)} className={controlClass} style={borderStyle}>
             {options.payers.map(item => <option key={`${item.type}-${item.id}`} value={`${item.type}:${item.id}`}>{item.name} ({item.type})</option>)}
           </select>
         </label>
-        <label className="text-sm font-semibold">Purpose
+        <label className="sd-field-label">Purpose
           <select value={intent} onChange={event => setIntent(event.target.value)} className={controlClass} style={borderStyle}>
             <option value="deposit">Deposit</option>
             <option value="advance">Advance payment</option>
           </select>
         </label>
-        <label className="text-sm font-semibold">Amount ({options.currency})
+        <label className="sd-field-label">Amount ({options.currency})
           <input required type="number" inputMode="decimal" min="0.01" step="0.01" value={amount}
             onChange={event => setAmount(event.target.value)} className={controlClass} style={borderStyle} />
         </label>
-        <label className="text-sm font-semibold">Payment method
+        <label className="sd-field-label">Payment method
           <select value={gatewayId} onChange={event => setGatewayId(event.target.value)} className={controlClass} style={borderStyle}>
             {options.gateways.map(gateway => <option key={gateway.id} value={gateway.id}>{gateway.name}</option>)}
           </select>
         </label>
         <button type="submit" disabled={busy || !amount || Number(amount) <= 0}
-          className="min-h-11 rounded-xl bg-[var(--color-accent)] px-4 font-bold text-white disabled:opacity-50 sm:col-span-2 sm:justify-self-start sm:px-8">
+          className="sd-btn sd-btn--primary sm:col-span-2 sm:justify-self-start">
           {busy ? "Starting payment…" : "Continue to secure payment"}
         </button>
       </form>}
 
-      {noGateways && <p role="status" className="mt-4 rounded-lg bg-[var(--color-background)] p-3 text-sm text-[var(--color-text-secondary)]">
+      {noGateways && <p role="status" className="sd-inset mt-4 p-3 text-sm text-[var(--color-text-secondary)]">
         Online deposits are not available right now. Please contact the restaurant to arrange a deposit.
       </p>}
     </div>}
 
-    {!restricted && <div className="rounded-2xl border bg-[var(--color-surface)] p-5" style={borderStyle}>
-      <h2 className="text-xl font-bold">Deposit history</h2>
+    {!restricted && <div className="sd-panel">
+      <h2 className="sd-headline-md">Deposit history</h2>
       {loading && <p role="status" className="mt-3 text-sm text-[var(--color-text-secondary)]">Loading your deposits…</p>}
       {!loading && deposits.length === 0 && <p className="mt-3 text-sm text-[var(--color-text-secondary)]">You have no deposits yet.</p>}
       <ul className="mt-3 space-y-3">
-        {deposits.map(deposit => <li key={deposit.reference} className="rounded-xl border p-4" style={borderStyle}>
+        {deposits.map(deposit => <li key={deposit.reference} className="sd-inset p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
               <p className="font-semibold">{deposit.currency} {deposit.amount} · {intentLabel(deposit.intent)}</p>
               <p className="text-xs text-[var(--color-text-secondary)]">{deposit.reference} · {new Date(deposit.created_at).toLocaleString()}</p>
               <p className="text-xs text-[var(--color-text-secondary)]">{deposit.payer?.name ?? "—"}{deposit.external_reference ? ` · Ref ${deposit.external_reference}` : ""}</p>
             </div>
-            <span className={`rounded-lg px-3 py-1 text-xs font-bold uppercase tracking-wide ${statusTone[deposit.status] ?? statusTone.cancelled}`}>
+            <span className={`sd-chip font-bold uppercase tracking-wide ${statusTone[deposit.status] ?? statusTone.cancelled}`}>
               {statusLabel(deposit.status)}
             </span>
           </div>
           {deposit.status === "pending" && <div className="mt-3 flex flex-wrap items-center gap-3">
             <button type="button" onClick={() => void refreshStatus(deposit.reference)} disabled={checking === deposit.reference}
-              className="min-h-9 rounded-lg border px-3 text-sm font-semibold disabled:opacity-50" style={borderStyle}>
+              className="sd-btn sd-btn--secondary sd-btn--sm">
               {checking === deposit.reference ? "Checking…" : "Check status"}
             </button>
-            {deposit.checkout_url && <a href={deposit.checkout_url} className="min-h-9 rounded-lg border px-3 text-sm font-semibold no-underline" style={{ ...borderStyle, color: "var(--color-text)" }}>
+            {deposit.checkout_url && <a href={deposit.checkout_url} className="sd-btn sd-btn--secondary sd-btn--sm no-underline">
               Resume payment
             </a>}
           </div>}

@@ -1,11 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, ChefHat, ClipboardList, RefreshCw, ShoppingBag, Truck, Utensils } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  ChefHat,
+  ClipboardList,
+  DollarSign,
+  RefreshCw,
+  ShoppingBag,
+  TrendingUp,
+  Truck,
+  Users,
+  Utensils,
+  UtensilsCrossed,
+} from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import type { OrderRecord } from "@/types/api";
 import { formatCedis, getOrderStatusMeta, getSpiceTileAccent } from "@/lib/hospitality";
-import { PageHeader, Panel, StatCard, TableShell, Td, Th, buttonSecondary } from "@/components/inventory/InventoryUi";
+import PageHeader from "@/components/public/PageHeader";
 import {
   CategorySalesBar,
   CompositionDonut,
@@ -83,6 +96,32 @@ const RANGE_OPTIONS = [
   { days: 30, label: "30 days" },
 ];
 
+const PIPELINE_STAGES: { key: keyof DashboardStats["orders"]; label: string; tone: string }[] = [
+  { key: "pending", label: "Pending", tone: "var(--status-pending)" },
+  { key: "confirmed", label: "Confirmed", tone: "var(--status-confirmed)" },
+  { key: "preparing", label: "Preparing", tone: "var(--status-preparing)" },
+  { key: "ready", label: "Ready", tone: "var(--status-ready)" },
+  { key: "out_for_delivery", label: "On Route", tone: "var(--status-delivery)" },
+  { key: "delivered", label: "Delivered", tone: "var(--status-delivered)" },
+  { key: "completed", label: "Completed", tone: "var(--status-completed)" },
+  { key: "cancelled", label: "Cancelled", tone: "var(--status-cancelled)" },
+];
+
+const KNOWN_STATUSES = new Set([
+  "pending",
+  "confirmed",
+  "preparing",
+  "ready",
+  "out_for_delivery",
+  "delivered",
+  "completed",
+  "cancelled",
+]);
+
+function statusChipClass(status: string) {
+  return KNOWN_STATUSES.has(status) ? `sd-status sd-status--${status}` : "sd-status";
+}
+
 export default function AdminDashboardPage() {
   const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -112,58 +151,80 @@ export default function AdminDashboardPage() {
     void load(days);
   }, [load, days]);
 
-  const recentOrders = stats?.recent_orders || [];
+  const recentOrders = stats?.recent_orders ?? [];
   const showRevenue = Boolean(analytics?.permissions.financials);
   const financials = stats?.financials;
+
+  const metric = (label: string, value: string, hint: string, icon: React.ReactNode, tone?: string) => (
+    <div className="sd-panel flex flex-col justify-between gap-4">
+      <div className="flex items-start justify-between gap-3">
+        <span className="sd-label-sm uppercase tracking-[0.08em] text-[var(--color-text-secondary)]">{label}</span>
+        <span className="sd-inset flex h-10 w-10 shrink-0 items-center justify-center text-[var(--color-accent)]">{icon}</span>
+      </div>
+      <div>
+        <p className="sd-headline-md tabular-nums" style={tone ? { color: tone } : undefined}>{value}</p>
+        <p className="sd-body mt-1 text-[var(--color-text-secondary)]">{hint}</p>
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
       <PageHeader
+        eyebrow="Administration"
         title={`Welcome back, ${user?.name || "Team"}`}
-        subtitle="Live Special Delicacies operational snapshot across kitchen, floor, delivery, and reservations."
+        subtitle="Live Special Delicacies operational snapshot across kitchen, floor, delivery and reservations."
+        align="start"
         actions={
           <>
-            <button type="button" onClick={() => void load(days)} className={buttonSecondary} disabled={loading}>
-              <RefreshCw className="h-4 w-4" /> Refresh
+            <button type="button" onClick={() => void load(days)} className="sd-btn sd-btn--ghost sd-btn--sm" disabled={loading}>
+              <RefreshCw size={15} className={loading ? "animate-spin" : ""} aria-hidden="true" /> Refresh
             </button>
-            <Link to="/admin/orders" className="btn-accent rounded-xl px-4 py-2 text-sm font-bold no-underline">
-              Order Oversight
+            <Link to="/admin/orders" className="sd-btn sd-btn--primary sd-btn--sm">
+              Order oversight
             </Link>
           </>
         }
       />
 
       {error && (
-        <div role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300">
-          {error}
+        <div role="alert" className="sd-panel flex flex-wrap items-center justify-between gap-4 border-[color-mix(in_srgb,var(--color-danger)_35%,transparent)]">
+          <div className="flex items-center gap-3">
+            <AlertCircle className="shrink-0 text-[var(--color-danger)]" size={20} aria-hidden="true" />
+            <p className="sd-body text-[var(--color-danger)]">{error}</p>
+          </div>
+          <button type="button" onClick={() => void load(days)} className="sd-btn sd-btn--danger sd-btn--sm">Retry</button>
         </div>
       )}
 
-      <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Orders Today"
-          value={loading ? "—" : stats?.orders.total ?? 0}
-          hint={`${stats?.orders.active_total ?? 0} active now`}
-          tone="info"
-        />
-        <StatCard
-          label="Revenue Today"
-          value={loading ? "—" : financials ? formatCedis(financials.total_sales) : "Restricted"}
-          hint={financials ? "Paid orders, excluding cancelled" : "Financial permission required"}
-          tone="success"
-        />
-        <StatCard
-          label="Active Orders"
-          value={loading ? "—" : stats?.orders.active_total ?? 0}
-          hint={`${stats?.orders.cancelled ?? 0} cancelled today`}
-          tone="warning"
-        />
-        <StatCard
-          label="Live Menu"
-          value={loading ? "—" : `${stats?.resources.active_menu_items ?? 0}/${stats?.resources.total_menu_items ?? 0}`}
-          hint={`${stats?.resources.active_tables ?? 0} active tables`}
-          tone="neutral"
-        />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {metric(
+          "Total Sales",
+          loading ? "—" : financials ? formatCedis(financials.total_sales) : "Restricted",
+          financials ? "From completed transactions" : "Financial access is not assigned to your role.",
+          <TrendingUp size={18} aria-hidden="true" />,
+        )}
+        {metric(
+          "Total Orders",
+          loading ? "—" : String(stats?.orders.total ?? 0),
+          `${stats?.breakdown.dine_in.total ?? 0} dine-in · ${stats?.breakdown.delivery.total ?? 0} delivery`,
+          <ShoppingBag size={18} aria-hidden="true" />,
+        )}
+        {metric(
+          "Cash Awaiting Confirmation",
+          loading ? "—" : financials ? formatCedis(financials.cash_awaiting_confirmation_amount) : "Restricted",
+          financials
+            ? `${financials.cash_awaiting_confirmation_count} orders delivered, awaiting cash receipt`
+            : "Financial access is not assigned to your role.",
+          <DollarSign size={18} aria-hidden="true" />,
+          "var(--status-pending)",
+        )}
+        {metric(
+          "Active Staff",
+          loading ? "—" : `${stats?.resources.active_staff ?? 0} / ${stats?.resources.total_staff ?? 0}`,
+          `${stats?.resources.active_tables ?? 0} tables · ${stats?.resources.active_menu_items ?? 0} dishes available`,
+          <Users size={18} aria-hidden="true" />,
+        )}
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -174,40 +235,62 @@ export default function AdminDashboardPage() {
             <Link
               key={card.to}
               to={card.to}
-              className="group flex flex-col justify-between rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 no-underline shadow-[var(--shadow-sm)] transition-all hover:border-[var(--color-accent)] hover:shadow-[var(--shadow)]"
+              className="sd-card group flex flex-col justify-between gap-4 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)]"
             >
               <div className="flex items-center justify-between">
                 <span className={`grid h-10 w-10 place-items-center rounded-xl border ${accent.bg} ${accent.text} ${accent.border}`}>
-                  <Icon className="h-5 w-5" />
+                  <Icon size={18} aria-hidden="true" />
                 </span>
-                <ArrowRight className="h-4 w-4 text-[var(--color-text-secondary)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--color-accent)]" />
+                <ArrowRight size={16} className="text-[var(--color-text-secondary)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
               </div>
-              <div className="mt-4">
-                <p className="font-display text-sm font-bold text-[var(--color-text)] sm:text-base">{card.label}</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-[var(--color-text-secondary)]">{card.desc}</p>
+              <div>
+                <p className="sd-headline-sm">{card.label}</p>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--color-text-secondary)]">{card.desc}</p>
               </div>
             </Link>
           );
         })}
       </div>
 
-      <Panel>
+      <section className="sd-panel">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="sd-headline-sm flex items-center gap-2 text-[var(--color-text)]">
+            <ClipboardList size={18} className="text-[var(--color-accent)]" aria-hidden="true" />
+            Live order pipeline
+          </h2>
+          <Link to="/admin/orders" className="sd-btn sd-btn--ghost sd-btn--sm">
+            View all orders <ArrowRight size={14} aria-hidden="true" />
+          </Link>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+          {PIPELINE_STAGES.map((stage) => (
+            <div key={stage.key} className="sd-inset flex flex-col gap-1 p-3 text-center">
+              <span className="sd-label-sm text-[var(--color-text-secondary)]">{stage.label}</span>
+              <span className="sd-headline-sm" style={{ color: stage.tone }}>
+                {stats?.orders[stage.key] ?? 0}
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="sd-panel">
         <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-base font-bold text-[var(--color-text)]">Sales &amp; Order Trends</h2>
-            <p className="text-xs text-[var(--color-text-secondary)]">
+            <h2 className="sd-headline-sm text-[var(--color-text)]">Sales &amp; order trends</h2>
+            <p className="sd-body text-[var(--color-text-secondary)]">
               {analytics ? `${analytics.range.from} to ${analytics.range.to} · aggregated from recorded orders` : "Aggregated from recorded orders"}
             </p>
           </div>
-          <div className="flex gap-1.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-1">
+          <div className="sd-tabs" role="tablist" aria-label="Reporting range">
             {RANGE_OPTIONS.map((option) => (
               <button
                 key={option.days}
                 type="button"
+                role="tab"
+                aria-selected={days === option.days}
                 onClick={() => setDays(option.days)}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
-                  days === option.days ? "bg-[var(--color-surface)] text-[var(--color-accent)] shadow-sm" : "text-[var(--color-text-secondary)]"
-                }`}
+                className="sd-tab"
               >
                 {option.label}
               </button>
@@ -222,102 +305,117 @@ export default function AdminDashboardPage() {
         {analytics && (
           <div className="mt-4 grid gap-3 border-t border-[var(--color-border)] pt-4 sm:grid-cols-3">
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Orders in range</p>
-              <p className="font-display text-xl font-extrabold tabular-nums text-[var(--color-text)]">{analytics.kpis.total_orders}</p>
+              <p className="sd-label-sm uppercase tracking-wider text-[var(--color-text-secondary)]">Orders in range</p>
+              <p className="sd-headline-sm tabular-nums">{analytics.kpis.total_orders}</p>
             </div>
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Average order value</p>
-              <p className="font-display text-xl font-extrabold tabular-nums text-[var(--color-text)]">
+              <p className="sd-label-sm uppercase tracking-wider text-[var(--color-text-secondary)]">Average order value</p>
+              <p className="sd-headline-sm tabular-nums">
                 {analytics.kpis.average_order_value ? formatCedis(analytics.kpis.average_order_value) : "Restricted"}
               </p>
             </div>
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Paid orders</p>
-              <p className="font-display text-xl font-extrabold tabular-nums text-[var(--color-text)]">{analytics.kpis.paid_orders}</p>
+              <p className="sd-label-sm uppercase tracking-wider text-[var(--color-text-secondary)]">Paid orders</p>
+              <p className="sd-headline-sm tabular-nums">{analytics.kpis.paid_orders}</p>
             </div>
           </div>
         )}
-      </Panel>
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel>
-          <h2 className="font-display text-base font-bold text-[var(--color-text)]">Order Status</h2>
-          <p className="mb-2 text-xs text-[var(--color-text-secondary)]">Every recorded order in the selected period.</p>
+        <section className="sd-panel">
+          <h2 className="sd-headline-sm text-[var(--color-text)]">Order status</h2>
+          <p className="sd-body mb-2 text-[var(--color-text-secondary)]">Every recorded order in the selected period.</p>
           <CompositionDonut data={(analytics?.status_distribution ?? []).map((item) => ({ label: item.label, count: item.count }))} />
-        </Panel>
-        <Panel>
-          <h2 className="font-display text-base font-bold text-[var(--color-text)]">Payment Methods</h2>
-          <p className="mb-2 text-xs text-[var(--color-text-secondary)]">How guests chose to pay for non-cancelled orders.</p>
+        </section>
+        <section className="sd-panel">
+          <h2 className="sd-headline-sm text-[var(--color-text)]">Payment methods</h2>
+          <p className="sd-body mb-2 text-[var(--color-text-secondary)]">How guests chose to pay for non-cancelled orders.</p>
           <CompositionDonut data={(analytics?.payment_methods ?? []).map((item) => ({ label: item.label, count: item.count }))} />
-        </Panel>
+        </section>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel>
-          <h2 className="font-display text-base font-bold text-[var(--color-text)]">Top-Selling Items</h2>
-          <p className="mb-2 text-xs text-[var(--color-text-secondary)]">Ranked by quantity from order line snapshots.</p>
+        <section className="sd-panel">
+          <h2 className="sd-headline-sm text-[var(--color-text)]">Top-selling items</h2>
+          <p className="sd-body mb-2 text-[var(--color-text-secondary)]">Ranked by quantity from order line snapshots.</p>
           <TopItemsBar data={analytics?.top_items ?? []} showRevenue={showRevenue} />
-        </Panel>
-        <Panel>
-          <h2 className="font-display text-base font-bold text-[var(--color-text)]">Sales by Category</h2>
-          <p className="mb-2 text-xs text-[var(--color-text-secondary)]">Items sold across the live menu categories.</p>
+        </section>
+        <section className="sd-panel">
+          <h2 className="sd-headline-sm text-[var(--color-text)]">Sales by category</h2>
+          <p className="sd-body mb-2 text-[var(--color-text-secondary)]">Items sold across the live menu categories.</p>
           <CategorySalesBar data={analytics?.category_sales ?? []} />
-        </Panel>
+        </section>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <Panel className="lg:col-span-2">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="grid h-8 w-8 place-items-center rounded-xl bg-[var(--accent-bg)] text-[var(--color-accent)]">
-                <ShoppingBag className="h-4 w-4" />
-              </span>
-              <div>
-                <h2 className="font-display text-base font-bold text-[var(--color-text)]">Recent Orders</h2>
-                <p className="text-xs text-[var(--color-text-secondary)]">Latest tickets across dine-in, takeaway &amp; delivery</p>
-              </div>
-            </div>
-            <Link to="/admin/orders" className="text-xs font-bold text-[var(--color-accent)] no-underline">View all</Link>
+        <section className="sd-panel lg:col-span-2">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="sd-headline-sm flex items-center gap-2 text-[var(--color-text)]">
+              <ShoppingBag size={18} className="text-[var(--color-accent)]" aria-hidden="true" />
+              Recent operational orders
+            </h2>
+            <Link to="/admin/orders" className="sd-btn sd-btn--ghost sd-btn--sm">
+              View all <ArrowRight size={14} aria-hidden="true" />
+            </Link>
           </div>
           {recentOrders.length === 0 ? (
-            <p className="py-10 text-center text-sm text-[var(--color-text-secondary)]">No orders have been recorded yet.</p>
+            <p className="sd-body py-12 text-center text-[var(--color-text-secondary)]">No orders recorded for this period.</p>
           ) : (
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Order</Th>
-                  <Th>Type</Th>
-                  <Th>Status</Th>
-                  <Th>Total</Th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {recentOrders.slice(0, 8).map((order) => {
-                  const meta = getOrderStatusMeta(order.status);
-                  const amount = (order as OrderRecord & { total?: number | string }).total ?? order.total_amount;
-                  return (
+            <div className="sd-table-wrap">
+              <table className="sd-table">
+                <thead>
+                  <tr>
+                    <th>Order</th>
+                    <th>Type</th>
+                    <th>Customer / location</th>
+                    <th>Total</th>
+                    <th>Status</th>
+                    <th>Payment</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentOrders.map((order) => (
                     <tr key={order.id}>
-                      <Td className="font-semibold tabular-nums">{order.order_number}</Td>
-                      <Td className="capitalize text-[var(--color-text-secondary)]">{order.order_type.replace("_", " ")}</Td>
-                      <Td>
-                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${meta.badgeClass}`}>{meta.label}</span>
-                      </Td>
-                      <Td className="tabular-nums font-bold">{amount ? formatCedis(amount) : "—"}</Td>
+                      <td data-card-title={`#${order.order_number}`}>
+                        <Link to={`/admin/orders?search=${order.order_number}`} className="font-mono font-bold text-[var(--color-accent)] hover:underline">
+                          #{order.order_number}
+                        </Link>
+                      </td>
+                      <td data-label="Type" className="capitalize text-[var(--color-text-secondary)]">
+                        {order.order_type.replace("_", " ")}
+                      </td>
+                      <td data-label="Customer">
+                        <span className="block font-semibold">{order.customer_name}</span>
+                        <span className="block text-xs text-[var(--color-text-secondary)]">{order.delivery_zone_name ?? "Dine-in"}</span>
+                      </td>
+                      <td data-label="Total" className="font-semibold tabular-nums">{formatCedis(order.total_amount)}</td>
+                      <td data-label="Status">
+                        <span className={statusChipClass(order.status)}>{order.status.replace(/_/g, " ")}</span>
+                      </td>
+                      <td data-label="Payment">
+                        <span className={`sd-status ${order.payment_status === "paid" ? "sd-status--completed" : "sd-status--pending"}`}>
+                          {order.payment_status === "paid" ? "Paid" : order.payment_method === "gateway" ? "Gateway pending" : "Cash pending"}
+                        </span>
+                      </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </TableShell>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
-        </Panel>
+        </section>
 
-        <Panel>
-          <h2 className="font-display text-base font-bold text-[var(--color-text)]">Low Stock</h2>
-          <p className="mb-3 text-xs text-[var(--color-text-secondary)]">Items at or below their minimum level.</p>
+        <section className="sd-panel">
+          <h2 className="sd-headline-sm flex items-center gap-2 text-[var(--color-text)]">
+            <UtensilsCrossed size={18} className="text-[var(--color-accent)]" aria-hidden="true" />
+            Low stock
+          </h2>
+          <p className="sd-body mb-3 text-[var(--color-text-secondary)]">Items at or below their minimum level.</p>
           {analytics?.low_stock.length ? (
-            <ul className="space-y-2.5">
+            <ul className="grid gap-2.5">
               {analytics.low_stock.map((item) => (
-                <li key={item.name} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/50 p-3">
+                <li key={item.name} className="sd-inset p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-sm font-semibold text-[var(--color-text)]">{item.name}</span>
                     <span className="text-xs font-bold tabular-nums text-[var(--color-danger)]">{item.on_hand}</span>
@@ -335,7 +433,7 @@ export default function AdminDashboardPage() {
           ) : (
             <p className="py-10 text-center text-sm text-[var(--color-text-secondary)]">No low-stock items recorded.</p>
           )}
-        </Panel>
+        </section>
       </div>
     </div>
   );

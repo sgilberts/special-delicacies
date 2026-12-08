@@ -100,7 +100,7 @@ class CustomerCreditService
         if ($minor <= 0) throw new DomainException('Credit designation must be greater than zero.');
         $this->assertReference($operationReference);
 
-        return DB::transaction(function () use ($paymentId, $minor, $operationReference, $reason, $actor): CustomerCreditLedgerEntry {
+        $entry = DB::transaction(function () use ($paymentId, $minor, $operationReference, $reason, $actor): CustomerCreditLedgerEntry {
             $payment = PaymentTransaction::query()->lockForUpdate()->find($paymentId);
             if (! $payment) throw new DomainException('Receipt not found.');
             $this->assertEligibleReceipt($payment);
@@ -123,6 +123,12 @@ class CustomerCreditService
                 $payment->id, null, $available, $available - $minor, null, null,
             ));
         }, 3);
+
+        if ($entry->wasRecentlyCreated && $entry->customer_id !== null) {
+            $this->broadcastWallet($entry);
+        }
+
+        return $entry;
     }
 
     /**
@@ -147,7 +153,7 @@ class CustomerCreditService
         $candidate = CommercialDocument::query()->findOrFail($documentId);
         $payer = $this->payerFor($candidate);
 
-        return DB::transaction(function () use ($documentId, $minor, $operationReference, $reason, $actor, $payer): CustomerCreditLedgerEntry {
+        $entry = DB::transaction(function () use ($documentId, $minor, $operationReference, $reason, $actor, $payer): CustomerCreditLedgerEntry {
             $this->lockPayer($payer);
             $document = CommercialDocument::query()->lockForUpdate()->find($documentId);
             if (! $document) throw new DomainException('Invoice not found.');
@@ -168,6 +174,28 @@ class CustomerCreditService
                 null, $document->id, null, null, $outstanding, $outstanding - $minor,
             ));
         }, 3);
+
+        if ($entry->wasRecentlyCreated) {
+            $realtime = app(FinancialRealtime::class);
+            $document = CommercialDocument::query()->find($documentId);
+            if ($document !== null) {
+                $realtime->documentChanged($document);
+            }
+            if ($payer instanceof Customer) {
+                $realtime->walletChanged($payer, $document?->currency ?? $candidate->currency);
+            }
+        }
+
+        return $entry;
+    }
+
+    /** Broadcast the payer's own resulting credit balance after a committed ledger write. */
+    private function broadcastWallet(CustomerCreditLedgerEntry $entry): void
+    {
+        $customer = Customer::query()->find($entry->customer_id);
+        if ($customer !== null) {
+            app(FinancialRealtime::class)->walletChanged($customer, (string) $entry->currency);
+        }
     }
 
     public function balanceMinor(Customer|Organisation $payer, string $currency): int

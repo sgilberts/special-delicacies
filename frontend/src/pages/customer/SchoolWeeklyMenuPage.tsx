@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, UtensilsCrossed } from "lucide-react";
 import customerApi from "@/lib/customerApi";
-import { borderStyle, cardClass } from "@/components/school/ui";
+import PageHeader from "@/components/public/PageHeader";
 
 type MenuItem = {
   id: number;
@@ -61,109 +62,112 @@ export default function SchoolWeeklyMenuPage() {
   const serviceDates = useMemo(() => selected?.service_dates ?? [], [selected]);
 
   return (
-    <main className="mx-auto max-w-5xl space-y-5 px-4 py-8 sm:px-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <Link to={`/account/schools/${organisationId}`} className="text-sm font-semibold text-[var(--color-accent)]">← School account</Link>
-          <h1 className="mt-2 text-2xl font-bold text-[var(--color-text)]">Weekly school menus</h1>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Published menus your school can order from.</p>
-        </div>
-        {selected && !selected.cutoff_passed && (
-          <Link
-            to={`/account/schools/${organisationId}/orders/new?menu=${selected.id}`}
-            className="inline-flex min-h-11 items-center rounded-xl bg-[var(--color-accent)] px-4 text-sm font-semibold text-white no-underline"
-          >
-            Place a meal order
-          </Link>
+    <div>
+      <PageHeader
+        eyebrow="School account"
+        title="Weekly school menus"
+        subtitle="Published menus your school can order from."
+        align="start"
+        actions={
+          <>
+            {selected && !selected.cutoff_passed && (
+              <Link to={`/account/schools/${organisationId}/orders/new?menu=${selected.id}`} className="sd-btn sd-btn--primary">
+                Place a meal order
+              </Link>
+            )}
+            <Link to={`/account/schools/${organisationId}`} className="sd-btn sd-btn--ghost sd-btn--sm">
+              <ArrowLeft size={15} aria-hidden="true" /> School account
+            </Link>
+          </>
+        }
+      />
+
+      <div className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
+        {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
+        {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading menus…</p>}
+        {!loading && !error && menus.length === 0 && (
+          <p className="sd-panel text-sm text-[var(--color-text-secondary)]">
+            No published school menu is available right now. Your restaurant will publish the next week's menu.
+          </p>
+        )}
+
+        {menus.length > 1 && (
+          <div className="sd-tabs" role="tablist" aria-label="School menus">
+            {menus.map((menu) => (
+              <button
+                key={menu.id}
+                type="button"
+                role="tab"
+                aria-selected={menu.id === selectedId}
+                onClick={() => setSelectedId(menu.id)}
+                className="sd-tab"
+              >
+                {menu.title}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {selected && (
+          <section className="sd-card">
+            <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--color-border)] p-5">
+              <div>
+                <h2 className="sd-headline-md">{selected.title}</h2>
+                <p className="sd-body mt-1 text-[var(--color-text-secondary)]">{selected.week_start} – {selected.week_end}</p>
+                {selected.publication_notes && <p className="sd-body mt-1 text-[var(--color-text-secondary)]">{selected.publication_notes}</p>}
+              </div>
+              {selected.cutoff_passed && <span className="sd-chip">Ordering closed</span>}
+            </div>
+
+            <div className="grid gap-5 p-5">
+              {serviceDates.map((date) => {
+                const meals = selected.items.filter(
+                  (item) => item.is_enabled && (item.available_days.length === 0 || item.available_days.includes(isoWeekday(date))),
+                );
+                return (
+                  <div key={date}>
+                    <h3 className="sd-eyebrow">{formatDate(date)}</h3>
+                    {meals.length === 0 ? (
+                      <p className="mt-2 text-sm text-[var(--color-text-secondary)]">No meals are served on this date.</p>
+                    ) : (
+                      <ul className="mt-2 divide-y divide-[var(--color-border)]">
+                        {meals.map((item) => (
+                          <li key={`${date}-${item.id}`} className="flex flex-wrap items-start justify-between gap-3 py-3">
+                            <div className="flex min-w-0 max-w-xl items-start gap-3">
+                              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
+                                <UtensilsCrossed size={14} aria-hidden="true" />
+                              </span>
+                              <div>
+                                <p className="font-semibold text-[var(--color-text)]">{item.name}</p>
+                                {item.description && <p className="text-sm text-[var(--color-text-secondary)]">{item.description}</p>}
+                                {item.ingredients && <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Ingredients: {item.ingredients}</p>}
+                                <div className="mt-1.5 flex flex-wrap gap-1">
+                                  {item.dietary_tags.map((tag) => (
+                                    <span key={tag} className="sd-chip px-2 py-0.5 text-[11px]">{tag}</span>
+                                  ))}
+                                  {item.capacity !== null && (
+                                    <span className="sd-chip px-2 py-0.5 text-[11px]">Up to {item.capacity} portions</span>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <span className="sd-label-lg font-bold text-[var(--color-text)]">GH₵ {item.unit_price}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            <p className="sd-hint border-t border-[var(--color-border)] p-5">
+              Allergen information is recorded by your school and shown to the kitchen with each order. The kitchen must
+              verify ingredients and preparation; the system does not certify a meal as allergy-safe.
+            </p>
+          </section>
         )}
       </div>
-
-      {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-4 text-sm text-[var(--color-danger)]">{error}</p>}
-      {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading menus…</p>}
-      {!loading && !error && menus.length === 0 && (
-        <p className="rounded-xl border bg-[var(--color-surface)] p-5 text-sm text-[var(--color-text-secondary)]" style={borderStyle}>
-          No published school menu is available right now. Your restaurant will publish the next week's menu.
-        </p>
-      )}
-
-      {menus.length > 1 && (
-        <div className="flex flex-wrap gap-2">
-          {menus.map((menu) => (
-            <button
-              key={menu.id}
-              type="button"
-              onClick={() => setSelectedId(menu.id)}
-              className={`min-h-11 rounded-xl border px-4 text-sm font-semibold ${menu.id === selectedId ? "bg-[var(--color-accent)] text-white" : "bg-[var(--color-surface)] text-[var(--color-text)]"}`}
-              style={borderStyle}
-            >
-              {menu.title}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {selected && (
-        <section className={cardClass} style={borderStyle}>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h2 className="text-lg font-bold text-[var(--color-text)]">{selected.title}</h2>
-              <p className="text-sm text-[var(--color-text-secondary)]">{selected.week_start} – {selected.week_end}</p>
-              {selected.publication_notes && <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{selected.publication_notes}</p>}
-            </div>
-            {selected.cutoff_passed && (
-              <span className="rounded-full bg-[var(--color-warning)]/10 px-3 py-1 text-xs font-bold text-[var(--color-warning)]">Ordering closed</span>
-            )}
-          </div>
-
-          <div className="space-y-5">
-            {serviceDates.map((date) => {
-              const meals = selected.items.filter(
-                (item) => item.is_enabled && (item.available_days.length === 0 || item.available_days.includes(isoWeekday(date))),
-              );
-              return (
-                <div key={date} className="space-y-2">
-                  <h3 className="text-sm font-bold uppercase tracking-wide text-[var(--color-text-secondary)]">{formatDate(date)}</h3>
-                  {meals.length === 0 ? (
-                    <p className="text-sm text-[var(--color-text-secondary)]">No meals are served on this date.</p>
-                  ) : (
-                    <ul className="divide-y" style={borderStyle}>
-                      {meals.map((item) => (
-                        <li key={`${date}-${item.id}`} className="flex flex-wrap items-start justify-between gap-3 py-3">
-                          <div className="max-w-xl">
-                            <p className="font-semibold text-[var(--color-text)]">{item.name}</p>
-                            {item.description && <p className="text-sm text-[var(--color-text-secondary)]">{item.description}</p>}
-                            {item.ingredients && (
-                              <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Ingredients: {item.ingredients}</p>
-                            )}
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              {item.dietary_tags.map((tag) => (
-                                <span key={tag} className="rounded-full bg-[var(--color-surface-muted,rgba(0,0,0,0.05))] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text-secondary)]">
-                                  {tag}
-                                </span>
-                              ))}
-                              {item.capacity !== null && (
-                                <span className="rounded-full bg-[var(--color-surface-muted,rgba(0,0,0,0.05))] px-2 py-0.5 text-[11px] font-semibold text-[var(--color-text-secondary)]">
-                                  Up to {item.capacity} portions
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <span className="font-bold text-[var(--color-text)]">GH₵ {item.unit_price}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          <p className="text-xs text-[var(--color-text-secondary)]">
-            Allergen information is recorded by your school and shown to the kitchen with each order. The kitchen must
-            verify ingredients and preparation; the system does not certify a meal as allergy-safe.
-          </p>
-        </section>
-      )}
-    </main>
+    </div>
   );
 }

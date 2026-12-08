@@ -13,7 +13,7 @@ export default function MealGroupsSection({ groups, editable, onAdd, onDeactivat
   return (
     <section className={cardClass} style={borderStyle}>
       <div>
-        <h2 className="text-lg font-bold text-[var(--color-text)]">Meal groups</h2>
+        <h2 className="sd-headline-md">Meal groups</h2>
         <p className="text-xs text-[var(--color-text-secondary)]">
           A class or grade with a headcount. No named children are needed here.
         </p>
@@ -22,7 +22,7 @@ export default function MealGroupsSection({ groups, editable, onAdd, onDeactivat
       <ul className="space-y-2">
         {groups.length === 0 && <li className="text-sm text-[var(--color-text-secondary)]">No meal groups recorded yet.</li>}
         {groups.map((group) => (
-          <li key={group.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-sm" style={borderStyle}>
+          <li key={group.id} className="sd-inset flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
             <div>
               <p className="font-semibold text-[var(--color-text)]">
                 {group.label}

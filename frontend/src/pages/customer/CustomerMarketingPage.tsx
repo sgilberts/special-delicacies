@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Mail } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 
 export default function CustomerMarketingPage() {
   const [emailOptIn, setEmailOptIn] = useState(true);
@@ -25,43 +26,58 @@ export default function CustomerMarketingPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 md:py-10">
-      <Link to="/account" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
-        <ArrowLeft className="h-4 w-4" /> Back to account
-      </Link>
-      <div className="pub-card p-6 sm:p-7 space-y-5">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">Communication Preferences</h1>
-          <p className="mt-1.5 text-sm text-[var(--color-text-secondary)]">
-            Choose how you receive seasonal tasting menus, chef specials, and loyalty rewards.
-          </p>
-        </div>
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="Marketing preferences"
+        subtitle="Choose how you receive seasonal tasting menus, chef specials and loyalty rewards."
+        align="start"
+        actions={
+          <Link to="/account" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> Back to account
+          </Link>
+        }
+      />
 
-        {saved && (
-          <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-medium text-emerald-700 dark:text-emerald-300">
-            Preferences saved.
-          </p>
-        )}
+      <div className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
+        <section className="sd-card divide-y divide-[var(--color-border)]">
+          <label className="flex cursor-pointer flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
+                <Mail size={16} aria-hidden="true" />
+              </span>
+              <div>
+                <p className="sd-label text-[var(--color-text)]">Email updates</p>
+                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">New menus, festive hampers and exclusive tasting events.</p>
+              </div>
+            </div>
+            <input type="checkbox" checked={emailOptIn} onChange={(e) => setEmailOptIn(e.target.checked)} className="h-5 w-5 accent-[var(--color-accent)]" />
+          </label>
 
-        <label className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] p-4 cursor-pointer">
-          <div>
-            <p className="font-display font-bold text-[var(--color-text)]">Email Updates</p>
-            <p className="text-xs text-[var(--color-text-secondary)]">New menus, festive hampers, and exclusive tasting events.</p>
-          </div>
-          <input type="checkbox" checked={emailOptIn} onChange={(e) => setEmailOptIn(e.target.checked)} className="h-5 w-5 accent-[var(--color-accent)]" />
-        </label>
+          <label className="flex cursor-pointer flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
+                <Mail size={16} aria-hidden="true" />
+              </span>
+              <div>
+                <p className="sd-label text-[var(--color-text)]">SMS alerts</p>
+                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Priority vouchers and reservation reminders.</p>
+              </div>
+            </div>
+            <input type="checkbox" checked={smsOptIn} onChange={(e) => setSmsOptIn(e.target.checked)} className="h-5 w-5 accent-[var(--color-accent)]" />
+          </label>
+        </section>
 
-        <label className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-background)] p-4 cursor-pointer">
-          <div>
-            <p className="font-display font-bold text-[var(--color-text)]">SMS Alerts</p>
-            <p className="text-xs text-[var(--color-text-secondary)]">Priority vouchers and reservation reminders.</p>
-          </div>
-          <input type="checkbox" checked={smsOptIn} onChange={(e) => setSmsOptIn(e.target.checked)} className="h-5 w-5 accent-[var(--color-accent)]" />
-        </label>
+        {saved && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">Preferences saved.</p>}
 
-        <button type="button" onClick={() => void save()} className="btn-accent">
-          Save Preferences
+        <button type="button" onClick={() => void save()} className="sd-btn sd-btn--primary sm:justify-self-start">
+          Save preferences
         </button>
+
+        <p className="sd-hint">
+          Order, delivery and receipt notifications are controlled separately in the{" "}
+          <Link to="/account/notifications" className="underline">notification centre</Link>.
+        </p>
       </div>
     </div>
   );

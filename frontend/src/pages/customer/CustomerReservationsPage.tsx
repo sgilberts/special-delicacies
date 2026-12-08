@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Calendar, LoaderCircle, Plus, Search } from "lucide-react";
+import PageHeader from "@/components/public/PageHeader";
 import customerApi from "@/lib/customerApi";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import CopyButton from "@/components/ui/CopyButton";
@@ -19,11 +20,6 @@ const FILTERS: Array<{ key: FilterKey; label: string }> = [
 
 const CLOSED_STATUSES: ReservationStatus[] = ["cancelled", "declined", "expired"];
 
-function statusTone(status: string): string {
-  if (["confirmed", "completed"].includes(status)) return "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-  if (["cancelled", "declined", "expired"].includes(status)) return "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300";
-  return "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300";
-}
 
 /** One readable interval, repeating the date only when the booking crosses midnight. */
 function formatRange(record: ReservationRecord): string {
@@ -126,29 +122,32 @@ export default function CustomerReservationsPage() {
   }, [items, filter, search]);
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-4 py-8 md:py-10">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <Link to="/account" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
-            <ArrowLeft className="h-4 w-4" /> Back to account
-          </Link>
-          <h1 className="font-display mt-2 text-2xl sm:text-3xl font-extrabold text-[var(--color-text)]">My Reservations</h1>
-          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
-            Every table, seating-area and venue booking made with this account.
-          </p>
-        </div>
-        <Link to="/reservations" className="btn-accent no-underline">
-          <Plus className="h-4 w-4" /> New Reservation
-        </Link>
-      </div>
+    <div>
+      <PageHeader
+        eyebrow="Your account"
+        title="My reservations"
+        subtitle="Every table, seating-area and venue booking made with this account."
+        align="start"
+        actions={
+          <>
+            <Link to="/reservations" className="sd-btn sd-btn--primary sd-btn--sm">
+              <Plus size={15} aria-hidden="true" /> New reservation
+            </Link>
+            <Link to="/account" className="sd-btn sd-btn--ghost sd-btn--sm">
+              <ArrowLeft size={15} aria-hidden="true" /> Back to account
+            </Link>
+          </>
+        }
+      />
 
+      <div className="sd-container grid gap-4 py-8 sm:py-10">
       {error && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-700 dark:text-rose-300">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
           <span>{error}</span>
           {error.includes("session") ? (
-            <Link to="/account/login" className="font-bold underline">Sign in again</Link>
+            <Link to="/account/login" className="font-semibold underline">Sign in again</Link>
           ) : (
-            <button type="button" onClick={() => { setPageError(""); void cached.refresh(); }} className="rounded-lg border border-rose-500/40 px-3 py-1 text-xs font-bold">Retry</button>
+            <button type="button" onClick={() => { setPageError(""); void cached.refresh(); }} className="sd-btn sd-btn--ghost sd-btn--sm">Retry</button>
           )}
         </div>
       )}
@@ -160,7 +159,7 @@ export default function CustomerReservationsPage() {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search by reference, type or invoice"
-          className="pub-input w-full pl-10"
+          className="sd-input w-full pl-10"
         />
       </label>
 
@@ -172,7 +171,7 @@ export default function CustomerReservationsPage() {
             role="tab"
             aria-selected={filter === option.key}
             onClick={() => setFilter(option.key)}
-            className={`min-h-10 rounded-full border px-3.5 text-xs font-bold transition ${filter === option.key ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-white" : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)]"}`}
+            className={`sd-chip transition-colors ${filter === option.key ? "sd-chip--accent" : ""}`}
           >
             {option.label}
             {counts[option.key] > 0 && <span className="ml-1.5 opacity-80">{counts[option.key]}</span>}
@@ -183,16 +182,16 @@ export default function CustomerReservationsPage() {
       {loading ? (
         <p className="text-sm text-[var(--color-text-secondary)]">Loading reservations…</p>
       ) : !error && visible.length === 0 ? (
-        <div className="pub-card p-10 text-center">
+        <div className="sd-panel text-center">
           <Calendar className="mx-auto h-9 w-9 text-[var(--color-accent)]" />
-          <p className="mt-2 font-bold text-[var(--color-text)]">
+          <p className="sd-headline-sm mt-2">
             {search.trim()
               ? "No reservations match your search"
               : filter === "all"
                 ? "No reservations yet"
                 : `No ${FILTERS.find((option) => option.key === filter)?.label.toLowerCase()} reservations`}
           </p>
-          <Link to="/reservations" className="mt-3 inline-block text-sm font-bold no-underline text-[var(--color-accent)]">
+          <Link to="/reservations" className="mt-3 inline-block text-sm font-semibold text-[var(--color-accent)]">
             Book a table →
           </Link>
         </div>
@@ -201,16 +200,14 @@ export default function CustomerReservationsPage() {
           {visible.map((record) => {
             const resources = resourcesFor(record);
             return (
-              <div key={record.id} className="pub-card flex flex-wrap items-center justify-between gap-4 p-5">
+              <article key={record.id} className="sd-card flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link to={`/account/reservations/${encodeURIComponent(record.reference)}`} className="font-display font-bold tabular-nums text-[var(--color-text)] no-underline hover:text-[var(--color-accent)]">
+                    <Link to={`/account/reservations/${encodeURIComponent(record.reference)}`} className="sd-headline-sm font-mono text-[var(--color-text)] no-underline hover:text-[var(--color-accent)]">
                       {record.reference}
                     </Link>
                     <CopyButton value={record.reference} label="Copy" />
-                    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${statusTone(record.status)}`}>
-                      {record.status_label}
-                    </span>
+                    <span className="sd-chip">{record.status_label}</span>
                   </div>
                   <p className="mt-1.5 text-sm font-semibold text-[var(--color-text)]">{formatRange(record)}</p>
                   <p className="mt-0.5 text-sm text-[var(--color-text-secondary)]">
@@ -225,7 +222,7 @@ export default function CustomerReservationsPage() {
                     <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">Payment: {record.payment_status_label}</p>
                   )}
                   {record.invoice && (
-                    <div className="mt-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-2.5 text-xs text-[var(--color-text-secondary)]">
+                    <div className="sd-inset mt-2 p-3 text-xs text-[var(--color-text-secondary)]">
                       <p className="font-bold text-[var(--color-text)]">
                         Invoice {record.invoice.document_number} · {invoiceStateLabel(record.invoice.payment_state)}
                       </p>
@@ -249,10 +246,10 @@ export default function CustomerReservationsPage() {
                     </div>
                   )}
                 </div>
-                <Link to={`/account/reservations/${encodeURIComponent(record.reference)}`} className="btn-ghost !min-h-9 !px-3.5 !text-xs no-underline">
+                <Link to={`/account/reservations/${encodeURIComponent(record.reference)}`} className="sd-btn sd-btn--ghost sd-btn--sm">
                   Open
                 </Link>
-              </div>
+              </article>
             );
           })}
           {page < lastPage && !search.trim() && (
@@ -260,7 +257,7 @@ export default function CustomerReservationsPage() {
               type="button"
               onClick={() => void loadMore()}
               disabled={loadingMore}
-              className="btn-ghost w-full justify-center no-underline"
+              className="sd-btn sd-btn--secondary w-full justify-center"
             >
               {loadingMore ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
               {loadingMore ? "Loading…" : "Load more reservations"}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { BadgeCheck } from "lucide-react";
 import api from "@/lib/api";
 import customerApi from "@/lib/customerApi";
 
@@ -53,15 +54,69 @@ export default function AccountSecurityPanel(props: Props) {
 
   const contact = channel === "phone" ? props.phone : props.email;
   const isVerified = verified[channel];
-  return <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
-    <h2 className="text-lg font-bold">Contact verification</h2>
-    <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Verification codes are single-use. Codes are never shown in the application.</p>
-    <div className="mt-4 flex flex-wrap gap-2">
-      {(["phone", "email"] as const).map(value => <button key={value} type="button" aria-pressed={channel === value} onClick={() => { setChannel(value); setChallengeId(""); setCode(""); setError(""); }} className={`min-h-10 rounded-lg border px-3 text-sm font-semibold ${channel === value ? "bg-[var(--color-accent)] text-white" : ""}`} style={{ borderColor: "var(--color-border)" }}>{value === "phone" ? "Phone" : "Email"}</button>)}
-    </div>
-    <p className="mt-3 text-sm">{channel === "phone" ? "Telephone" : "Email"}: <span className="font-semibold">{contact || "Not provided"}</span> · {isVerified ? <span className="text-[var(--color-success)]">Verified</span> : <span className="text-[var(--color-text-secondary)]">Not verified</span>}</p>
-    {message && <p role="status" className="mt-3 text-sm text-[var(--color-success)]">{message}</p>}{error && <p role="alert" className="mt-3 text-sm text-[var(--color-danger)]">{error}</p>}
-    {!isVerified && !challengeId && <button type="button" disabled={busy || !contact} onClick={() => void requestCode()} className="mt-3 min-h-10 rounded-lg bg-[var(--color-accent)] px-4 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Requesting…" : "Send verification code"}</button>}
-    {!isVerified && challengeId && <div className="mt-3 flex flex-wrap gap-2"><label className="sr-only" htmlFor="account-verification-code">Verification code</label><input id="account-verification-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ""))} placeholder="6-digit code" className="min-h-10 min-w-36 rounded-lg border bg-[var(--color-input-background)] px-3" style={{ borderColor: "var(--color-border)" }} /><button type="button" disabled={busy || code.length !== 6} onClick={() => void verifyCode()} className="min-h-10 rounded-lg bg-[var(--color-accent)] px-4 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Verifying…" : "Verify"}</button></div>}
-  </section>;
+
+  return (
+    <section className="sd-panel">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="sd-headline-sm flex items-center gap-2">
+            <BadgeCheck size={17} className="text-[var(--color-accent)]" aria-hidden="true" /> Contact verification
+          </h3>
+          <p className="sd-body mt-1 text-[var(--color-text-secondary)]">Verification codes are single-use. Codes are never shown in the application.</p>
+        </div>
+        <span className={isVerified ? "sd-status sd-status--completed" : "sd-status sd-status--pending"}>
+          {isVerified ? "Verified" : "Not verified"}
+        </span>
+      </div>
+
+      <div className="mt-4 flex flex-wrap gap-2">
+        {(["phone", "email"] as const).map(value => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={channel === value}
+            onClick={() => { setChannel(value); setChallengeId(""); setCode(""); setError(""); }}
+            className={`sd-btn sd-btn--sm ${channel === value ? "sd-btn--primary" : "sd-btn--secondary"}`}
+          >
+            {value === "phone" ? "Phone" : "Email"}
+          </button>
+        ))}
+      </div>
+
+      <p className="sd-body mt-3">
+        <span className="text-[var(--color-text-secondary)]">{channel === "phone" ? "Telephone" : "Email"}:</span>{" "}
+        <span className="font-semibold text-[var(--color-text)]">{contact || "Not provided"}</span>
+      </p>
+
+      {message && <p role="status" className="mt-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-2.5 text-sm text-[var(--color-success)]">{message}</p>}
+      {error && <p role="alert" className="mt-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-2.5 text-sm text-[var(--color-danger)]">{error}</p>}
+
+      {!isVerified && !challengeId && (
+        <button type="button" disabled={busy || !contact} onClick={() => void requestCode()} className="sd-btn sd-btn--primary sd-btn--sm mt-3">
+          {busy ? "Requesting…" : "Send verification code"}
+        </button>
+      )}
+
+      {!isVerified && challengeId && (
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <label className="sd-field">
+            <span className="sd-field-label">Verification code</span>
+            <input
+              id="account-verification-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={code}
+              onChange={event => setCode(event.target.value.replace(/\D/g, ""))}
+              placeholder="6-digit code"
+              className="sd-input w-40"
+            />
+          </label>
+          <button type="button" disabled={busy || code.length !== 6} onClick={() => void verifyCode()} className="sd-btn sd-btn--primary sd-btn--sm">
+            {busy ? "Verifying…" : "Verify"}
+          </button>
+        </div>
+      )}
+    </section>
+  );
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, MessageSquare, Send } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import PageHeader from "@/components/public/PageHeader";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import { verificationGate } from "@/lib/verificationGate";
@@ -20,7 +21,7 @@ function dateLabel(value: string | null | undefined): string {
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3.5">
+    <div className="sd-inset p-3.5">
       <strong className="block text-[11px] uppercase tracking-wider text-[var(--color-text-secondary)]">{label}</strong>
       <span className="font-bold text-[var(--color-text)]">{children}</span>
     </div>
@@ -30,12 +31,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 function DocumentCard({ title, document }: { title: string; document: CateringDocument }) {
   const summary = document.payment_summary;
   return (
-    <section className="pub-card space-y-4 p-5">
+    <section className="sd-panel space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-display text-lg font-extrabold text-[var(--color-text)]">
+        <h2 className="sd-headline-md">
           {title} · {document.document_number}
         </h2>
-        <span className="rounded-full border border-[var(--color-border)] px-3 py-1 text-xs font-bold uppercase text-[var(--color-text-secondary)]">
+        <span className="sd-chip">
           {document.status.replace(/_/g, " ")}
         </span>
       </div>
@@ -72,7 +73,7 @@ function DocumentCard({ title, document }: { title: string; document: CateringDo
           <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Payment history</h3>
           <ul className="space-y-1.5 text-sm">
             {summary.payments.map((payment, index) => (
-              <li key={`${document.document_number}-payment-${index}`} className="flex flex-wrap justify-between gap-2 rounded-lg bg-[var(--color-surface-secondary)] px-3 py-2">
+              <li key={`${document.document_number}-payment-${index}`} className="sd-inset flex flex-wrap justify-between gap-2 px-3 py-2">
                 <span className="font-semibold text-[var(--color-text)]">{money(payment.amount)}</span>
                 <span className="text-xs text-[var(--color-text-secondary)]">
                   {payment.reference || payment.operation_reference || "Payment"} · {dateLabel(payment.allocated_at)}
@@ -179,15 +180,25 @@ export default function CustomerCateringDetailPage() {
   const closed = record ? ["declined", "cancelled", "completed"].includes(record.status) : false;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6 px-4 py-8 md:py-10">
-      <Link to="/account/catering" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
-        <ArrowLeft className="h-4 w-4" /> Back to catering
-      </Link>
+    <div>
+      <PageHeader
+        eyebrow="Catering request"
+        title={record?.event_name || record?.event_type || "Catering request"}
+        subtitle={record ? `${record.reference} · ${dateLabel(record.event_date)}` : "Loading your catering request…"}
+        align="start"
+        actions={
+          <Link to="/account/catering" className="sd-btn sd-btn--ghost sd-btn--sm">
+            <ArrowLeft size={15} aria-hidden="true" /> All requests
+          </Link>
+        }
+      />
+
+      <div className="sd-container grid max-w-3xl gap-5 py-8 sm:py-10">
 
       {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading catering details…</p>}
 
       {!loading && restricted && (
-        <div className="pub-card space-y-2 p-6">
+        <div className="sd-panel space-y-2">
           <p className="font-bold text-[var(--color-text)]">Verify your account to see this request</p>
           <p className="text-sm text-[var(--color-text-secondary)]">
             Verify both your email address and telephone number to view your catering request and its financial details.{" "}
@@ -197,31 +208,28 @@ export default function CustomerCateringDetailPage() {
       )}
 
       {!loading && !restricted && error && (
-        <div role="alert" className="pub-card flex flex-wrap items-center justify-between gap-3 p-5 text-sm text-[var(--color-danger)]">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
           <span>{error}</span>
-          <Link to="/account/catering" className="rounded-lg border border-[var(--color-danger)]/40 px-3 py-1 text-xs font-bold no-underline">Back to list</Link>
+          <Link to="/account/catering" className="sd-btn sd-btn--ghost sd-btn--sm">Back to list</Link>
         </div>
       )}
 
       {record && (
         <>
-          <div className="pub-card space-y-5 p-6 sm:p-7">
+          <section className="sd-panel space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] pb-4">
               <div>
-                <h1 className="font-display tabular-nums text-2xl font-extrabold text-[var(--color-text)]">{record.reference}</h1>
+                <h2 className="sd-headline-md font-mono tabular-nums">{record.reference}</h2>
                 <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{record.event_name || record.event_type || "Catering request"}</p>
               </div>
-              <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold uppercase ${meta.badgeClass}`}>
-                <span className="h-1.5 w-1.5 rounded-full" style={{ background: meta.dotColor }} />
-                {meta.label}
-              </span>
+              <span className="sd-chip sd-chip--accent">{meta.label}</span>
             </div>
 
             {record.next_step && (
-              <p className="rounded-xl bg-[var(--color-surface-secondary)] p-3.5 text-sm text-[var(--color-text)]">{record.next_step}</p>
+              <p className="sd-inset p-3.5 text-sm text-[var(--color-text)]">{record.next_step}</p>
             )}
             {record.decline_reason && (
-              <p className="flex items-start gap-2 rounded-xl bg-[var(--color-danger)]/10 p-3.5 text-sm text-[var(--color-danger)]">
+              <p className="flex items-start gap-2 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3.5 text-sm text-[var(--color-danger)]">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {record.decline_reason}
               </p>
             )}
@@ -238,12 +246,12 @@ export default function CustomerCateringDetailPage() {
             </div>
 
             {record.additional_info && (
-              <p className="rounded-xl bg-[var(--color-surface-secondary)] p-3.5 text-sm text-[var(--color-text)]">{record.additional_info}</p>
+              <p className="sd-inset p-3.5 text-sm text-[var(--color-text)]">{record.additional_info}</p>
             )}
 
             {record.items.length > 0 && (
               <div>
-                <h2 className="mb-2 text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Requested items</h2>
+                <h2 className="sd-eyebrow mb-2">Requested items</h2>
                 <ul className="space-y-1.5 text-sm">
                   {record.items.map((item, index) => (
                     <li key={`item-${index}`} className="flex justify-between gap-3">
@@ -254,11 +262,11 @@ export default function CustomerCateringDetailPage() {
                 </ul>
               </div>
             )}
-          </div>
+          </section>
 
           {record.status === "quotation_issued" && record.quotation?.status === "issued" && (
-            <section className="pub-card space-y-3 p-5">
-              <h2 className="font-display text-lg font-extrabold text-[var(--color-text)]">
+            <section className="sd-panel space-y-3">
+              <h2 className="sd-headline-md">
                 Quotation {record.quotation.document_number} awaits your decision
               </h2>
               <p className="text-sm text-[var(--color-text-secondary)]">
@@ -271,7 +279,7 @@ export default function CustomerCateringDetailPage() {
                   type="button"
                   onClick={() => void respond("approve")}
                   disabled={acting !== ""}
-                  className="btn-accent disabled:opacity-50"
+                  className="sd-btn sd-btn--primary disabled:opacity-50"
                 >
                   {acting === "approve" ? "Approving…" : "Approve quotation"}
                 </button>
@@ -279,7 +287,7 @@ export default function CustomerCateringDetailPage() {
                   type="button"
                   onClick={() => void respond("decline")}
                   disabled={acting !== ""}
-                  className="btn-ghost !min-h-11 disabled:opacity-50"
+                  className="sd-btn sd-btn--secondary disabled:opacity-50"
                 >
                   {acting === "decline" ? "Declining…" : "Decline quotation"}
                 </button>
@@ -288,9 +296,9 @@ export default function CustomerCateringDetailPage() {
           )}
 
           {/* Clarification conversation */}
-          <section className="pub-card space-y-4 p-5">
-            <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[var(--color-text)]">
-              <MessageSquare className="h-4 w-4" /> Clarifications
+          <section className="sd-panel space-y-4">
+            <h2 className="sd-headline-md flex items-center gap-2">
+              <MessageSquare size={17} className="text-[var(--color-accent)]" aria-hidden="true" /> Clarifications
             </h2>
 
             {record.clarifications.length === 0 ? (
@@ -304,7 +312,7 @@ export default function CustomerCateringDetailPage() {
                   return (
                     <li
                       key={message.id}
-                      className={`rounded-xl p-3.5 text-sm ${fromRestaurant ? "bg-[var(--color-surface-secondary)]" : "ml-6 bg-[var(--accent-bg)]"}`}
+                      className={`rounded-[var(--radius-md)] p-3.5 text-sm ${fromRestaurant ? "sd-inset" : "ml-6 bg-[color-mix(in_srgb,var(--color-accent)_10%,transparent)]"}`}
                     >
                       <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
                         {fromRestaurant ? "Special Delicacies" : "You"} · {dateLabel(message.created_at)}
@@ -330,13 +338,12 @@ export default function CustomerCateringDetailPage() {
                   rows={3}
                   maxLength={3000}
                   placeholder="Add the information the restaurant asked for…"
-                  className="w-full rounded-xl border bg-[var(--color-surface)] p-3 text-sm text-[var(--color-text)]"
-                  style={{ borderColor: "var(--color-border)" }}
+                  className="sd-textarea w-full"
                 />
                 {replyError && <p role="alert" className="text-sm text-[var(--color-danger)]">{replyError}</p>}
                 {notice && <p role="status" className="text-sm text-[var(--color-accent)]">{notice}</p>}
-                <button type="submit" disabled={sending} className="btn-accent inline-flex no-underline disabled:opacity-50">
-                  <Send className="h-4 w-4" /> {sending ? "Sending…" : "Send reply"}
+                <button type="submit" disabled={sending} className="sd-btn sd-btn--primary disabled:opacity-50">
+                  <Send size={15} aria-hidden="true" /> {sending ? "Sending…" : "Send reply"}
                 </button>
               </form>
             )}
@@ -355,8 +362,8 @@ export default function CustomerCateringDetailPage() {
           )}
 
           {record.timeline.length > 0 && (
-            <section className="pub-card space-y-3 p-5">
-              <h2 className="font-display text-lg font-extrabold text-[var(--color-text)]">Activity</h2>
+            <section className="sd-panel space-y-3">
+              <h2 className="sd-headline-md">Activity</h2>
               <ol className="space-y-2 text-sm">
                 {record.timeline.map((event, index) => (
                   <li key={`timeline-${index}`} className="flex justify-between gap-3 border-b border-[var(--color-border)] pb-2 last:border-0">
