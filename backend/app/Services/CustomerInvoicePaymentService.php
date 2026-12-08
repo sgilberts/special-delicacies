@@ -720,9 +720,15 @@ class CustomerInvoicePaymentService
         $title = $paidInFull
             ? 'Invoice '.$invoice->document_number.' paid in full'
             : 'Payment received for invoice '.$invoice->document_number;
-        $body = $paidInFull
-            ? 'The outstanding balance is settled.'
-            : 'Outstanding balance: '.$invoice->currency.' '.$summary['outstanding_amount'].'.';
+        // The receipt e-mail names the amount, the method, the receipt reference
+        // and the remaining balance, so the customer can reconcile it against the
+        // invoice without opening the account.
+        $body = $invoice->currency.' '.$transaction->amount.' received by '
+            .($method === self::METHOD_CASH ? 'cash' : 'online payment')
+            .' (receipt '.$transaction->transaction_reference.'). '
+            .($paidInFull
+                ? 'The outstanding balance is settled.'
+                : 'Outstanding balance: '.$invoice->currency.' '.$summary['outstanding_amount'].'.');
 
         try {
             app(NotificationService::class)->dispatch([
@@ -783,7 +789,10 @@ class CustomerInvoicePaymentService
         $title = $paidInFull
             ? 'Invoice '.$invoice->document_number.' settled with credit'
             : 'Credit applied to invoice '.$invoice->document_number;
-        $body = $invoice->currency.' '.$entry->amount.' of available credit was applied.'
+        // A credit application is a wallet movement, not new cash: the message says
+        // so and carries the application reference instead of a receipt number.
+        $body = $invoice->currency.' '.$entry->amount.' of available credit was applied (application '
+            .$entry->operation_reference.'), not new cash.'
             .($paidInFull ? ' The invoice is fully paid.' : ' Outstanding balance: '.$invoice->currency.' '.$summary['outstanding_amount'].'.');
 
         try {

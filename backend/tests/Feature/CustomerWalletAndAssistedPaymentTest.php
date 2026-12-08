@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\FinancialPaymentUpdated;
 use App\Mail\CustomerNotificationMail;
 use App\Models\CommercialDocument;
 use App\Models\Customer;
@@ -13,6 +14,7 @@ use App\Models\Permission;
 use App\Services\CustomerCreditService;
 use App\Services\CustomerInvoicePaymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -266,6 +268,152 @@ class CustomerWalletAndAssistedPaymentTest extends TestCase
 
         Mail::assertSent(CustomerNotificationMail::class, 1);
         $this->assertSame(1, NotificationDelivery::query()->where('channel', 'email')->where('status', 'sent')->count());
+    }
+
+    // ------------------------------------------------------------------
+    // Staff-assisted acceptance: full settlement, guardrails and real time
+    // ------------------------------------------------------------------
+
+    public function test_staff_cash_payment_settles_the_invoice_in_full(): void
+    {
+        Mail::fake();
+        $invoice = $this->invoice('500.00');
+        $staff = $this->staffWith(['financials.payments.confirm_cash']);
+        Sanctum::actingAs($staff);
+
+        $this->postJson("/api/v1/admin/invoice-payments/invoices/{$invoice->id}/cash-payment", ['amount' => '500.00'])
+            ->assertOk()
+            ->assertJsonPath('data.invoice_payment.paid_amount', '500.00')
+            ->assertJsonPath('data.invoice_payment.outstanding_amount', '0.00')
+            ->assertJsonPath('data.invoice_payment.fully_paid', true)
+            ->assertJsonPath('data.invoice_payment.payment_state', 'fully_paid');
+
+        $receipt = PaymentTransaction::query()->where('commercial_document_id', $invoice->id)->sole();
+        $this->assertSame('succeeded', $receipt->status);
+        $this->assertSame(1, PaymentAllocation::count());
+        Mail::assertSent(CustomerNotificationMail::class, 1);
+
+        // A settled invoice refuses any further cash, and no second receipt appears.
+        $this->postJson("/api/v1/admin/invoice-payments/invoices/{$invoice->id}/cash-payment", ['amount' => '10.00'])
+            ->assertStatus(409);
+        $this->assertSame(1, PaymentTransaction::query()->where('commercial_document_id', $invoice->id)->count());
+        Mail::assertSent(CustomerNotificationMail::class, 1);
+    }
+
+    public function test_staff_credit_application_settles_the_invoice_from_the_wallet(): void
+    {
+        Mail::fake();
+        $invoice = $this->invoice('150.00');
+        $this->seedCredit('300.00');
+        $this->creditPermission();
+        $staff = $this->staffWith(['financials.customer_credit.manage']);
+        Sanctum::actingAs($staff);
+
+        $this->postJson("/api/v1/admin/invoice-payments/invoices/{$invoice->id}/credit-payment", ['amount' => '150.00'])
+            ->assertOk()
+            ->assertJsonPath('data.invoice_payment.outstanding_amount', '0.00')
+            ->assertJsonPath('data.invoice_payment.fully_paid', true);
+
+        $this->assertSame('150.00', $this->money(app(CustomerCreditService::class)->balanceMinor($this->customer, 'GHS')));
+        $this->assertSame(1, CustomerCreditLedgerEntry::query()->where('entry_type', 'application')->count());
+        // Credit applied is a wallet movement, never a new cash receipt.
+        $this->assertSame(0, PaymentTransaction::query()->where('commercial_document_id', $invoice->id)->count());
+        Mail::assertSent(CustomerNotificationMail::class, 1);
+    }
+
+    public function test_staff_credit_application_cannot_exceed_the_available_wallet_credit(): void
+    {
+        Mail::fake();
+        $invoice = $this->invoice('500.00');
+        $this->seedCredit('100.00');
+        $this->creditPermission();
+        $staff = $this->staffWith(['financials.customer_credit.manage']);
+        Sanctum::actingAs($staff);
+
+        $this->postJson("/api/v1/admin/invoice-payments/invoices/{$invoice->id}/credit-payment", ['amount' => '200.00'])
+            ->assertStatus(409);
+
+        $this->assertSame(0, CustomerCreditLedgerEntry::query()->where('entry_type', 'application')->count());
+        $this->assertSame('100.00', $this->money(app(CustomerCreditService::class)->balanceMinor($this->customer, 'GHS')));
+        Mail::assertNothingSent();
+    }
+
+    public function test_staff_payments_are_refused_on_a_quotation(): void
+    {
+        $quotation = CommercialDocument::create([
+            'document_number' => 'QTN-'.Str::upper(Str::random(8)),
+            'document_type' => CommercialDocument::TYPE_QUOTATION,
+            'status' => CommercialDocument::STATUS_ISSUED,
+            'customer_id' => $this->customer->id,
+            'issue_date' => now()->toDateString(),
+            'issued_at' => now(),
+            'currency' => 'GHS',
+            'subtotal' => '100.00',
+            'total' => '100.00',
+        ]);
+        $this->creditPermission();
+        $staff = $this->staffWith(['financials.payments.confirm_cash', 'financials.customer_credit.manage']);
+        Sanctum::actingAs($staff);
+
+        $this->postJson("/api/v1/admin/invoice-payments/invoices/{$quotation->id}/cash-payment", ['amount' => '10.00'])->assertNotFound();
+        $this->postJson("/api/v1/admin/invoice-payments/invoices/{$quotation->id}/credit-payment", ['amount' => '10.00'])->assertNotFound();
+        $this->assertSame(0, PaymentTransaction::query()->count());
+    }
+
+    public function test_staff_credit_application_only_uses_the_invoices_own_payer_credit(): void
+    {
+        Mail::fake();
+        $invoice = $this->invoice('400.00');
+        $this->seedCredit('250.00');
+        // A different customer with their own credit: their wallet must never pay
+        // the first customer's invoice, and the invoice's payer owns the credit used.
+        $other = $this->cateringCustomer('0207000399');
+        $receipt = $this->invoicePayment($other, '250.00', 'WALLET-OTHER-'.Str::upper(Str::random(6)));
+        $credit = app(CustomerCreditService::class);
+        $actor = $this->staffWith([]);
+        $credit->classifyReceipt($receipt->id, 'advance', 'other-intent-'.Str::lower(Str::random(8)), 'Advance received', $actor);
+        $credit->designateCredit($receipt->id, '250.00', 'other-credit-'.Str::lower(Str::random(8)), 'Other customer credit', $actor);
+
+        $this->creditPermission();
+        $staff = $this->staffWith(['financials.customer_credit.manage']);
+        Sanctum::actingAs($staff);
+
+        $this->postJson("/api/v1/admin/invoice-payments/invoices/{$invoice->id}/credit-payment", ['amount' => '50.00'])
+            ->assertOk();
+
+        $entry = CustomerCreditLedgerEntry::query()->where('entry_type', 'application')->sole();
+        $this->assertSame($this->customer->id, (int) $entry->customer_id);
+        // Only the invoice payer's wallet was debited.
+        $this->assertSame('200.00', $this->money(app(CustomerCreditService::class)->balanceMinor($this->customer, 'GHS')));
+        $this->assertSame('250.00', $this->money(app(CustomerCreditService::class)->balanceMinor($other, 'GHS')));
+    }
+
+    public function test_staff_cash_payment_announces_the_financial_real_time_event_once(): void
+    {
+        Mail::fake();
+        Event::fake([FinancialPaymentUpdated::class]);
+        $invoice = $this->invoice('300.00');
+        $staff = $this->staffWith(['financials.payments.confirm_cash']);
+        Sanctum::actingAs($staff);
+
+        $this->postJson("/api/v1/admin/invoice-payments/invoices/{$invoice->id}/cash-payment", ['amount' => '300.00'])->assertOk();
+
+        Event::assertDispatchedTimes(FinancialPaymentUpdated::class, 1);
+    }
+
+    public function test_a_credit_application_does_not_announce_a_cash_receipt(): void
+    {
+        Mail::fake();
+        $invoice = $this->invoice('200.00');
+        $this->seedCredit('200.00');
+        $this->creditPermission();
+        Event::fake([FinancialPaymentUpdated::class]);
+        $staff = $this->staffWith(['financials.customer_credit.manage']);
+        Sanctum::actingAs($staff);
+
+        $this->postJson("/api/v1/admin/invoice-payments/invoices/{$invoice->id}/credit-payment", ['amount' => '200.00'])->assertOk();
+
+        Event::assertNotDispatched(FinancialPaymentUpdated::class);
     }
 
     // ------------------------------------------------------------------
