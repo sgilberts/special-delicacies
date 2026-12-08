@@ -46,7 +46,12 @@ class CustomerCommercialDocumentController extends Controller
         abort_unless($this->access->allows($customer, $commercialDocument), 404);
         abort_if($commercialDocument->status === CommercialDocument::STATUS_DRAFT, 404);
         $this->documents->expireIfNeeded($commercialDocument, $request);
-        return response()->json(['success' => true, 'data' => $this->present($customer, $commercialDocument->fresh(['lines', 'customer', 'organisation']))]);
+        $document = $commercialDocument->fresh(['lines', 'customer', 'organisation']);
+        $payload = $this->present($customer, $document);
+        if ($document->document_type === CommercialDocument::TYPE_INVOICE) {
+            $payload['invoice_payment'] = app(\App\Services\CustomerInvoicePaymentService::class)->present($document);
+        }
+        return response()->json(['success' => true, 'data' => $payload]);
     }
 
     /**

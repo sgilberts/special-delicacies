@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Contracts\SmsOtpDelivery;
 use App\Exceptions\OtpDeliveryUnavailable;
+use App\Mail\CustomerNotificationMail;
 use App\Models\Customer;
 use App\Models\CustomerNotification;
 use App\Models\NotificationDelivery;
@@ -25,7 +26,10 @@ use Throwable;
  */
 class NotificationService
 {
-    public function __construct(private readonly SmsOtpDelivery $sms) {}
+    public function __construct(
+        private readonly SmsOtpDelivery $sms,
+        private readonly StaffNotificationService $staffNotifications,
+    ) {}
 
     /**
      * @param  array{
@@ -45,11 +49,17 @@ class NotificationService
      *     dedupe_key: string,
      *     deliver_email?: bool,
      *     deliver_sms?: bool,
+     *     staff?: array{permission: string, event?: string, title?: string, action_path?: string, label?: string},
      * }  $message
      * @return array<int, CustomerNotification>
      */
     public function dispatch(array $message): array
     {
+        // Staff awareness of the same business event. A message that names a staff
+        // permission also lands in the notification centre of every staff member
+        // entitled to that module. Failure here never blocks the customer copy.
+        $this->notifyStaff($message);
+
         $created = [];
 
         foreach ($this->recipients($message) as $recipient) {
@@ -79,10 +89,47 @@ class NotificationService
 
             $this->deliver($notification, $message);
 
+            if ($notification->customer_id) {
+                app(CustomerAccountBroadcaster::class)->updated((int) $notification->customer_id, CustomerAccountBroadcaster::NOTIFICATIONS, (int) $notification->getKey());
+            }
+
             $created[] = $notification;
         }
 
         return $created;
+    }
+
+    /**
+     * Forward one message to the staff notification centre.
+     *
+     * @param  array<string, mixed>  $message
+     */
+    private function notifyStaff(array $message): void
+    {
+        $staff = $message['staff'] ?? null;
+
+        if (! is_array($staff) || empty($staff['permission'])) {
+            return;
+        }
+
+        try {
+            $this->staffNotifications->dispatch([
+                'category' => $message['category'],
+                'event' => $staff['event'] ?? $message['event'],
+                'title' => $staff['title'] ?? $message['title'],
+                'body' => $message['body'] ?? null,
+                'subject' => $message['subject'] ?? null,
+                'reference' => $message['reference'] ?? null,
+                'action_path' => $staff['action_path'] ?? null,
+                'action_label' => $staff['label'] ?? null,
+                'customer_id' => $message['customer_id'] ?? null,
+                'permission' => $staff['permission'],
+                'dedupe_key' => $message['dedupe_key'],
+            ]);
+        } catch (Throwable $exception) {
+            // A notification problem must never break the business transaction.
+            report($exception);
+        }
     }
 
     /**
@@ -174,23 +221,10 @@ class NotificationService
 
     private function sendEmail(CustomerNotification $notification): string
     {
-        $subject = 'Special Delicacies — '.$notification->title;
-        $link = $notification->action_path
-            ? rtrim((string) config('app.frontend_url', config('app.url')), '/').$notification->action_path
-            : null;
-        $lines = array_filter([
-            $notification->title.'.',
-            $notification->body,
-            $notification->subject_reference ? 'Reference: '.$notification->subject_reference : null,
-            $link ? $this->linkLabel($notification, (string) $notification->action_path).': '.$link : null,
-            '',
-            'Special Delicacies',
-        ]);
-
         try {
-            Mail::raw(implode("\n", $lines), function ($message) use ($notification, $subject): void {
-                $message->to($notification->recipient_email)->subject($subject);
-            });
+            // The shared branded template reads the restaurant's configured logo
+            // and colours, so the next e-mail uses a replaced logo automatically.
+            Mail::to($notification->recipient_email)->send(new CustomerNotificationMail($notification));
             $this->recordDelivery($notification, NotificationDelivery::CHANNEL_EMAIL, NotificationDelivery::STATUS_SENT, null);
 
             return NotificationDelivery::STATUS_SENT;
@@ -200,22 +234,6 @@ class NotificationService
 
             return NotificationDelivery::STATUS_FAILED;
         }
-    }
-
-    /**
-     * The e-mail action link is labelled by destination, so a guest knows the
-     * link opens the public catering tracking page and a signed-in customer
-     * knows it opens their account.
-     */
-    private function linkLabel(CustomerNotification $notification, string $actionPath): string
-    {
-        if ($notification->category === CustomerNotification::CATEGORY_CATERING) {
-            return str_starts_with($actionPath, LifecycleNotifier::CATERING_TRACKING_PATH)
-                ? 'Track Catering Enquiry'
-                : 'View your catering request';
-        }
-
-        return 'View';
     }
 
     /**

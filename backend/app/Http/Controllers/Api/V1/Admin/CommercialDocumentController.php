@@ -50,7 +50,12 @@ class CommercialDocumentController extends Controller
 
     public function show(CommercialDocument $commercialDocument): JsonResponse
     {
-        return response()->json(['success' => true, 'data' => $this->present($commercialDocument->load(['lines', 'customer', 'organisation']))]);
+        $document = $commercialDocument->load(['lines', 'customer', 'organisation']);
+        $payload = $this->present($document);
+        if ($document->document_type === CommercialDocument::TYPE_INVOICE) {
+            $payload['invoice_payment'] = app(\App\Services\CustomerInvoicePaymentService::class)->present($document);
+        }
+        return response()->json(['success' => true, 'data' => $payload]);
     }
 
     public function update(Request $request, CommercialDocument $commercialDocument): JsonResponse

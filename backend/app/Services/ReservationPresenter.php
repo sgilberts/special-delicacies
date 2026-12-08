@@ -32,7 +32,7 @@ class ReservationPresenter
 
     public function present(Reservation $reservation, string $view = 'customer', bool $includeFinancials = true): array
     {
-        $reservation->loadMissing(['category', 'allocations.table.seatingArea', 'allocations.seatingArea', 'quotation']);
+        $reservation->loadMissing(['category', 'allocations.table.seatingArea', 'allocations.seatingArea', 'quotation', 'invoices.activeAllocations']);
 
         $totalMinor = PaymentAllocationService::toMinorUnits((string) $reservation->price_total);
         $depositMinor = PaymentAllocationService::toMinorUnits((string) $reservation->deposit_required);
@@ -47,8 +47,14 @@ class ReservationPresenter
                 'capacity' => $allocation->table?->capacity,
             ])->values();
 
-        $area = $reservation->allocations
-            ->firstWhere('resource_type', ReservationAllocation::TYPE_AREA)?->seatingArea;
+        $areas = $reservation->allocations
+            ->filter(fn (ReservationAllocation $allocation) => $allocation->resource_type === ReservationAllocation::TYPE_AREA)
+            ->map(fn (ReservationAllocation $allocation) => [
+                'id' => $allocation->seating_area_id,
+                'name' => $allocation->seatingArea?->name,
+                'capacity' => $allocation->seatingArea?->capacity,
+            ])->filter(fn (array $row) => $row['id'] !== null)->values();
+        $area = $areas->first() ? (object) $areas->first() : null;
 
         $isStaff = $view === 'staff';
 
@@ -76,6 +82,7 @@ class ReservationPresenter
             ],
             'tables' => $tables,
             'seating_area' => $area ? ['id' => $area->id, 'name' => $area->name] : null,
+            'seating_areas' => $areas,
             'special_requests' => $reservation->special_requests,
             'financials' => [
                 'currency' => $reservation->currency,
@@ -97,7 +104,11 @@ class ReservationPresenter
                 'status' => $reservation->quotation->status,
                 'total' => $reservation->quotation->total,
             ] : null,
+            // Reservation-specific invoice terms. The full document (lines,
+            // payments, history) is fetched from the dedicated invoice route.
+            'invoice' => app(ReservationInvoiceService::class)->summaryBlock($reservation),
             'created_at' => $reservation->created_at?->toIso8601String(),
+            'updated_at' => $reservation->updated_at?->toIso8601String(),
             'confirmed_at' => $reservation->confirmed_at?->toIso8601String(),
             'can_pay_deposit' => in_array($view, ['public', 'customer'], true)
                 && $reservation->status === Reservation::STATUS_AWAITING_PAYMENT
@@ -158,6 +169,7 @@ class ReservationPresenter
                 $payload['financials'],
                 $payload['price_breakdown'],
                 $payload['quotation'],
+                $payload['invoice'],
                 $payload['deposit_changes'],
                 $payload['payments'],
             );

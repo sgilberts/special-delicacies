@@ -73,6 +73,15 @@ class RestaurantSettingController extends Controller
                     $val = 'GH₵';
                 }
 
+                // The brand accent becomes a CSS custom property in the browser,
+                // so only a plain hex value is ever stored.
+                if ($key === 'theme_accent_color') {
+                    $candidate = trim((string) $val);
+                    $val = preg_match('/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i', $candidate) === 1
+                        ? '#'.strtolower(ltrim($candidate, '#'))
+                        : null;
+                }
+
                 RestaurantSetting::setValue($key, $val, $grp);
                 $newValues[$key] = $val;
             }

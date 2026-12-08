@@ -18,6 +18,7 @@ class CateringPresenter
         private readonly CommercialDocumentScheduleService $schedules,
         private readonly CateringOrderService $orders,
         private readonly TrackingTimeline $timeline,
+        private readonly PaymentAllocationService $payments,
     ) {}
 
     public function present(CateringRequest $catering, string $audience = 'staff'): array
@@ -74,10 +75,23 @@ class CateringPresenter
             'fulfilment' => $catering->detail ? $this->detail($catering->detail, $staff) : null,
         ];
 
+        // The clarification conversation, kept in one thread for both sides.
+        $data['clarifications'] = app(CateringClarificationService::class)->thread($catering);
+
         // Phase 18: unified milestone timeline for public, customer and staff views.
         $timeline = $this->timeline->catering($catering);
         $data['timeline'] = $timeline['events'];
         $data['next_step'] = $timeline['next_step'];
+
+        // A settled invoice must never keep asking the customer for the deposit.
+        // The request itself still waits for the staff confirmation step, so the
+        // status is left alone and only the instruction changes.
+        if (! $staff
+            && $catering->status === CateringRequest::STATUS_AWAITING_PAYMENT
+            && $catering->invoice
+            && $this->payments->invoiceOutstandingMinor($catering->invoice) === 0) {
+            $data['next_step'] = 'Your invoice is paid in full. The restaurant will confirm your event shortly.';
+        }
 
         if ($includeFinancials && $catering->invoice) {
             $data['payment_schedule'] = $this->schedules->summary($catering->invoice);
@@ -122,8 +136,9 @@ class CateringPresenter
             return $this->documents->present($document, $includeFinancials);
         }
 
-        return [
+        $data = [
             'document_number' => $document->document_number,
+            'document_type' => $document->document_type,
             'status' => $document->status,
             'revision' => $document->catering_revision,
             'issue_date' => $document->issue_date?->toDateString(),
@@ -143,6 +158,34 @@ class CateringPresenter
                 'line_total' => $includeFinancials ? $line->line_total : null,
             ])->values(),
         ];
+
+        // An invoice's authoritative balance comes from the allocation ledger, so
+        // the customer sees the same amounts the payment services enforce.
+        if ($includeFinancials && $document->document_type === \App\Models\CommercialDocument::TYPE_INVOICE) {
+            $data['id'] = $document->id;
+            $summary = $this->payments->summaryForDocument($document);
+            $data['payment_summary'] = [
+                'invoice_total' => $summary['invoice_total'],
+                'settled_amount' => $summary['settled_amount'],
+                'credit_applied_amount' => $summary['credit_applied_amount'],
+                'outstanding_balance' => $summary['outstanding_balance'],
+                'payment_state' => $summary['payment_state'],
+                'payments' => collect($summary['payments'])->map(fn ($payment) => [
+                    'amount' => $payment['amount'] ?? null,
+                    'currency' => $payment['currency'] ?? null,
+                    'reference' => $payment['transaction_reference'] ?? null,
+                    'operation_reference' => $payment['operation_reference'] ?? null,
+                    'allocated_at' => $payment['allocated_at'] ?? null,
+                    'balance_after' => $payment['invoice_balance_after'] ?? null,
+                    'reversal' => $payment['reversal'] ?? null,
+                ])->values(),
+            ];
+            // The customer pays this invoice with the same payment service and
+            // canonical allocation ledger used everywhere else.
+            $data['invoice_payment'] = app(CustomerInvoicePaymentService::class)->present($document);
+        }
+
+        return $data;
     }
 
     private function detail($detail, bool $staff): array

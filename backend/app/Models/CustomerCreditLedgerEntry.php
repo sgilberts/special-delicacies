@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 #[Fillable([
     'entry_type', 'operation_reference', 'source_payment_transaction_id', 'commercial_document_id', 'reverses_entry_id',
-    'customer_id', 'organisation_id', 'actor_user_id', 'actor_user_id_snapshot', 'actor_name_snapshot',
+    'customer_id', 'organisation_id', 'actor_user_id', 'actor_customer_id', 'actor_user_id_snapshot', 'actor_name_snapshot',
     'actor_reference_snapshot', 'authorized_by_user_id', 'authorized_by_name_snapshot', 'authorized_at',
     'amount', 'currency', 'reason', 'credit_balance_before', 'credit_balance_after',
     'payment_unallocated_before', 'payment_unallocated_after', 'invoice_outstanding_before', 'invoice_outstanding_after',

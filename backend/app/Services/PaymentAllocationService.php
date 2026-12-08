@@ -398,6 +398,90 @@ class PaymentAllocationService
         ];
     }
 
+    /**
+     * Allocate a server-verified reservation-invoice receipt to its own invoice.
+     *
+     * This is the same allocation ledger the staff allocation screen writes to;
+     * the only difference is that no staff user is present, so the operation is
+     * recorded as a system operation. The provider verification is the authority:
+     * a pending, failed or mismatched receipt can never reach this method.
+     */
+    public function allocateSystem(int $paymentId, int $documentId, string $operationReference, string $reason): PaymentAllocationOperation
+    {
+        if (! preg_match('/^[A-Za-z0-9._:-]{8,100}$/', $operationReference)) {
+            throw new DomainException('The allocation operation reference is invalid.');
+        }
+
+        return DB::transaction(function () use ($paymentId, $documentId, $operationReference, $reason): PaymentAllocationOperation {
+            $payment = PaymentTransaction::query()->lockForUpdate()->find($paymentId);
+            $document = CommercialDocument::query()->whereKey($documentId)->lockForUpdate()->first();
+            if (! $payment || ! $document) {
+                throw new DomainException('The payment or invoice could not be found.');
+            }
+
+            $requested = self::toMinorUnits((string) $payment->amount);
+            $existing = PaymentAllocationOperation::query()->with('allocations')
+                ->where('operation_reference', $operationReference)->first();
+            if ($existing) {
+                if ((int) $existing->payment_transaction_id !== $paymentId || $existing->allocated_by !== null
+                    || ! $this->sameLines($existing, [$document->id => $requested])) {
+                    throw new DomainException('This operation reference was already used for a different allocation.');
+                }
+                return $existing;
+            }
+
+            // Both the reservation-invoice purpose and the general invoice
+            // purpose are server-verified receipts tied to one commercial
+            // document; an order receipt is never auto-allocated.
+            if (! in_array($payment->payment_purpose, [ReservationInvoiceService::PURPOSE, CustomerInvoicePaymentService::PURPOSE], true)
+                || $payment->order_id !== null) {
+                throw new DomainException('Only verified invoice receipts can be allocated automatically.');
+            }
+            if ($payment->status !== 'succeeded' || ! $payment->verified_at || ! $payment->received_at) {
+                throw new DomainException('Only verified and received successful payments can be allocated.');
+            }
+            if ($payment->commercial_document_id !== null && (int) $payment->commercial_document_id !== (int) $document->id) {
+                throw new DomainException('The receipt belongs to a different invoice.');
+            }
+            $onePayer = ($payment->customer_id !== null) xor ($payment->organisation_id !== null);
+            if (! $onePayer) {
+                throw new DomainException('The payment must have exactly one identified payer.');
+            }
+            $this->assertEligibleInvoice($payment, $document);
+
+            $available = self::toMinorUnits((string) $payment->amount) - $this->allocatedForPayment($payment->id);
+            if ($requested > $available) {
+                throw new DomainException('The allocation exceeds the payment’s unallocated amount.');
+            }
+            $balance = $this->balanceMinor($document->id, (string) $document->total);
+            if ($requested > $balance) {
+                throw new DomainException('The payment exceeds the invoice’s outstanding balance.');
+            }
+
+            $now = now();
+            $operation = PaymentAllocationOperation::create([
+                'payment_transaction_id' => $payment->id,
+                'operation_reference' => $operationReference,
+                'allocated_by' => null,
+                'payment_unallocated_before' => self::formatMinorUnits($available),
+                'payment_unallocated_after' => self::formatMinorUnits($available - $requested),
+                'reason' => $reason,
+                'allocated_at' => $now,
+            ]);
+            PaymentAllocation::create([
+                'payment_allocation_operation_id' => $operation->id,
+                'commercial_document_id' => $document->id,
+                'amount' => self::formatMinorUnits($requested),
+                'currency' => $payment->currency,
+                'invoice_balance_before' => self::formatMinorUnits($balance),
+                'invoice_balance_after' => self::formatMinorUnits($balance - $requested),
+                'allocated_at' => $now,
+            ]);
+
+            return $operation->load(['allocations.commercialDocument', 'allocations.reversal']);
+        }, 3);
+    }
+
     public static function toMinorUnits(string $amount): int
     {
         if (! preg_match('/^(\d{1,12})(?:\.(\d{1,2}))?$/', trim($amount), $parts)) {

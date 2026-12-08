@@ -16,6 +16,11 @@ const APPLIED_PROPERTIES = [
   "--color-highlight",
   "--color-focus-ring",
   "--color-on-accent",
+  "--brand-copper",
+  "--brand-gold",
+  "--accent",
+  "--accent-bg",
+  "--accent-border",
 ] as const;
 
 function readStoredAccent(): string {
@@ -41,13 +46,20 @@ function readRecent(): string[] {
 }
 
 /**
- * Applies the chosen accent colour to the document root, so the whole
- * workspace — admin and storefront — follows the selection. The shipped brand
- * palette is left untouched while the default accent is active.
+ * Applies the accent colour to the document root, so the whole workspace —
+ * admin and storefront — follows the selection.
+ *
+ * Two sources feed one system: the administrator's brand default (delivered by
+ * the public content payload) and the visitor's personal choice. A personal
+ * choice always wins; while there is none, the brand default applies, so an
+ * administrator's saved colour reaches every surface without a reload and
+ * without a second theme configuration.
  */
 export function AccentProvider({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
   const [accent, setAccentState] = useState<string>(readStoredAccent);
+  const [brandAccent, setBrandAccentState] = useState<string>(DEFAULT_ACCENT);
+  const [brandAccentConfigured, setBrandAccentConfigured] = useState(false);
   const [recent, setRecent] = useState<string[]>(readRecent);
 
   const setAccent = useCallback((next: string) => {
@@ -61,6 +73,12 @@ export function AccentProvider({ children }: { children: ReactNode }) {
     } catch {
       // The selection still applies for this session.
     }
+  }, []);
+
+  const setBrandAccent = useCallback((next: string | null | undefined) => {
+    const normalized = normalizeHex(next ?? "");
+    setBrandAccentState(normalized ?? DEFAULT_ACCENT);
+    setBrandAccentConfigured(Boolean(normalized));
   }, []);
 
   const rememberColor = useCallback((next: string) => {
@@ -86,16 +104,21 @@ export function AccentProvider({ children }: { children: ReactNode }) {
 
   const reset = useCallback(() => setAccent(DEFAULT_ACCENT), [setAccent]);
 
-  // Recompute whenever the accent or the resolved light/dark mode changes.
+  const hasPersonalAccent = accent !== DEFAULT_ACCENT;
+  // The restaurant's saved brand default is shared by the storefront and all
+  // staff portals, so it takes priority over a previously cached local accent.
+  const effectiveAccent = brandAccentConfigured ? brandAccent : accent;
+
+  // Recompute whenever the effective accent or the resolved light/dark mode changes.
   useEffect(() => {
     const root = document.documentElement;
 
-    if (accent === DEFAULT_ACCENT) {
+    if (effectiveAccent === DEFAULT_ACCENT) {
       APPLIED_PROPERTIES.forEach((property) => root.style.removeProperty(property));
       return;
     }
 
-    const tokens = buildAccentTokens(accent, resolvedTheme);
+    const tokens = buildAccentTokens(effectiveAccent, resolvedTheme);
 
     root.style.setProperty("--color-primary", tokens.primary);
     root.style.setProperty("--color-primary-hover", tokens.primaryHover);
@@ -104,7 +127,12 @@ export function AccentProvider({ children }: { children: ReactNode }) {
     root.style.setProperty("--color-highlight", tokens.highlight);
     root.style.setProperty("--color-focus-ring", tokens.focusRing);
     root.style.setProperty("--color-on-accent", tokens.onAccent);
-  }, [accent, resolvedTheme]);
+    root.style.setProperty("--brand-copper", tokens.accent);
+    root.style.setProperty("--brand-gold", tokens.highlight);
+    root.style.setProperty("--accent", tokens.accent);
+    root.style.setProperty("--accent-bg", tokens.accentBg);
+    root.style.setProperty("--accent-border", tokens.accentBorder);
+  }, [effectiveAccent, resolvedTheme]);
 
   // Keep tabs open side by side in agreement.
   useEffect(() => {
@@ -119,15 +147,17 @@ export function AccentProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      accent,
-      isDefault: accent === DEFAULT_ACCENT,
+      accent: effectiveAccent,
+      isDefault: !hasPersonalAccent,
+      brandAccent,
       presets: ACCENT_PRESETS,
       recent,
       setAccent,
+      setBrandAccent,
       rememberColor,
       reset,
     }),
-    [accent, recent, setAccent, rememberColor, reset],
+    [effectiveAccent, hasPersonalAccent, brandAccent, recent, setAccent, setBrandAccent, rememberColor, reset],
   );
 
   return <AccentContext.Provider value={value}>{children}</AccentContext.Provider>;

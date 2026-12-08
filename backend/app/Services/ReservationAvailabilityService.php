@@ -63,30 +63,47 @@ class ReservationAvailabilityService
             return ['starts_at' => $start, 'ends_at' => $end, 'days' => $days];
         }
 
-        $endTime = isset($input['end_time']) && $input['end_time'] !== ''
-            ? (string) $input['end_time']
-            : $start->addMinutes((int) ($input['duration_minutes'] ?? 0))->format('H:i');
+        // An explicit duration (the public 1–24 hour selector) is authoritative:
+        // the end is derived from the start so a 24-hour booking crosses midnight
+        // correctly instead of wrapping to the same clock time. A legacy
+        // end_time without a duration keeps the original same-day rule.
+        $durationMinutes = isset($input['duration_minutes']) && $input['duration_minutes'] !== ''
+            ? (int) $input['duration_minutes']
+            : null;
 
-        if (! isset($input['end_time']) || $input['end_time'] === '') {
-            if (empty($input['duration_minutes'])) {
+        if ($durationMinutes !== null) {
+            if ($durationMinutes < $this->settings->minDurationMinutes()) {
+                throw new DomainException('Reservations must be at least '.$this->settings->minDurationMinutes().' minutes.');
+            }
+            if ($durationMinutes > $this->settings->maxDurationMinutes()) {
+                throw new DomainException('Reservations cannot exceed '.$this->settings->maxDurationMinutes().' minutes.');
+            }
+
+            $end = $start->addMinutes($durationMinutes);
+            $duration = $durationMinutes;
+        } else {
+            $endTime = isset($input['end_time']) && $input['end_time'] !== ''
+                ? (string) $input['end_time']
+                : $start->addMinutes((int) ($input['duration_minutes'] ?? 0))->format('H:i');
+
+            if (! isset($input['end_time']) || $input['end_time'] === '') {
                 throw new DomainException('Choose how long you would like the table.');
             }
-        }
 
-        $end = $this->settings->at($date, $endTime);
-        if ($end->lessThanOrEqualTo($start)) {
-            // Cross-midnight table reservations are not supported by the
-            // current table service model; they are documented as an owner
-            // decision rather than silently accepted.
-            throw new DomainException('The end time must be after the start time.');
-        }
+            $end = $this->settings->at($date, $endTime);
+            if ($end->lessThanOrEqualTo($start)) {
+                // A bare end_time that is not after the start is rejected; use
+                // duration_minutes for a booking that crosses midnight.
+                throw new DomainException('The end time must be after the start time.');
+            }
 
-        $duration = (int) $start->diffInMinutes($end);
-        if ($duration < $this->settings->minDurationMinutes()) {
-            throw new DomainException('Reservations must be at least '.$this->settings->minDurationMinutes().' minutes.');
-        }
-        if ($duration > $this->settings->maxDurationMinutes()) {
-            throw new DomainException('Reservations cannot exceed '.$this->settings->maxDurationMinutes().' minutes.');
+            $duration = (int) $start->diffInMinutes($end);
+            if ($duration < $this->settings->minDurationMinutes()) {
+                throw new DomainException('Reservations must be at least '.$this->settings->minDurationMinutes().' minutes.');
+            }
+            if ($duration > $this->settings->maxDurationMinutes()) {
+                throw new DomainException('Reservations cannot exceed '.$this->settings->maxDurationMinutes().' minutes.');
+            }
         }
 
         $hours = $this->settings->openingHours();
@@ -96,7 +113,15 @@ class ReservationAvailabilityService
             if ($close->lessThanOrEqualTo($open)) {
                 $close = $close->addDay();
             }
-            if ($start->lessThan($open) || $end->greaterThan($close)) {
+
+            // The booking must start within service hours. A booking that
+            // selects an explicit duration may run past closing time (the
+            // approved 1–24 hour selector); the same-day end_time form keeps
+            // the original closing-time constraint.
+            if ($start->lessThan($open) || $start->greaterThan($close)) {
+                throw new DomainException('Reservations are accepted between '.$hours['open'].' and '.$hours['close'].'.');
+            }
+            if ($durationMinutes === null && $end->greaterThan($close)) {
                 throw new DomainException('Reservations are accepted between '.$hours['open'].' and '.$hours['close'].'.');
             }
         }
@@ -276,6 +301,169 @@ class ReservationAvailabilityService
             'tables' => $chosen,
             'capacity' => $capacity,
         ]] : [];
+    }
+
+    /**
+     * Whole-venue booking calendar for a date range. Only periods that actually
+     * block the venue are reported; a single occupied period never marks the
+     * whole date as fully booked.
+     *
+     * @return array{from: string, to: string, timezone: string, dates: array<string, array{status: string, booking_count: int}>}
+     */
+    public function venueCalendar(string $from, string $to): array
+    {
+        $timezone = $this->settings->timezone();
+        try {
+            $start = CarbonImmutable::parse($from, $timezone)->startOfDay();
+            $end = CarbonImmutable::parse($to, $timezone)->endOfDay();
+        } catch (\Throwable) {
+            throw new DomainException('Choose a valid calendar range.');
+        }
+        if ($end->lessThan($start)) {
+            throw new DomainException('The calendar range is invalid.');
+        }
+        if ($start->diffInDays($end) > 62) {
+            throw new DomainException('Choose a calendar range of at most two months.');
+        }
+
+        $allocations = ReservationAllocation::query()
+            ->where('resource_type', ReservationAllocation::TYPE_VENUE)
+            ->whereHas('reservation', fn ($query) => $query->blocking())
+            ->where('starts_at', '<', $end)
+            ->where('ends_at', '>', $start)
+            ->orderBy('starts_at')
+            ->get(['starts_at', 'ends_at']);
+
+        $dates = [];
+        for ($cursor = $start; $cursor->lessThanOrEqualTo($end); $cursor = $cursor->addDay()) {
+            $dayStart = $cursor->startOfDay();
+            $dayEnd = $cursor->endOfDay();
+            $overlaps = $allocations->filter(fn (ReservationAllocation $allocation) => $allocation->starts_at < $dayEnd
+                && $allocation->ends_at > $dayStart);
+            if ($overlaps->isEmpty()) {
+                $dates[$cursor->toDateString()] = ['status' => 'available', 'booking_count' => 0];
+                continue;
+            }
+            // Allocations are stored at minute precision, so a booking that runs
+            // to the final minute of the date covers the whole day even though
+            // the stored end is 23:59 rather than the day's last microsecond.
+            $fullyBooked = $overlaps->contains(fn (ReservationAllocation $allocation) => CarbonImmutable::instance($allocation->starts_at)->lessThanOrEqualTo($dayStart)
+                && CarbonImmutable::instance($allocation->ends_at)->greaterThanOrEqualTo($dayEnd->startOfMinute()));
+            $dates[$cursor->toDateString()] = [
+                'status' => $fullyBooked ? 'fully_booked' : 'partially_booked',
+                'booking_count' => $overlaps->count(),
+            ];
+        }
+
+        return [
+            'from' => $start->toDateString(),
+            'to' => $end->toDateString(),
+            'timezone' => $timezone,
+            'dates' => $dates,
+        ];
+    }
+
+    /**
+     * Occupied and available periods for the whole venue on one date.
+     * Available periods are only derived when operating hours are configured;
+     * no opening times are invented.
+     *
+     * @return array<string, mixed>
+     */
+    public function venueDay(string $date): array
+    {
+        $timezone = $this->settings->timezone();
+        try {
+            $dayStart = CarbonImmutable::parse($date, $timezone)->startOfDay();
+        } catch (\Throwable) {
+            throw new DomainException('Choose a valid date.');
+        }
+        $dayEnd = $dayStart->endOfDay();
+
+        $allocations = ReservationAllocation::query()
+            ->where('resource_type', ReservationAllocation::TYPE_VENUE)
+            ->whereHas('reservation', fn ($query) => $query->blocking())
+            ->where('starts_at', '<', $dayEnd)
+            ->where('ends_at', '>', $dayStart)
+            ->orderBy('starts_at')
+            ->get(['starts_at', 'ends_at']);
+
+        $intervals = $allocations->map(function (ReservationAllocation $allocation) use ($dayStart, $dayEnd): array {
+            $start = CarbonImmutable::instance($allocation->starts_at);
+            $end = CarbonImmutable::instance($allocation->ends_at);
+
+            return [
+                'start' => $start->lessThan($dayStart) ? $dayStart : $start,
+                'end' => $end->greaterThan($dayEnd) ? $dayEnd : $end,
+            ];
+        })->sortBy(fn (array $interval) => $interval['start']->timestamp)->values();
+
+        $merged = [];
+        foreach ($intervals as $interval) {
+            $lastIndex = count($merged) - 1;
+            if ($lastIndex >= 0 && $interval['start']->lessThanOrEqualTo($merged[$lastIndex]['end'])) {
+                if ($interval['end']->greaterThan($merged[$lastIndex]['end'])) {
+                    $merged[$lastIndex]['end'] = $interval['end'];
+                }
+                continue;
+            }
+            $merged[] = $interval;
+        }
+
+        $occupied = array_map(fn (array $interval) => [
+            'starts_at' => $interval['start']->toIso8601String(),
+            'ends_at' => $interval['end']->toIso8601String(),
+            'start_time' => $interval['start']->format('H:i'),
+            'end_time' => $interval['end']->equalTo($dayEnd) ? '24:00' : $interval['end']->format('H:i'),
+        ], $merged);
+
+        $hours = $this->settings->openingHours();
+        $available = null;
+        $note = null;
+
+        if ($hours === null) {
+            $note = 'Operating hours are not configured, so available periods cannot be derived.';
+        } else {
+            $open = $this->settings->at($date, $hours['open']);
+            $close = $this->settings->at($date, $hours['close']);
+            if ($close->lessThanOrEqualTo($open)) {
+                $note = 'Operating hours cross midnight; available periods cannot be derived automatically.';
+            } else {
+                $available = [];
+                $cursor = $open;
+                foreach ($merged as $interval) {
+                    if ($interval['start']->greaterThan($cursor)) {
+                        $available[] = [
+                            'starts_at' => $cursor->toIso8601String(),
+                            'ends_at' => $interval['start']->toIso8601String(),
+                            'start_time' => $cursor->format('H:i'),
+                            'end_time' => $interval['start']->format('H:i'),
+                        ];
+                    }
+                    if ($interval['end']->greaterThan($cursor)) {
+                        $cursor = $interval['end'];
+                    }
+                }
+                if ($cursor->lessThan($close)) {
+                    $available[] = [
+                        'starts_at' => $cursor->toIso8601String(),
+                        'ends_at' => $close->toIso8601String(),
+                        'start_time' => $cursor->format('H:i'),
+                        'end_time' => $close->format('H:i'),
+                    ];
+                }
+            }
+        }
+
+        return [
+            'date' => $dayStart->toDateString(),
+            'timezone' => $timezone,
+            'capacity' => $this->settings->venueCapacity(),
+            'opening_hours' => $hours,
+            'occupied' => $occupied,
+            'available' => $available,
+            'note' => $note,
+        ];
     }
 
     /** Does this reservation still fit its allocations without a conflict? */

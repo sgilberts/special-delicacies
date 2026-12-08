@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerAddress;
 use App\Models\CustomerAuditLog;
+use App\Services\CustomerAccountBroadcaster;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 /**
  * Customer-owned address book. Every operation is scoped to the signed-in
@@ -23,6 +25,7 @@ class CustomerAddressController extends Controller
         /** @var Customer $customer */
         $customer = $request->user();
         $addresses = $customer->addresses()
+            ->with('deliveryZone:id,name,is_active')
             ->orderByDesc('is_default')
             ->orderByDesc('created_at')
             ->get();
@@ -60,6 +63,8 @@ class CustomerAddressController extends Controller
             return $address;
         });
 
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::ADDRESSES, $address->id);
+
         return response()->json(['success' => true, 'message' => 'Address saved.', 'data' => $this->addressData($address)], 201);
     }
 
@@ -95,6 +100,8 @@ class CustomerAddressController extends Controller
             return $locked;
         });
 
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::ADDRESSES, $address->id);
+
         return response()->json(['success' => true, 'message' => 'Address updated.', 'data' => $this->addressData($address)]);
     }
 
@@ -126,6 +133,8 @@ class CustomerAddressController extends Controller
             }
         });
 
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::ADDRESSES);
+
         return response()->json(['success' => true, 'message' => 'Address removed.']);
     }
 
@@ -149,6 +158,8 @@ class CustomerAddressController extends Controller
 
             return $locked;
         });
+
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::ADDRESSES, $address->id);
 
         return response()->json(['success' => true, 'message' => 'Default address updated.', 'data' => $this->addressData($address)]);
     }
@@ -175,7 +186,11 @@ class CustomerAddressController extends Controller
             'area' => ['sometimes', 'nullable', 'string', 'max:120'],
             'city' => [$required, 'string', 'min:2', 'max:120'],
             'region' => ['sometimes', 'nullable', 'string', 'max:120'],
+            // The dropdown submits a real delivery zone; the backend confirms it
+            // exists and is currently active before persisting it.
+            'delivery_zone_id' => ['sometimes', 'nullable', 'integer', Rule::exists('delivery_zones', 'id')->where('is_active', true)],
             'delivery_instructions' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'instructions' => ['sometimes', 'nullable', 'string', 'max:500'],
             'is_default' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
         ];
@@ -189,11 +204,16 @@ class CustomerAddressController extends Controller
                 $data[$field] = trim((string) $values[$field]);
             }
         }
-        foreach (['area', 'region', 'delivery_instructions'] as $field) {
+        foreach (['area', 'region', 'delivery_instructions', 'instructions'] as $field) {
             if (array_key_exists($field, $values)) {
                 $value = is_string($values[$field]) ? trim($values[$field]) : $values[$field];
-                $data[$field] = $value === '' ? null : $value;
+                $data[$field === 'instructions' ? 'delivery_instructions' : $field] = $value === '' ? null : $value;
             }
+        }
+
+        if (array_key_exists('delivery_zone_id', $values)) {
+            $zoneId = $values['delivery_zone_id'];
+            $data['delivery_zone_id'] = $zoneId === null || $zoneId === '' ? null : (int) $zoneId;
         }
 
         return $data;
@@ -210,7 +230,10 @@ class CustomerAddressController extends Controller
             'area' => $address->area,
             'city' => $address->city,
             'region' => $address->region,
+            'delivery_zone_id' => $address->delivery_zone_id,
+            'zone_name' => $address->deliveryZone?->name,
             'delivery_instructions' => $address->delivery_instructions,
+            'instructions' => $address->delivery_instructions,
             'is_default' => (bool) $address->is_default,
             'is_active' => (bool) $address->is_active,
             'created_at' => $address->created_at,

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Models\PaymentTransaction;
 use App\Services\AuditService;
 use App\Services\OrderService;
 use Carbon\Carbon;
@@ -86,6 +87,52 @@ class AdminOrderController extends Controller
             $query->where('created_at', '<=', $to);
         }
 
+        // Summary figures are computed from the same filtered dataset, before
+        // pagination, so they never change when the page changes. Amounts are
+        // only returned to staff with financial visibility.
+        $summaryQuery = clone $query;
+        $statusCounts = (clone $summaryQuery)
+            ->select('status')
+            ->selectRaw('COUNT(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status');
+        $financialsVisible = (bool) $request->user()?->hasPermission('financials.transactions.view');
+        $orderValue = $financialsVisible
+            ? (float) (clone $summaryQuery)->where('status', '!=', Order::STATUS_CANCELLED)->sum('total')
+            : null;
+        // Receipts come from the payment ledger, never from the order status:
+        // only `succeeded` transactions for non-cancelled orders are money
+        // actually received. Failed, cancelled, refunded and pending attempts
+        // never count as collected.
+        $paidValue = $financialsVisible
+            ? (float) PaymentTransaction::query()
+                ->where('status', 'succeeded')
+                ->whereIn('order_id', (clone $summaryQuery)
+                    ->where('status', '!=', Order::STATUS_CANCELLED)
+                    ->select('id'))
+                ->sum('amount')
+            : null;
+        $stats = [
+            'total_orders' => (int) $statusCounts->sum(),
+            'by_status' => collect([
+                Order::STATUS_PENDING,
+                Order::STATUS_CONFIRMED,
+                Order::STATUS_PREPARING,
+                Order::STATUS_READY,
+                Order::STATUS_OUT_FOR_DELIVERY,
+                Order::STATUS_DELIVERED,
+                Order::STATUS_COMPLETED,
+                Order::STATUS_CANCELLED,
+            ])->mapWithKeys(fn (string $status) => [$status => (int) ($statusCounts[$status] ?? 0)])->all(),
+            'currency' => 'GHS',
+            'financials_visible' => $financialsVisible,
+            'order_value' => $orderValue !== null ? number_format($orderValue, 2, '.', '') : null,
+            'paid_amount' => $paidValue !== null ? number_format($paidValue, 2, '.', '') : null,
+            'outstanding_amount' => $orderValue !== null
+                ? number_format(max(0, $orderValue - (float) $paidValue), 2, '.', '')
+                : null,
+        ];
+
         $orders = $query->latest('created_at')->paginate($request->integer('per_page', 20));
         $orders->getCollection()->each(function (Order $order) {
             $order->setAttribute('payment_details', $order->paymentDetails());
@@ -95,6 +142,7 @@ class AdminOrderController extends Controller
         return response()->json([
             'success' => true,
             'data'    => $orders->items(),
+            'stats'   => $stats,
             'meta'    => [
                 'current_page' => $orders->currentPage(),
                 'last_page'    => $orders->lastPage(),

@@ -26,6 +26,17 @@ Broadcast::channel('App.Models.User.{id}', function (User $user, $id) {
     return (string) $user->id === (string) $id;
 });
 
+// Order Oversight channel: any staff member allowed to view orders.
+Broadcast::channel('orders.admin', function (User $user) {
+    if (! $user->is_active) {
+        return false;
+    }
+
+    return $user->hasRole('super-admin')
+        || $user->hasPermission('orders.view')
+        || $user->hasPermission('orders.status.update');
+});
+
 // Waiter operational channel: waiters and Super Admin only
 Broadcast::channel('orders.waiter', function (User $user) {
     if (! $user->is_active) {
@@ -201,4 +212,25 @@ Broadcast::channel('delivery.operations', function (User $user) {
 // Super Admin. A driver can never subscribe to another driver's channel.
 Broadcast::channel('delivery.driver.{userId}', function (User $user, int $userId) {
     return app(\App\Services\Delivery\DeliveryChannelAccess::class)->driver($user, $userId);
+});
+
+// Notification centres. Each recipient has a private channel of their own: the
+// signed-in staff member or customer, and nobody else. Only an identifier and an
+// unread count are broadcast on it.
+Broadcast::channel('staff.notifications.{userId}', function (User $user, int $userId) {
+    return $user->is_active && (int) $user->id === $userId;
+});
+
+Broadcast::channel('customer.notifications.{customerId}', function ($user, int $customerId) {
+    return $user instanceof \App\Models\Customer
+        && $user->is_active
+        && (int) $user->id === $customerId;
+});
+
+// Customer account synchronisation. A signed-in customer may only subscribe to
+// their own account channel; the payload carries a resource name, never figures.
+Broadcast::channel('customer.account.{customerId}', function ($user, int $customerId) {
+    return $user instanceof \App\Models\Customer
+        && $user->is_active
+        && (int) $user->id === $customerId;
 });

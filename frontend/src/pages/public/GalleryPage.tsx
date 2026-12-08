@@ -1,144 +1,87 @@
-import { useEffect, useMemo, useState } from "react";
-import { Images, X, ZoomIn } from "lucide-react";
-import PageHeader from "@/components/public/PageHeader";
+import { useState } from "react";
+import { X } from "lucide-react";
+import SectionHeading from "@/components/public/SectionHeading";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 import type { WebsiteGalleryItem } from "@/types/api";
 
-type CategoryFilter = "All" | "Food" | "Restaurant" | "Events";
-
 export default function GalleryPage() {
   const { content } = useRestaurantContent();
-  const [filter, setFilter] = useState<CategoryFilter>("All");
-  const [selectedItem, setSelectedItem] = useState<WebsiteGalleryItem | null>(null);
-  const galleryItems = content.gallery_items ?? [];
-  const filteredItems = useMemo(
-    () => (filter === "All" ? galleryItems : galleryItems.filter((item) => item.category === filter)),
-    [filter, galleryItems],
-  );
-
-  useEffect(() => {
-    document.title = "Gallery | Special Delicacies";
-  }, []);
-
-  useEffect(() => {
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSelectedItem(null);
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
-  }, []);
+  const items = content.gallery_items ?? [];
+  const [selected, setSelected] = useState<WebsiteGalleryItem | null>(null);
 
   return (
-    <div className="flex min-h-screen w-full flex-col bg-[var(--color-background)]">
-      <PageHeader
-        eyebrow="Moments in focus"
-        title="Gallery"
-        subtitle="A visual taste of Special Delicacies."
+    <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10 py-10 md:py-12">
+      <SectionHeading
+        eyebrow="Visual Showcase"
+        title="Our Gallery"
+        subtitle="Dishes from our charcoal pass, intimate dining room moments, and curated event spreads."
       />
 
-      <section className="border-b border-[var(--color-border)] bg-[var(--color-background)] py-4">
-        <div className="sd-container">
-          <div className="sd-tabs" role="tablist" aria-label="Gallery categories">
-            {(["All", "Food", "Restaurant", "Events"] as CategoryFilter[]).map((category) => (
-              <button
-                key={category}
-                type="button"
-                role="tab"
-                aria-selected={filter === category}
-                onClick={() => setFilter(category)}
-                className="sd-tab"
-              >
-                {category}
-              </button>
-            ))}
-          </div>
+      {items.length === 0 ? (
+        <div className="mt-10 pub-card p-12 text-center text-sm text-[var(--color-text-secondary)]">
+          No gallery items published yet.
         </div>
-      </section>
-
-      <section className="sd-section flex-1">
-        <div className="sd-container">
-          {filteredItems.length ? (
-            <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 md:gap-6 lg:grid-cols-4">
-              {filteredItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setSelectedItem(item)}
-                  aria-label={`View ${item.title}`}
-                  className="sd-card group relative aspect-square text-left transition duration-300 hover:scale-[1.02] hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)] motion-reduce:transition-none"
-                >
-                  <img
-                    src={assetUrl(item.image_url ?? null) ?? undefined}
-                    alt={item.title}
-                    loading="lazy"
-                    decoding="async"
-                    className="h-full w-full object-cover"
-                  />
-                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent p-3 pt-14 text-white sm:p-4 sm:pt-20">
-                    <span className="block text-xs font-bold sm:text-sm">{item.title}</span>
-                    <span className="mt-1 line-clamp-2 block text-[10px] text-white/80 sm:text-xs">
-                      {item.description}
-                    </span>
-                  </div>
-                  <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 motion-reduce:transition-none">
-                    <span className="rounded-full bg-white/90 p-3 text-[var(--brand-espresso)]">
-                      <ZoomIn size={20} />
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="sd-card mx-auto flex max-w-lg flex-col items-center px-6 py-16 text-center">
-              <Images size={40} className="mb-3 text-[var(--color-accent)]" />
-              <p className="sd-label text-[var(--color-text)]">No published gallery photos yet.</p>
-              <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
-                Please visit again to see moments from our restaurant.
-              </p>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {selectedItem && (
-        <div
-          className="sd-overlay"
-          onClick={() => setSelectedItem(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label={selectedItem.title}
-        >
-          <div
-            className="sd-sheet sd-sheet--wide"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="sd-sheet__header">
-              <div className="min-w-0 flex-1">
-                <h2 className="sd-headline-sm truncate text-[var(--color-text)]">
-                  {selectedItem.title}
-                </h2>
-                <span className="sd-eyebrow mt-1">{selectedItem.category}</span>
+      ) : (
+        <div className="mt-9 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {items.map((item) => (
+            <figure
+              key={item.id}
+              onClick={() => setSelected(item)}
+              className="pub-card pub-card-hover overflow-hidden cursor-pointer group"
+            >
+              <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--color-surface-secondary)]">
+                <img
+                  src={assetUrl(item.image_url) ?? "/images/hero-jollof.jpg"}
+                  alt={item.title}
+                  loading="lazy"
+                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                {item.category && (
+                  <span className="absolute top-3 left-3 rounded-full bg-black/65 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-white backdrop-blur-xs">
+                    {item.category}
+                  </span>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedItem(null)}
-                className="sd-btn sd-btn--ghost sd-btn--icon shrink-0"
-                aria-label="Close gallery image"
-              >
-                <X size={22} />
-              </button>
-            </div>
-            <div className="sd-sheet__body">
-              <img
-                src={assetUrl(selectedItem.image_url ?? null) ?? undefined}
-                alt={selectedItem.title}
-                className="max-h-[60vh] w-full rounded-[var(--radius-md)] border border-[var(--color-border)] object-contain"
-              />
-              {selectedItem.description && (
-                <p className="sd-body mt-4 text-[var(--color-text-secondary)]">
-                  {selectedItem.description}
-                </p>
+              <figcaption className="p-5">
+                <h2 className="font-display text-lg font-extrabold text-[var(--color-text)] group-hover:text-[var(--color-accent)] transition-colors">
+                  {item.title}
+                </h2>
+                {item.description && (
+                  <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)] line-clamp-2">
+                    {item.description}
+                  </p>
+                )}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      )}
+
+      {selected && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+          <div className="sd-fade-in fixed inset-0 bg-black/75 backdrop-blur-sm" onClick={() => setSelected(null)} />
+          <div className="sd-sheet-up relative z-10 w-full max-w-3xl overflow-hidden rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setSelected(null)}
+              aria-label="Close gallery preview"
+              className="absolute right-4 top-4 z-10 grid h-10 w-10 place-items-center rounded-full bg-black/60 text-white hover:bg-black/80"
+            >
+              <X size={18} />
+            </button>
+            <img
+              src={assetUrl(selected.image_url) ?? "/images/hero-jollof.jpg"}
+              alt={selected.title}
+              className="max-h-[60vh] w-full object-cover"
+            />
+            <div className="p-6">
+              {selected.category && (
+                <p className="text-xs font-bold uppercase tracking-widest text-[var(--color-accent)]">{selected.category}</p>
+              )}
+              <h3 className="font-display mt-1 text-xl font-extrabold">{selected.title}</h3>
+              {selected.description && (
+                <p className="mt-2 text-sm text-[var(--color-text-secondary)]">{selected.description}</p>
               )}
             </div>
           </div>

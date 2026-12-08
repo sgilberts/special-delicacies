@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\CateringClarificationMessage;
 use App\Models\CateringRequest;
 use App\Models\CateringRequestEvent;
 use App\Models\Customer;
@@ -39,7 +40,10 @@ class CateringRequestService
     {
         return [
             'request_type' => ['nullable', 'in:event,bulk'],
-            'event_name' => ['required', 'string', 'min:2', 'max:150'],
+            // A public enquiry may not name the event or pick menu items yet:
+            // staff prepare the quotation from the event type and notes. Items
+            // remain validated whenever they are supplied.
+            'event_name' => ['nullable', 'string', 'min:2', 'max:150'],
             'event_type' => ['nullable', 'string', 'max:60'],
             'event_date' => ['required', 'date_format:Y-m-d'],
             'service_time' => ['nullable', 'date_format:H:i'],
@@ -47,7 +51,7 @@ class CateringRequestService
             'venue_name' => ['nullable', 'string', 'max:150'],
             'venue_address' => ['required_if:fulfilment_method,delivery', 'nullable', 'string', 'max:500'],
             'area' => ['nullable', 'string', 'max:120'],
-            'fulfilment_method' => ['required', 'in:delivery,collection'],
+            'fulfilment_method' => ['nullable', 'in:delivery,collection'],
             'delivery_zone_id' => ['required_if:fulfilment_method,delivery', 'nullable', 'integer', 'exists:delivery_zones,id'],
             'contact_name' => ['required', 'string', 'min:2', 'max:120'],
             'contact_phone' => ['required', 'string', 'min:5', 'max:30', 'regex:/^[0-9+().\-\s]+$/'],
@@ -56,7 +60,7 @@ class CateringRequestService
             'special_instructions' => ['nullable', 'string', 'max:3000'],
             'organisation_id' => ['nullable', 'integer', 'exists:organisations,id'],
             'idempotency_key' => ['nullable', 'string', 'max:80'],
-            'items' => ['required', 'array', 'min:1', 'max:80'],
+            'items' => ['nullable', 'array', 'max:80'],
             'items.*.menu_item_id' => ['required', 'integer', 'exists:menu_items,id'],
             'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:100000'],
             'items.*.notes' => ['nullable', 'string', 'max:500'],
@@ -87,7 +91,9 @@ class CateringRequestService
             $organisation = $this->organisationOrders->resolveForOrder((int) $data['organisation_id'], $customer->id);
         }
 
-        $fulfilment = (string) ($data['fulfilment_method'] ?? CateringRequest::FULFILMENT_DELIVERY);
+        // A quotation enquiry without a stated fulfilment preference is treated
+        // as a collection enquiry; no delivery address or zone is invented.
+        $fulfilment = (string) ($data['fulfilment_method'] ?? CateringRequest::FULFILMENT_COLLECTION);
         if (! in_array($fulfilment, [CateringRequest::FULFILMENT_DELIVERY, CateringRequest::FULFILMENT_COLLECTION], true)) {
             throw new DomainException('Choose delivery or collection.');
         }
@@ -127,7 +133,11 @@ class CateringRequestService
                 'customer_id' => $customer?->id,
                 'organisation_id' => $organisation?->id,
                 'submitted_by_customer_id' => $customer?->id,
-                'event_name' => trim((string) ($data['event_name'] ?? '')),
+                'event_name' => trim((string) ($data['event_name'] ?? '')) !== ''
+                    ? trim((string) $data['event_name'])
+                    : (trim((string) ($data['event_type'] ?? '')) !== ''
+                        ? trim((string) $data['event_type']).' enquiry'
+                        : 'Catering enquiry'),
                 'event_type' => $data['event_type'] ?? null,
                 'event_date' => $eventDate->toDateString(),
                 'service_time' => $data['service_time'] ?? null,
@@ -163,6 +173,8 @@ class CateringRequestService
                 'guest' => $customer === null,
                 'organisation_id' => $organisation?->id,
             ]);
+
+            $this->broadcastToCustomer($catering);
 
             return ['request' => $catering->fresh(['items']), 'access_token' => $token];
         });
@@ -328,6 +340,19 @@ class CateringRequestService
 
             $locked->forceFill($attributes)->save();
 
+            // A clarification request opens the conversation the customer can
+            // answer, so the question itself is the first message in the thread.
+            if ($action === 'clarify') {
+                $locked->clarifications()->create([
+                    'author_type' => CateringClarificationMessage::AUTHOR_STAFF,
+                    'author_id' => $actor->id,
+                    'author_name' => $actor->name,
+                    'body' => $attributes['clarification_message'],
+                ]);
+            }
+
+            $this->broadcastToCustomer($locked);
+
             $this->recordEvent($locked, 'staff', $actor, $action, $old, $target, $request, array_filter([
                 'message' => $payload['message'] ?? null,
                 'reason' => $payload['reason'] ?? null,
@@ -368,8 +393,10 @@ class CateringRequestService
     /** @return array<int, array{menu_item: MenuItem, quantity: string, notes: ?string, special_instructions: ?string}> */
     private function resolveItems(array $rows): array
     {
+        // Enquiries are quoted by staff; a menu selection is optional until a
+        // quotation is prepared, so an empty list is a valid enquiry.
         if ($rows === []) {
-            throw new DomainException('Select at least one menu item for this catering request.');
+            return [];
         }
 
         $ids = collect($rows)->pluck('menu_item_id')->filter()->unique()->values();
@@ -412,6 +439,23 @@ class CateringRequestService
         } while (CateringRequest::query()->where('reference', $reference)->exists());
 
         return $reference;
+    }
+
+    /**
+     * Tell the signed-in customer's open views that this request changed, so the
+     * catering list and detail pages refresh without a page reload.
+     */
+    private function broadcastToCustomer(CateringRequest $catering): void
+    {
+        if ($catering->customer_id === null) {
+            return;
+        }
+
+        app(CustomerAccountBroadcaster::class)->updated(
+            (int) $catering->customer_id,
+            CustomerAccountBroadcaster::CATERING,
+            (int) $catering->id,
+        );
     }
 
     public function recordEvent(CateringRequest $catering, string $actorType, User|Customer|null $actor, string $action, ?string $from, ?string $to, ?Request $request, ?array $metadata = null): void

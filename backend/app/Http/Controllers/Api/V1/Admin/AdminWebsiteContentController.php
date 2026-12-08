@@ -22,7 +22,11 @@ class AdminWebsiteContentController extends Controller
     public function index(): JsonResponse
     {
         $settings = RestaurantSetting::where('group', 'content')
-            ->orWhereIn('key', ['restaurant_name', 'restaurant_phone', 'restaurant_email', 'restaurant_address', 'operating_hours', 'restaurant_logo'])
+            ->orWhereIn('key', [
+                'restaurant_name', 'restaurant_phone', 'restaurant_email', 'restaurant_address',
+                'operating_hours', 'restaurant_logo', 'social_facebook', 'social_instagram',
+                'social_tiktok', 'social_x',
+            ])
             ->pluck('value', 'key')
             ->all();
 
@@ -43,8 +47,25 @@ class AdminWebsiteContentController extends Controller
                 'about_story'        => $settings['about_story'] ?? '',
                 'about_mission'      => $settings['about_mission'] ?? '',
                 'opening_hours_days' => $settings['opening_hours_days'] ?? 'Monday - Sunday: 11:00 AM - 10:00 PM',
+                'restaurant_name'    => $settings['restaurant_name'] ?? 'Special Delicacies',
+                'restaurant_phone'   => $settings['restaurant_phone'] ?? '',
+                'restaurant_email'   => $settings['restaurant_email'] ?? '',
+                'restaurant_address' => $settings['restaurant_address'] ?? '',
                 'restaurant_logo'    => $settings['restaurant_logo'] ?? null,
                 'favicon_url'        => RestaurantSetting::getValue('favicon_url'),
+                'social_facebook'    => $settings['social_facebook'] ?? null,
+                'social_instagram'   => $settings['social_instagram'] ?? null,
+                'social_tiktok'      => $settings['social_tiktok'] ?? null,
+                'social_x'           => $settings['social_x'] ?? null,
+                'footer_description' => $settings['footer_description'] ?? null,
+                'footer_copyright'   => $settings['footer_copyright'] ?? null,
+                'catering_intro'     => $settings['catering_intro'] ?? null,
+                'reservations_intro' => $settings['reservations_intro'] ?? null,
+                'location_description' => $settings['location_description'] ?? null,
+                'location_map_url'   => $settings['location_map_url'] ?? null,
+                'location_latitude'  => $settings['location_latitude'] ?? null,
+                'location_longitude' => $settings['location_longitude'] ?? null,
+                'location_directions_url' => $settings['location_directions_url'] ?? null,
                 'gallery_items'      => $galleryItems,
             ],
         ]);
@@ -64,6 +85,23 @@ class AdminWebsiteContentController extends Controller
             'about_story'        => ['nullable', 'string', 'max:5000'],
             'about_mission'      => ['nullable', 'string', 'max:5000'],
             'opening_hours_days' => ['nullable', 'string', 'max:255'],
+            'restaurant_name'    => ['nullable', 'string', 'max:150'],
+            'restaurant_phone'   => ['nullable', 'string', 'max:50'],
+            'restaurant_email'   => ['nullable', 'email', 'max:255'],
+            'restaurant_address' => ['nullable', 'string', 'max:500'],
+            'social_facebook'    => ['nullable', 'url', 'max:255'],
+            'social_instagram'   => ['nullable', 'url', 'max:255'],
+            'social_tiktok'      => ['nullable', 'url', 'max:255'],
+            'social_x'           => ['nullable', 'url', 'max:255'],
+            'footer_description' => ['nullable', 'string', 'max:600'],
+            'footer_copyright'   => ['nullable', 'string', 'max:200'],
+            'catering_intro'     => ['nullable', 'string', 'max:2000'],
+            'reservations_intro' => ['nullable', 'string', 'max:2000'],
+            'location_description' => ['nullable', 'string', 'max:600'],
+            'location_map_url'   => ['nullable', 'url', 'max:1000'],
+            'location_latitude'  => ['nullable', 'numeric', 'between:-90,90'],
+            'location_longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'location_directions_url' => ['nullable', 'url', 'max:1000'],
             'gallery_items'      => ['nullable', 'array'],
             'gallery_items.*.id'          => ['nullable', 'numeric'],
             'gallery_items.*.category'    => ['required', 'string', 'in:Food,Restaurant,Events'],
@@ -105,11 +143,35 @@ class AdminWebsiteContentController extends Controller
                 'about_story'        => $validated['about_story'] ?? null,
                 'about_mission'      => $validated['about_mission'] ?? null,
                 'opening_hours_days' => $validated['opening_hours_days'] ?? null,
+                'footer_description' => $validated['footer_description'] ?? null,
+                'footer_copyright'   => $validated['footer_copyright'] ?? null,
+                'catering_intro'     => $validated['catering_intro'] ?? null,
+                'reservations_intro' => $validated['reservations_intro'] ?? null,
+                'location_description' => $validated['location_description'] ?? null,
+                'location_map_url'   => $validated['location_map_url'] ?? null,
+                'location_latitude'  => isset($validated['location_latitude']) ? (string) $validated['location_latitude'] : null,
+                'location_longitude' => isset($validated['location_longitude']) ? (string) $validated['location_longitude'] : null,
+                'location_directions_url' => $validated['location_directions_url'] ?? null,
                 'gallery_items'      => isset($validated['gallery_items']) ? json_encode($validated['gallery_items']) : null,
             ];
 
             foreach ($updates as $key => $value) {
                 RestaurantSetting::setValue($key, $value, 'content');
+            }
+
+            $generalUpdates = [
+                'restaurant_name'    => $validated['restaurant_name'] ?? null,
+                'restaurant_phone'   => $validated['restaurant_phone'] ?? null,
+                'restaurant_email'   => $validated['restaurant_email'] ?? null,
+                'restaurant_address' => $validated['restaurant_address'] ?? null,
+                'social_facebook'    => $validated['social_facebook'] ?? null,
+                'social_instagram'   => $validated['social_instagram'] ?? null,
+                'social_tiktok'      => $validated['social_tiktok'] ?? null,
+                'social_x'           => $validated['social_x'] ?? null,
+            ];
+
+            foreach ($generalUpdates as $key => $value) {
+                RestaurantSetting::setValue($key, $value, 'general');
             }
 
             $this->auditService->log(
@@ -206,13 +268,55 @@ class AdminWebsiteContentController extends Controller
     public function uploadFavicon(Request $request): JsonResponse
     {
         $request->validate([
-            'favicon' => ['required', 'file', 'mimes:ico,png,svg', 'max:1024'],
+            'favicon' => [
+                'required',
+                'file',
+                'max:1024',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! $value instanceof \Illuminate\Http\UploadedFile || ! $value->isValid()) {
+                        $fail('The favicon field must be a file of type: ico, png, svg.');
+                        return;
+                    }
+
+                    $ext = strtolower((string) $value->getClientOriginalExtension());
+                    $mime = strtolower((string) ($value->getMimeType() ?: $value->getClientMimeType() ?: ''));
+
+                    $pngMimes = ['image/png', 'image/apng', 'image/vnd.mozilla.apng', 'image/x-png'];
+                    $icoMimes = ['application/ico', 'image/ico', 'image/icon', 'image/vnd.microsoft.icon', 'image/x-ico', 'image/x-icon', 'text/ico'];
+                    $svgMimes = ['image/svg+xml', 'image/svg'];
+
+                    $isPng = in_array($mime, $pngMimes, true);
+                    $isIco = in_array($mime, $icoMimes, true)
+                        || ($ext === 'ico' && $mime === 'application/octet-stream');
+                    $isSvg = in_array($mime, $svgMimes, true)
+                        || ($ext === 'svg' && in_array($mime, ['text/plain', 'text/xml', 'application/xml', 'text/html'], true)
+                            && str_contains(strtolower((string) @file_get_contents($value->getRealPath())), '<svg'));
+
+                    if (! $isPng && ! $isIco && ! $isSvg) {
+                        $fail('The favicon field must be a file of type: ico, png, svg.');
+                        return;
+                    }
+
+                    if ($ext !== '' && ! in_array($ext, ['ico', 'png', 'svg', 'apng'], true)) {
+                        $fail('The favicon field must be a file of type: ico, png, svg.');
+                    }
+                },
+            ],
         ]);
 
         $file = $request->file('favicon');
-        $filename = 'favicon_' . time() . '_' . bin2hex(random_bytes(6)) . '.' . $file->getClientOriginalExtension();
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if (! in_array($ext, ['ico', 'png', 'svg'], true)) {
+            $mime = strtolower((string) ($file->getMimeType() ?: $file->getClientMimeType() ?: ''));
+            $ext = match (true) {
+                str_contains($mime, 'svg') => 'svg',
+                str_contains($mime, 'ico') || $mime === 'application/octet-stream' => 'ico',
+                default => 'png',
+            };
+        }
+        $filename = 'favicon_' . time() . '_' . bin2hex(random_bytes(6)) . '.' . $ext;
         $path = $file->storeAs('branding', $filename, 'public');
-        $url = Storage::disk('public')->url($path);
+        $url = asset('storage/' . $path);
 
         $oldFavicon = RestaurantSetting::getValue('favicon_url');
         RestaurantSetting::setValue('favicon_url', $url, 'general');

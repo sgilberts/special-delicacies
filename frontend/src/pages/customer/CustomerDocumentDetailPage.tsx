@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Printer } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { useCustomerFinancialRealtime, useCustomerId } from "@/hooks/useCustomerFinancialRealtime";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 import PageHeader from "@/components/public/PageHeader";
+import InvoicePaymentPanel, { type InvoicePayment } from "@/components/customer/InvoicePaymentPanel";
 
 type Line = { id: number; description: string; detail: string | null; unit_of_measure: string; quantity: string; unit_price: string; discount_amount: string; line_subtotal: string; tax_amount: string; line_total: string };
-type Document = { id: number; document_number: string; document_type: "quotation" | "invoice"; status: string; issue_date: string | null; expiry_date: string | null; currency: string; subtotal: string; discount_amount: string; tax_amount: string; total: string; discount_description: string | null; notes: string | null; terms: string | null; void_reason: string | null; customer: { name: string; email: string | null; phone: string } | null; organisation: { name: string; reference: string } | null; lines: Line[]; payment_summary?: { invoice_total: string; allocated_amount: string; outstanding_balance: string; payment_state: "unpaid" | "partially_paid" | "fully_paid"; payments: { amount: string; currency: string; transaction_reference: string | null; allocated_at: string; reversal: { reason: string; reversed_at: string } | null }[] } };
+type Document = { id: number; document_number: string; document_type: "quotation" | "invoice"; status: string; issue_date: string | null; expiry_date: string | null; currency: string; subtotal: string; discount_amount: string; tax_amount: string; total: string; discount_description: string | null; notes: string | null; terms: string | null; void_reason: string | null; customer: { name: string; email: string | null; phone: string } | null; organisation: { name: string; reference: string } | null; lines: Line[]; payment_summary?: { invoice_total: string; allocated_amount: string; outstanding_balance: string; payment_state: "unpaid" | "partially_paid" | "fully_paid"; payments: { amount: string; currency: string; transaction_reference: string | null; allocated_at: string; reversal: { reason: string; reversed_at: string } | null }[] }; invoice_payment?: InvoicePayment };
 type History = { action: string; from_status: string | null; to_status: string | null; created_at: string; actor: { type: string; name: string | null } };
 type ScheduleRow = { id: number; kind: string; due_date: string | null; percentage: string | null; amount: string; paid_amount: string; outstanding_amount: string; status: string };
 type Schedule = { currency: string; total: string; scheduled_total: string; settled_amount: string; outstanding_balance: string; schedules: ScheduleRow[] };
@@ -16,13 +19,36 @@ type Schedule = { currency: string; total: string; scheduled_total: string; sett
 export default function CustomerDocumentDetailPage() {
   const { content } = useRestaurantContent();
   const { documentType = "quotation", documentId = "" } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const isQuotation = documentType === "quotation";
   const resource = isQuotation ? "quotations" : "invoices";
-  const [document, setDocument] = useState<Document | null>(null);
+  const account = useCustomerAccount();
+  // The loader writes the refreshed detail back into the list cache. Reading
+  // the account snapshot through a ref (and using the stable setter) keeps the
+  // callback identity stable, so that cache write cannot retrigger the effect
+  // that called it and refetch the document in a loop.
+  const accountRef = useRef(account);
+  accountRef.current = account;
+  const setDataset = account.setDataset;
+  const listState = useCustomerDataset<Document[]>(resource);
+  const cachedDocument = useMemo(
+    () => listState.data?.find((row) => String(row.id) === String(documentId)),
+    [listState.data, documentId],
+  );
+  const [liveDocument, setLiveDocument] = useState<Document | null>(null);
+  const [liveAt, setLiveAt] = useState(0);
   const [history, setHistory] = useState<History[]>([]);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // The cached list record renders the invoice immediately; the authoritative
+  // detail (which carries payment state) then replaces it in the background.
+  // A newer cached record from a real-time refresh wins over an older detail.
+  const document = useMemo<Document | null>(() => {
+    if (cachedDocument && listState.updatedAt > liveAt) return cachedDocument;
+    return liveDocument ?? cachedDocument ?? null;
+  }, [cachedDocument, listState.updatedAt, liveAt, liveDocument]);
 
   const load = useCallback(async () => {
     try {
@@ -30,13 +56,22 @@ export default function CustomerDocumentDetailPage() {
         customerApi.get<{ data: Document }>(`/customer/${resource}/${documentId}`),
         customerApi.get<{ data: History[] }>(`/customer/${resource}/${documentId}/history`),
       ]);
-      setDocument(docResponse.data.data); setHistory(historyResponse.data.data);
+      const detail = docResponse.data.data;
+      setLiveDocument(detail);
+      setLiveAt(Date.now());
+      setHistory(historyResponse.data.data);
+      // Keep the list cache in step so returning to the list is instant.
+      const list = accountRef.current.datasets[resource].data as Document[] | undefined;
+      if (list) {
+        setDataset(resource, list.map((row) => (row.id === detail.id ? detail : row)));
+      }
       if (!isQuotation) {
         const scheduleResponse = await customerApi.get<{ data: Schedule }>(`/customer/invoices/${documentId}/payment-schedule`).catch(() => null);
         setSchedule(scheduleResponse?.data.data ?? null);
       } else setSchedule(null);
     } catch { setError("This document is unavailable for your account."); }
-  }, [documentId, resource, isQuotation]);
+  }, [documentId, isQuotation, resource, setDataset]);
+
   useEffect(() => { void load(); }, [load]);
 
   // A payment or credit application committed elsewhere re-reads only this
@@ -49,6 +84,39 @@ export default function CustomerDocumentDetailPage() {
       void load();
     },
   });
+
+  // Returning from the hosted gateway: the backend verifies the charge before
+  // anything shows as paid. A redirect parameter alone never settles an invoice.
+  useEffect(() => {
+    const reference = searchParams.get("invoice_reference");
+    if (isQuotation || !reference) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        await customerApi.get(`/customer/invoices/${documentId}/payment/verify`, { params: { reference } });
+      } catch {
+        // The refreshed invoice state is the single source of the outcome.
+      } finally {
+        if (!cancelled) {
+          const next = new URLSearchParams(searchParams);
+          next.delete("invoice_reference");
+          setSearchParams(next, { replace: true });
+          await load();
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentId, isQuotation]);
+
+  // Efficient fallback while a cash request awaits staff confirmation: re-read
+  // the invoice every 20s. Nothing polls when no cash request is pending.
+  const pendingCashCount = document?.invoice_payment?.pending_cash.length ?? 0;
+  useEffect(() => {
+    if (isQuotation || pendingCashCount === 0) return;
+    const timer = window.setInterval(() => { void load(); }, 20_000);
+    return () => window.clearInterval(timer);
+  }, [isQuotation, pendingCashCount, load]);
 
   async function respond(action: "accept" | "decline") {
     setBusy(true); setError("");
@@ -256,6 +324,15 @@ export default function CustomerDocumentDetailPage() {
               ))}
             </div>
           </section>
+        )}
+
+        {document.document_type === "invoice" && document.invoice_payment && (
+          <InvoicePaymentPanel
+            invoiceId={document.id}
+            invoiceNumber={document.document_number}
+            payment={document.invoice_payment}
+            onChanged={load}
+          />
         )}
 
         <section className="sd-panel text-[var(--color-text)]">

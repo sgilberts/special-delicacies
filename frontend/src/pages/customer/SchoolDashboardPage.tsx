@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, GraduationCap } from "lucide-react";
-import customerApi from "@/lib/customerApi";
+import customerApi, { clearCustomerSession } from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
 
 type SchoolAccount = {
@@ -27,18 +27,49 @@ const roleLabels: Record<string, string> = {
   school_representative: "Representative",
 };
 
+type LoadError =
+  | { kind: "auth"; message: string }
+  | { kind: "verification"; message: string; missing: string[] }
+  | { kind: "network"; message: string }
+  | null;
+
 export default function SchoolDashboardPage() {
   const [schools, setSchools] = useState<SchoolAccount[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<LoadError>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const response = await customerApi.get<{ data: SchoolAccount[] }>("/customer/schools");
+      setSchools(response.data.data || []);
+    } catch (cause) {
+      const response = (cause as { response?: { status?: number; data?: { message?: string; code?: string; missing?: string[] } } }).response;
+      if (response?.status === 401) {
+        // The stored token is no longer accepted; drop it so the sign-in page
+        // opens cleanly instead of bouncing back to this error.
+        clearCustomerSession();
+        setError({ kind: "auth", message: "Your session has expired. Sign in again to view your school accounts." });
+      } else if (response?.status === 403 && response.data?.code === "customer_verification_required") {
+        setError({
+          kind: "verification",
+          message: response.data.message || "Verify both your email address and telephone number to use school meals.",
+          missing: response.data.missing ?? [],
+        });
+      } else if (response?.status === 403) {
+        setError({ kind: "auth", message: response.data?.message || "This customer account cannot access school meals." });
+      } else {
+        setError({ kind: "network", message: "We could not load your school accounts. Check your connection and retry." });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    customerApi
-      .get<{ data: SchoolAccount[] }>("/customer/schools")
-      .then((response) => setSchools(response.data.data))
-      .catch(() => setError("We could not load your school accounts. Please sign in again."))
-      .finally(() => setLoading(false));
-  }, []);
+    void load();
+  }, [load]);
 
   return (
     <div>
@@ -55,7 +86,22 @@ export default function SchoolDashboardPage() {
       />
 
       <div className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
-        {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
+        {error && (
+          <div role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
+            <p>{error.message}</p>
+            {error.kind === "auth" && (
+              <Link to="/account/login" className="mt-2 inline-block font-semibold underline">Sign in again</Link>
+            )}
+            {error.kind === "verification" && (
+              <Link to="/account" className="mt-2 inline-block font-semibold underline">
+                Verify {error.missing.length ? error.missing.join(" and ") : "your account details"}
+              </Link>
+            )}
+            {error.kind === "network" && (
+              <button type="button" onClick={() => void load()} className="mt-2 inline-block font-semibold underline">Try again</button>
+            )}
+          </div>
+        )}
         {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading your school accounts…</p>}
 
         {!loading && !error && schools.length === 0 && (

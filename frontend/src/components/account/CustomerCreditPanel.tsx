@@ -1,19 +1,18 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Wallet } from "lucide-react";
-import customerApi from "@/lib/customerApi";
-import { verificationGate } from "@/lib/verificationGate";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 
 type Entry = { type: string; amount: string; currency: string; reason: string; source_reference: string | null; invoice_number: string | null; actor: string; created_at: string };
 type Account = { payer: { type: "customer" | "organisation"; id: number; name: string }; balances: { currency: string; available_balance: string }[]; history: Entry[] };
 
 export default function CustomerCreditPanel() {
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [error, setError] = useState("");
-  const [restricted, setRestricted] = useState(false);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => { customerApi.get<{ data: { accounts: Account[] } }>("/customer/credit").then(response => setAccounts(response.data.data.accounts)).catch(cause => { if (verificationGate(cause)) setRestricted(true); else setError("Credit information is temporarily unavailable."); }).finally(() => setLoading(false)); }, []);
+  // Credit balances are part of the account bootstrap, so this panel opens
+  // from the cache and follows a real-time credit update without a request.
+  const credit = useCustomerDataset<{ accounts: Account[] }>("credit");
+  const accounts = credit.data?.accounts ?? [];
+  const loading = credit.status === "loading" && credit.data === undefined;
+  const restricted = credit.restricted;
+  const error = credit.error ? "Credit information is temporarily unavailable." : "";
 
   return (
     <section className="sd-panel">

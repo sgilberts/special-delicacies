@@ -40,8 +40,11 @@ class PaymentController extends Controller
     /** Public, limited order progress lookup using the non-sequential order number. */
     public function track(string $orderNumber): JsonResponse
     {
+        // Accept surrounding whitespace and lower-case input, but keep an exact
+        // reference match so a guessed sequential number cannot enumerate orders.
+        $normalised = strtoupper(trim($orderNumber));
         $order = Order::with(['items', 'table:id,table_number', 'deliveryZone:id,name', 'statusHistories'])
-            ->where('order_number', $orderNumber)->first();
+            ->whereRaw('UPPER(order_number) = ?', [$normalised])->first();
         if (! $order) return response()->json(['success' => false, 'message' => 'Order number not found.'], 404);
 
         // Phase 18: the same timeline the customer sees, built only from the

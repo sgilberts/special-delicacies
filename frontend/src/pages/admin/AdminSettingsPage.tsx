@@ -9,10 +9,12 @@ import {
   Save,
   Image as ImageIcon,
 } from "lucide-react";
-import api, { cachedGet } from "@/lib/api";
+import api, { cachedGet, invalidateCachedGets } from "@/lib/api";
 import type { ApiResponse } from "@/types/api";
 import { applyFavicon, assetUrl } from "@/lib/assetUrl";
+import BrandingAppearancePanel from "@/components/admin/BrandingAppearancePanel";
 import PaymentGatewayManagement from "@/components/admin/PaymentGatewayManagement";
+import CommunicationSettingsManagement from "@/components/admin/CommunicationSettingsManagement";
 
 interface SettingItem {
   id: number;
@@ -47,9 +49,12 @@ export default function AdminSettingsPage() {
     document.title = "Restaurant Settings | Special Delicacies Admin";
   }, []);
 
-  const fetchSettings = useCallback(async () => {
+  const fetchSettings = useCallback(async (force = false) => {
     setLoading(true);
     setError(null);
+    if (force) {
+      invalidateCachedGets("/admin/settings");
+    }
     try {
       const res = await cachedGet<ApiResponse<SettingItem[]>>("/admin/settings", 15_000);
       if (res.data.success && Array.isArray(res.data.data)) {
@@ -108,6 +113,7 @@ export default function AdminSettingsPage() {
 
       const res = await api.put<ApiResponse<SettingItem[]>>("/admin/settings", payload);
       if (res.data.success) {
+        window.dispatchEvent(new Event("restaurant-content-updated"));
         setSuccessMessage("Restaurant settings saved and audited successfully.");
       }
     } catch (err: any) {
@@ -143,13 +149,14 @@ export default function AdminSettingsPage() {
       setError(err.response?.data?.message || "Failed to upload logo.");
     } finally {
       setUploadingLogo(false);
+      e.target.value = "";
     }
   };
 
   const handleFaviconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const acceptedTypes = ["image/x-icon", "image/vnd.microsoft.icon", "image/png", "image/svg+xml"];
+    const acceptedTypes = ["image/x-icon", "image/vnd.microsoft.icon", "image/png", "image/apng", "image/x-png", "image/svg+xml"];
     if (!acceptedTypes.includes(file.type) && !/\.(ico|png|svg)$/i.test(file.name)) {
       setError("Choose an ICO, PNG, or SVG image for the favicon.");
       e.target.value = "";
@@ -195,7 +202,7 @@ export default function AdminSettingsPage() {
 
         <button
           type="button"
-          onClick={() => fetchSettings()}
+          onClick={() => fetchSettings(true)}
           className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors self-start sm:self-auto"
           title="Refresh settings"
         >
@@ -330,7 +337,7 @@ export default function AdminSettingsPage() {
               </div>
               <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--color-border)] hover:bg-[var(--color-surface-secondary)] text-xs font-semibold text-[var(--color-text)] cursor-pointer self-start sm:self-auto">
                 <Upload size={14} /> {uploadingFavicon ? "Uploading..." : "Upload Favicon"}
-                <input type="file" accept="image/x-icon,image/png,image/svg+xml,.ico" onChange={handleFaviconUpload} disabled={uploadingFavicon} className="hidden" />
+                <input type="file" accept="image/x-icon,image/png,image/apng,image/svg+xml,.ico,.png,.svg" onChange={handleFaviconUpload} disabled={uploadingFavicon} className="hidden" />
               </label>
             </div>
           </div>
@@ -418,7 +425,9 @@ export default function AdminSettingsPage() {
           </div>
         </form>
       )}
+      {!loading && <BrandingAppearancePanel />}
       {!loading && <PaymentGatewayManagement />}
+      {!loading && <CommunicationSettingsManagement />}
     </div>
   );
 }

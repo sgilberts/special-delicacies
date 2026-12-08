@@ -1,7 +1,13 @@
-import { useState, useEffect, useCallback } from "react";
+import { useEffect, useState } from "react";
 import api from "@/lib/api";
-import type { PublicContentResponse, ApiResponse } from "@/types/api";
-import { applyFavicon } from "@/lib/assetUrl";
+import { applyFavicon, assetUrl, versionedAssetUrl } from "@/lib/assetUrl";
+import {
+  faviconSource,
+  readCachedBranding,
+  writeCachedBranding,
+  type BrandingSnapshot,
+} from "@/lib/brandingCache";
+import type { ApiResponse, PublicContentResponse } from "@/types/api";
 
 const DEFAULT_CONTENT: PublicContentResponse = {
   restaurant_name: "Special Delicacies",
@@ -11,7 +17,7 @@ const DEFAULT_CONTENT: PublicContentResponse = {
   currency: "GHS",
   currency_symbol: "GH₵",
   operating_hours: "11:00 - 22:00",
-  opening_hours_days: "Monday - Sunday: 11:00 AM - 10:00 PM",
+  opening_hours_days: "Monday – Sunday: 11:00 AM – 10:00 PM",
   dine_in_enabled: true,
   delivery_enabled: true,
   restaurant_logo: null,
@@ -26,80 +32,100 @@ const DEFAULT_CONTENT: PublicContentResponse = {
   hero_items: [],
 };
 
-let cachedContent: PublicContentResponse | null = null;
-let cachedEtag: string | null = null;
-
-type ContentFetchResult = { content: PublicContentResponse } | null;
-
 /**
- * Every mounted consumer asks for the same public content. The request is
- * shared while it is in flight so a page that mounts several consumers issues
- * one call instead of one per component; each consumer still applies the
- * response, and the next mount or interval asks the server again.
+ * The last branding the server confirmed. Hydrating the hook from it means the
+ * configured logo and name are present on the very first render, so the app
+ * never paints a default mark and then swaps it for the real one. Only the
+ * branding fields are restored; page content is always fetched fresh.
  */
-let inFlightContentRequest: Promise<ContentFetchResult> | null = null;
+const cachedBranding: BrandingSnapshot | null = typeof window === "undefined" ? null : readCachedBranding();
 
-function requestContent(): Promise<ContentFetchResult> {
-  if (inFlightContentRequest) return inFlightContentRequest;
+const BOOT_CONTENT: PublicContentResponse = cachedBranding
+  ? {
+      ...DEFAULT_CONTENT,
+      restaurant_name: cachedBranding.name,
+      restaurant_logo: cachedBranding.logo,
+      favicon_url: cachedBranding.favicon,
+      theme_accent: cachedBranding.accent,
+      page_loader_enabled: cachedBranding.loaderEnabled,
+      branding_version: cachedBranding.version || null,
+    }
+  : DEFAULT_CONTENT;
 
-  inFlightContentRequest = api
-    .get<ApiResponse<PublicContentResponse>>("/content", {
-      headers: cachedEtag ? { "If-None-Match": cachedEtag } : undefined,
-      validateStatus: (status) => status === 200 || status === 304,
-    })
-    .then((res) => {
-      if (res.status === 304) return null;
-      if (res.data.success && res.data.data) {
-        cachedContent = res.data.data;
-        cachedEtag = res.headers.etag ?? cachedEtag;
-        return { content: res.data.data };
-      }
-      return null;
-    })
-    .finally(() => {
-      inFlightContentRequest = null;
-    });
+// The inline bootstrap in index.html already applied the cached favicon before
+// the bundle ran; applying it again here keeps one authoritative icon link for
+// the SPA session without a second network request.
+if (cachedBranding?.favicon) {
+  applyFavicon(cachedBranding.favicon);
+}
 
-  return inFlightContentRequest;
+let cachedContent: PublicContentResponse | null = null;
+let inflight: Promise<PublicContentResponse> | null = null;
+
+export function invalidateRestaurantContent() {
+  cachedContent = null;
+}
+
+/** The branding already resolved in this session, for route preparation. */
+export function getCachedRestaurantContent(): PublicContentResponse | null {
+  return cachedContent;
 }
 
 export function useRestaurantContent() {
-  const [content, setContent] = useState<PublicContentResponse>(cachedContent || DEFAULT_CONTENT);
-  const [loading, setLoading] = useState<boolean>(!cachedContent);
-  const [error, setError] = useState<string | null>(null);
+  const [content, setContent] = useState<PublicContentResponse>(cachedContent ?? BOOT_CONTENT);
+  const [loading, setLoading] = useState(!cachedContent);
+  const [reloadKey, setReloadKey] = useState(0);
 
-  const fetchContent = useCallback(async () => {
-    try {
-      const result = await requestContent();
-      if (result) {
-        setContent(result.content);
-        applyFavicon(result.content.favicon_url);
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to load content";
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
+  // The CMS dispatches this event after a successful save so open public pages
+  // immediately request the new content instead of keeping the in-memory copy.
+  useEffect(() => {
+    const handler = () => {
+      cachedContent = null;
+      setReloadKey((key) => key + 1);
+    };
+    window.addEventListener("restaurant-content-updated", handler);
+    return () => window.removeEventListener("restaurant-content-updated", handler);
   }, []);
 
   useEffect(() => {
-    fetchContent();
-    window.addEventListener("restaurant-content-updated", fetchContent);
-    const refreshWhenVisible = () => { if (!document.hidden) void fetchContent(); };
-    document.addEventListener("visibilitychange", refreshWhenVisible);
-    const timer = window.setInterval(() => { if (!document.hidden) void fetchContent(); }, 30_000);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refreshWhenVisible);
-      window.removeEventListener("restaurant-content-updated", fetchContent);
-    };
-  }, [fetchContent]);
+    let active = true;
+    if (cachedContent) {
+      setContent(cachedContent);
+      setLoading(false);
+      return;
+    }
 
-  return {
-    content,
-    loading,
-    error,
-    refresh: fetchContent,
-  };
+    if (!inflight) {
+      inflight = api
+        .get<ApiResponse<PublicContentResponse>>("/content")
+        .then((res) => {
+          const data = res.data?.data ?? DEFAULT_CONTENT;
+          cachedContent = data;
+          const iconSource = faviconSource(data);
+          applyFavicon(iconSource, data.branding_version);
+          writeCachedBranding(data, {
+            logo: assetUrl(data.restaurant_logo),
+            favicon: versionedAssetUrl(iconSource, data.branding_version),
+          });
+          return data;
+        })
+        .catch(() => (cachedBranding ? BOOT_CONTENT : DEFAULT_CONTENT))
+        .finally(() => {
+          inflight = null;
+        });
+    }
+
+    inflight.then((data) => {
+      if (active) {
+        setContent(data);
+        setLoading(false);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
+
+  return { content, loading, resolved: Boolean(cachedContent) || Boolean(cachedBranding) };
 }

@@ -1,39 +1,76 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { LogIn, ShieldCheck } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { LogIn, ShieldCheck, Utensils } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { customerAccount } from "@/lib/customerAccountCache";
+import type { CustomerProfileRecord } from "@/lib/customerProfile";
 import PasswordInput from "@/components/ui/PasswordInput";
-
-type AuthResponse = { success: boolean; data?: { token: string }; message?: string; errors?: Record<string, string[]> };
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { assetUrl } from "@/lib/assetUrl";
 
 export default function CustomerLoginPage() {
+  const { content } = useRestaurantContent();
+  const brandLogo = assetUrl(content.restaurant_logo);
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || "/account";
+
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [remember, setRemember] = useState(false);
+  const [error, setError] = useState("");
 
-  async function submit(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
     try {
-      const credential = identifier.includes("@") ? { email: identifier.trim() } : { phone: identifier.trim() };
-      const response = await customerApi.post<AuthResponse>("/customers/login", { ...credential, password, remember });
-      if (!remember && !response.data.data?.token) throw new Error(response.data.message || "Sign-in failed.");
-      if (response.data.data?.token) sessionStorage.setItem("special_delicacies_customer_token", response.data.data.token);
-      else sessionStorage.removeItem("special_delicacies_customer_token");
-      navigate("/account", { replace: true });
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Unable to sign in.";
-      setError(message);
-    } finally { setBusy(false); }
-  }
+      const trimmed = identifier.trim();
+      const credential = trimmed.includes("@") ? { email: trimmed } : { phone: trimmed };
+      const res = await customerApi.post<{ data: { token: string; customer: unknown } }>("/customers/login", {
+        ...credential,
+        password,
+      });
+      const { token, customer } = res.data.data;
+      if (remember) {
+        localStorage.setItem("special_delicacies_customer_token", token);
+        localStorage.setItem("special_delicacies_customer", JSON.stringify(customer));
+      } else {
+        sessionStorage.setItem("special_delicacies_customer_token", token);
+        sessionStorage.setItem("special_delicacies_customer", JSON.stringify(customer));
+      }
+      // Seed the account from the login response and start the progressive
+      // account load. Navigation does not wait for the non-critical datasets.
+      customerAccount.seedLogin(customer as CustomerProfileRecord);
+      void customerAccount.bootstrap();
+      navigate(from, { replace: true });
+    } catch (err) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(msg || "Sign in failed. Check your email/phone and password.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="sd-container grid min-h-[72vh] place-items-center py-10 sm:py-16">
       <div className="w-full max-w-4xl overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-md)] lg:grid lg:grid-cols-[1.05fr_1fr]">
         <aside className="hidden flex-col justify-between gap-8 bg-[var(--color-primary)] p-10 text-[var(--color-on-primary)] lg:flex">
-          <span className="sd-eyebrow text-[var(--color-on-primary)] opacity-70">Special Delicacies</span>
+          <span className="flex items-center gap-2.5">
+            {brandLogo ? (
+              <img
+                src={brandLogo}
+                alt=""
+                className="h-9 w-9 shrink-0 rounded-xl border border-white/25 bg-white/95 object-contain p-1"
+              />
+            ) : (
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--color-on-primary)_16%,transparent)]">
+                <Utensils size={16} aria-hidden="true" />
+              </span>
+            )}
+            <span className="sd-eyebrow text-[var(--color-on-primary)] opacity-80">{content.restaurant_name}</span>
+          </span>
           <div>
             <h2 className="sd-headline-lg">Your table, your orders, your history — all in one place.</h2>
             <p className="sd-body mt-3 text-[color-mix(in_srgb,var(--color-on-primary)_78%,transparent)]">

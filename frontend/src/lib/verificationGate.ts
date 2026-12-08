@@ -1,12 +1,10 @@
-/**
- * Detects the backend's both-contact verification gate (HTTP 403 with
- * code=customer_verification_required) so customer screens can explain the
- * restriction instead of showing a generic failure.
- */
-export function verificationGate(cause: unknown): { missing: string[] } | null {
-  const response = (cause as { response?: { status?: number; data?: { code?: string; missing?: string[] } } }).response;
-  if (response?.status === 403 && response.data?.code === "customer_verification_required") {
-    return { missing: response.data.missing ?? [] };
+export function verificationGate(cause: unknown): boolean {
+  const res = (cause as { response?: { status?: number; data?: { code?: string; message?: string } } })?.response;
+  if (!res) return false;
+  if (res.status === 403) {
+    const code = res.data?.code ?? "";
+    const msg = (res.data?.message ?? "").toLowerCase();
+    return code === "VERIFICATION_REQUIRED" || msg.includes("verif");
   }
-  return null;
+  return false;
 }

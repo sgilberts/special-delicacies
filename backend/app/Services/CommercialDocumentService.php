@@ -67,9 +67,9 @@ class CommercialDocumentService
         });
     }
 
-    public function issue(User $actor, CommercialDocument $document, Request $request): CommercialDocument
+    public function issue(User $actor, CommercialDocument $document, Request $request, bool $notify = true): CommercialDocument
     {
-        return DB::transaction(function () use ($actor, $document, $request): CommercialDocument {
+        return DB::transaction(function () use ($actor, $document, $request, $notify): CommercialDocument {
             $locked = CommercialDocument::query()->lockForUpdate()->with('lines')->findOrFail($document->id);
             if ($locked->status !== CommercialDocument::STATUS_DRAFT) throw new DomainException('Only draft documents can be issued.');
             if ($locked->lines->isEmpty()) throw new DomainException('A document must contain at least one line item.');
@@ -91,7 +91,12 @@ class CommercialDocumentService
             // logs and swallows transport failures, so a delivery problem can
             // never roll back an issue or corrupt the document.
             $fresh = $locked->fresh(['lines', 'customer', 'organisation']);
-            $this->notifier->issued($fresh);
+            // Reservation invoices are delivered by the reservation notifier,
+            // which also records the customer's notification-centre entry, so the
+            // generic document e-mail can be skipped for that path.
+            if ($notify) {
+                $this->notifier->issued($fresh);
+            }
 
             return $fresh;
         });

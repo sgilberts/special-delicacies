@@ -78,6 +78,26 @@ class ChatController extends Controller
             }
         }
         $message = $this->chat->send($conversation, 'visitor', null, $data['body'] ?? null, $file, $data['client_message_id'] ?? null);
+
+        // Staff notification centre: a support message is inbound work for the
+        // agents who hold the chat.receive permission.
+        try {
+            app(\App\Services\StaffNotificationService::class)->dispatch([
+                'category' => \App\Models\StaffNotification::CATEGORY_SUPPORT,
+                'event' => 'chat.message.received',
+                'title' => 'New support message — '.$conversation->visitor_name,
+                'body' => $data['body'] ? mb_substr((string) $data['body'], 0, 180) : 'The customer sent an attachment.',
+                'subject' => $conversation,
+                'reference' => $conversation->visitor_name,
+                'action_path' => '/admin/chat?conversation='.urlencode((string) $conversation->public_id),
+                'action_label' => 'View Conversation',
+                'permission' => 'chat.receive',
+                'dedupe_key' => 'chat.'.$message->id.'.received',
+            ]);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
         return response()->json(['success' => true, 'data' => $this->messageData($message, $publicId)], 201);
     }
 

@@ -41,8 +41,8 @@ class CommercialDocumentScheduleTest extends TestCase
         Sanctum::actingAs($this->staff);
         $response = $this->putJson("/api/v1/admin/commercial-documents/{$invoice->id}/payment-schedule", [
             'schedules' => [
-                ['kind' => 'deposit', 'percentage' => '30', 'due_date' => '2026-12-05', 'notes' => 'Booking deposit'],
-                ['kind' => 'balance', 'amount' => '700.00', 'due_date' => '2026-12-20'],
+                ['kind' => 'deposit', 'percentage' => '30', 'due_date' => now()->addDay()->toDateString(), 'notes' => 'Booking deposit'],
+                ['kind' => 'balance', 'amount' => '700.00', 'due_date' => now()->addWeeks(2)->toDateString()],
             ],
         ])->assertOk();
 
@@ -96,8 +96,8 @@ class CommercialDocumentScheduleTest extends TestCase
         Sanctum::actingAs($this->staff);
         $this->putJson("/api/v1/admin/commercial-documents/{$invoice->id}/payment-schedule", [
             'schedules' => [
-                ['kind' => 'deposit', 'percentage' => '40', 'due_date' => '2026-12-05'],
-                ['kind' => 'balance', 'percentage' => '60', 'due_date' => '2026-12-20'],
+                ['kind' => 'deposit', 'percentage' => '40', 'due_date' => now()->addDay()->toDateString()],
+                ['kind' => 'balance', 'percentage' => '60', 'due_date' => now()->addWeeks(2)->toDateString()],
             ],
         ])->assertOk()->assertJsonPath('data.schedules.0.status', 'pending');
 
@@ -130,6 +130,26 @@ class CommercialDocumentScheduleTest extends TestCase
         // Scheduling never creates a payment record of its own.
         $this->assertSame(2, PaymentTransaction::count());
         $this->assertSame(2, PaymentAllocation::count());
+    }
+
+    public function test_an_unpaid_instalment_past_its_due_date_is_reported_as_overdue(): void
+    {
+        $invoice = $this->invoice('500.00', 'INV-SCHED-OVERDUE');
+
+        Sanctum::actingAs($this->staff);
+        $this->putJson("/api/v1/admin/commercial-documents/{$invoice->id}/payment-schedule", [
+            'schedules' => [['kind' => 'balance', 'amount' => '500.00', 'due_date' => today()->subDay()->toDateString()]],
+        ])->assertOk()->assertJsonPath('data.schedules.0.status', 'overdue');
+
+        // Settlement outranks the date: a fully paid instalment is never overdue.
+        app(PaymentAllocationService::class)->allocate($this->payment('500.00', 'PAY-SCHED-OVERDUE')->id, [
+            ['commercial_document_id' => $invoice->id, 'amount' => '500.00'],
+        ], 'schedule-allocation-overdue', $this->staff);
+
+        Sanctum::actingAs($this->staff);
+        $this->getJson("/api/v1/admin/commercial-documents/{$invoice->id}/payment-schedule")
+            ->assertOk()
+            ->assertJsonPath('data.schedules.0.status', 'paid');
     }
 
     public function test_customer_can_read_their_invoice_schedule_but_others_cannot(): void

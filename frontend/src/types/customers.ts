@@ -84,3 +84,15 @@ export interface CustomerFormValues {
   email: string;
   phone: string;
 }
+
+/** Compact row shape returned by the customer list endpoint. */
+export interface CustomerSummary {
+  id: number;
+  reference: string;
+  name: string;
+  email: string | null;
+  phone: string;
+  customer_type: string;
+  status: string;
+  joined_at?: string;
+}

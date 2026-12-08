@@ -57,9 +57,39 @@ class PublicContentController extends Controller
             'hero_announcement' => $settings['hero_announcement'] ?? 'Authentic culinary craftsmanship, served daily',
             'about_story' => $settings['about_story'] ?? 'Special Delicacies was founded with a singular conviction: that exceptional food brings communities together. What began as a humble dream has grown into a destination where guests can delight in authentic, thoughtfully prepared meals made from the freshest ingredients.',
             'about_mission' => $settings['about_mission'] ?? 'Quality Food, Community First, Excellence Always',
+            'social_facebook' => $settings['social_facebook'] ?? null,
+            'social_instagram' => $settings['social_instagram'] ?? null,
+            'social_tiktok' => $settings['social_tiktok'] ?? null,
+            'social_x' => $settings['social_x'] ?? null,
+            'footer_description' => $settings['footer_description'] ?? null,
+            'footer_copyright' => $settings['footer_copyright'] ?? null,
+            'catering_intro' => $settings['catering_intro'] ?? null,
+            'reservations_intro' => $settings['reservations_intro'] ?? null,
+            'location_description' => $settings['location_description'] ?? null,
+            'location_map_url' => $settings['location_map_url'] ?? null,
+            'location_latitude' => $settings['location_latitude'] ?? null,
+            'location_longitude' => $settings['location_longitude'] ?? null,
+            'location_directions_url' => $settings['location_directions_url'] ?? null,
+            // Brand defaults an administrator controls. The public website and
+            // every authenticated surface read them from this one payload, so a
+            // saved change reaches visitors without a second theme system.
+            'theme_accent' => $this->accent((string) ($settings['theme_accent_color'] ?? '')),
+            'page_loader_enabled' => filter_var($settings['page_loader_enabled'] ?? true, FILTER_VALIDATE_BOOLEAN),
+            'restaurant_city' => $settings['restaurant_city'] ?? null,
+            'restaurant_country' => $settings['restaurant_country'] ?? null,
             'gallery_items' => $galleryItems,
             'hero_items' => $heroItems,
         ];
+
+        // A stable fingerprint of the configured brand. The browser caches the
+        // last-known branding and uses this value to validate it and to version
+        // the logo / favicon URLs, so a replaced logo is never served stale.
+        $publicData['branding_version'] = substr(hash('sha256', implode('|', [
+            (string) ($publicData['restaurant_logo'] ?? ''),
+            (string) ($publicData['favicon_url'] ?? ''),
+            (string) ($publicData['restaurant_name'] ?? ''),
+            (string) ($publicData['theme_accent'] ?? ''),
+        ])), 0, 16);
 
         $etag = '"'.hash('sha256', json_encode($publicData, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)).'"';
         $response = response()->json(['success' => true, 'data' => $publicData])
@@ -68,6 +98,18 @@ class PublicContentController extends Controller
         $response->isNotModified(request());
 
         return $response;
+    }
+
+    /** Accept only a plain 3- or 6-digit hex colour; anything else falls back to the shipped brand. */
+    private function accent(string $value): ?string
+    {
+        $value = trim($value);
+
+        if (preg_match('/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i', $value) !== 1) {
+            return null;
+        }
+
+        return '#'.strtolower(ltrim($value, '#'));
     }
 
     private function publicImageUrl(string $imageUrl): ?string

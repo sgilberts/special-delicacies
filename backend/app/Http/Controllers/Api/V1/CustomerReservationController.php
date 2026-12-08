@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\Reservation;
+use App\Services\CustomerAccountBroadcaster;
 use App\Services\ReservationPaymentService;
 use App\Services\ReservationPresenter;
 use App\Services\ReservationService;
@@ -30,8 +31,12 @@ class CustomerReservationController extends Controller
     {
         /** @var Customer $customer */
         $customer = $request->user();
+        // Link pre-account guest bookings once the customer can prove the
+        // verified email/phone used on the booking.
+        $this->reservations->claimGuestReservationsFor($customer);
+
         $query = Reservation::query()->where('customer_id', $customer->id)
-            ->with(['category', 'allocations.table', 'allocations.seatingArea', 'quotation']);
+            ->with(['category', 'allocations.table', 'allocations.seatingArea', 'quotation', 'invoices.activeAllocations']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->query('status'));
@@ -79,6 +84,8 @@ class CustomerReservationController extends Controller
             return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
         }
 
+        app(CustomerAccountBroadcaster::class)->updated($request->user(), CustomerAccountBroadcaster::RESERVATIONS, $cancelled->id);
+
         return response()->json(['success' => true, 'message' => 'Reservation cancelled.', 'data' => $this->presenter->present($cancelled, 'customer')]);
     }
 
@@ -92,6 +99,8 @@ class CustomerReservationController extends Controller
         } catch (DomainException $exception) {
             return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
         }
+
+        app(CustomerAccountBroadcaster::class)->updated($request->user(), CustomerAccountBroadcaster::RESERVATIONS, $updated->id);
 
         return response()->json(['success' => true, 'message' => 'Your modification request has been sent to the restaurant.', 'data' => $this->presenter->present($updated, 'customer')]);
     }
@@ -107,6 +116,8 @@ class CustomerReservationController extends Controller
         } catch (RuntimeException $exception) {
             return response()->json(['success' => false, 'message' => $exception->getMessage()], 422);
         }
+
+        app(CustomerAccountBroadcaster::class)->updated($request->user(), CustomerAccountBroadcaster::RESERVATIONS, $reservation->id);
 
         return response()->json(['success' => true, 'data' => $result]);
     }

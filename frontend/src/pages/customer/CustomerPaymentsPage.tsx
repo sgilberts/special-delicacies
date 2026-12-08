@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, Printer, Search, X } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import PageHeader from "@/components/public/PageHeader";
 
 type PaymentDocument = { commercial_document_id: number; document_number: string | null; document_status?: string | null; allocated_amount: string; document_total?: string | null; document_outstanding?: string | null; allocated_at?: string | null };
@@ -13,34 +14,46 @@ type Payment = {
 };
 
 export default function CustomerPaymentsPage() {
-  const [payments, setPayments] = useState<Payment[]>([]);
+  // The verified payment history is preloaded at sign-in. A search narrows it
+  // on the server and is shown instead of the cached list until it is cleared.
+  const cached = useCustomerDataset<Payment[]>("payments");
+  const refreshPayments = cached.refresh;
+  const [searchResults, setSearchResults] = useState<Payment[] | null>(null);
   const [search, setSearch] = useState("");
   const [receipt, setReceipt] = useState<Payment | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const payments = searchResults ?? cached.data ?? [];
+  const loading = cached.status === "loading" && cached.data === undefined && searchResults === null;
+  const restricted = cached.restricted;
+  const error = searchError || cached.error;
 
   const load = useCallback(async (term: string) => {
-    setError("");
-    try {
-      const params = new URLSearchParams();
-      if (term.trim()) params.set("search", term.trim());
-      const response = await customerApi.get<{ data: Payment[] }>(`/customer/payments?${params}`);
-      setPayments(response.data.data);
-    } catch {
-      setError("We could not load your payments. Please sign in again.");
+    setSearchError("");
+    if (!term.trim()) {
+      setSearchResults(null);
+      await refreshPayments();
+      return;
     }
-  }, []);
-
-  useEffect(() => { void load(""); }, [load]);
+    setBusy(true);
+    try {
+      const response = await customerApi.get<{ data: Payment[] }>(`/customer/payments?search=${encodeURIComponent(term.trim())}`);
+      setSearchResults(response.data.data || []);
+    } catch {
+      setSearchError("We could not load your payments. Check your connection and retry.");
+    } finally {
+      setBusy(false);
+    }
+  }, [refreshPayments]);
 
   async function openReceipt(payment: Payment) {
-    setBusy(true); setError("");
+    setBusy(true); setSearchError("");
     try {
       const response = await customerApi.get<{ data: Payment }>(`/customer/payments/${payment.id}/receipt`);
       setReceipt(response.data.data);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
-      setError("We could not load that receipt.");
+      setSearchError("We could not load that receipt.");
     } finally {
       setBusy(false);
     }
@@ -65,7 +78,18 @@ export default function CustomerPaymentsPage() {
       </div>
 
       <div className="sd-container grid gap-5 py-8 sm:py-10">
-        {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)] print:hidden">{error}</p>}
+        {restricted && (
+          <p role="status" className="sd-inset p-4 text-sm text-[var(--color-text-secondary)] print:hidden">
+            Verify both your email address and telephone number to view payment history.{" "}
+            <Link to="/account" className="font-semibold text-[var(--color-accent)]">Go to verification</Link>.
+          </p>
+        )}
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)] print:hidden">
+            <span>{error}</span>
+            <button type="button" onClick={() => void load(search)} className="sd-btn sd-btn--ghost sd-btn--sm">Retry</button>
+          </div>
+        )}
 
         <form onSubmit={event => { event.preventDefault(); void load(search); }} className="flex flex-wrap gap-2 print:hidden">
           <div className="relative min-w-0 flex-1">
@@ -81,7 +105,9 @@ export default function CustomerPaymentsPage() {
           <button disabled={busy} className="sd-btn sd-btn--primary">Search</button>
         </form>
 
-        {payments.length === 0 ? (
+        {loading ? (
+          <p className="sd-panel text-sm text-[var(--color-text-secondary)] print:hidden">Loading payment history…</p>
+        ) : restricted || error ? null : payments.length === 0 ? (
           <p className="sd-panel text-sm text-[var(--color-text-secondary)] print:hidden">No verified payments are available yet.</p>
         ) : (
           <ul className="grid gap-3 print:hidden">

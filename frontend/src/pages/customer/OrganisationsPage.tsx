@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Building2, Check } from "lucide-react";
+import { ArrowLeft, Building2, Check, GraduationCap } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
 
@@ -80,11 +80,11 @@ export default function OrganisationsPage() {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               {organisations.map(org => (
-                <Link key={org.id} to={`/account/organisations/${org.id}`} className="sd-card p-5 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)]">
+                <Link key={org.id} to={org.type === "school" ? `/account/schools/${org.id}` : `/account/organisations/${org.id}`} className="sd-card p-5 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)]">
                   <span className="flex items-start justify-between gap-3">
                     <span className="sd-headline-sm">{org.name}</span>
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
-                      <Building2 size={17} aria-hidden="true" />
+                      {org.type === "school" ? <GraduationCap size={17} aria-hidden="true" /> : <Building2 size={17} aria-hidden="true" />}
                     </span>
                   </span>
                   <span className="mt-2 flex flex-wrap gap-1.5">

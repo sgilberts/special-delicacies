@@ -94,18 +94,25 @@ class SmsOtpDeliveryTest extends TestCase
         config(['services.sms.provider' => 'none']);
 
         $delivery = app(SmsOtpDelivery::class);
-        $this->assertInstanceOf(UnavailableSmsOtpDelivery::class, $delivery);
         $this->expectException(RuntimeException::class);
         $delivery->send('+233244000001', 'Code 555555');
     }
 
-    public function test_missing_credentials_keep_the_unavailable_adapter(): void
+    public function test_missing_credentials_keep_delivery_refused(): void
     {
-        config(['services.sms.arkesel.api_key' => '']);
-        $this->assertInstanceOf(UnavailableSmsOtpDelivery::class, app(SmsOtpDelivery::class));
+        config(['services.sms.provider' => 'arkesel', 'services.sms.arkesel.api_key' => '']);
 
-        config(['services.sms.arkesel.api_key' => 'test-api-key']);
-        $this->assertInstanceOf(ArkeselSmsOtpDelivery::class, app(SmsOtpDelivery::class));
+        $this->expectException(RuntimeException::class);
+        app(SmsOtpDelivery::class)->send('+233244000001', 'Code 666666');
+    }
+
+    public function test_configured_credentials_dispatch_through_the_arkesel_adapter(): void
+    {
+        Http::fake(['sms.arkesel.com/*' => Http::response(self::SUCCESS, 200)]);
+
+        app(SmsOtpDelivery::class)->send('+233244000001', 'Code 777777');
+
+        Http::assertSentCount(1);
     }
 
     public function test_phone_verification_dispatches_an_otp_and_verifies_on_the_server(): void

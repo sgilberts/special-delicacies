@@ -4,9 +4,6 @@ import type { ThemeMode } from "@/app/providers/ThemeContext";
 
 const modes: ThemeMode[] = ["light", "dark", "system"];
 const labels: Record<ThemeMode, string> = { light: "Light", dark: "Dark", system: "System" };
-const icons: Record<ThemeMode, React.ReactNode> = {
-  light: <Sun size={18} />, dark: <Moon size={18} />, system: <Monitor size={18} />,
-};
 
 export default function ThemeToggle() {
   const { theme, setTheme } = useTheme();
@@ -14,14 +11,29 @@ export default function ThemeToggle() {
     const idx = modes.indexOf(theme);
     setTheme(modes[(idx + 1) % modes.length]);
   };
+
   return (
     <button
+      type="button"
       onClick={next}
-      title={`Theme: ${labels[theme]}`}
       aria-label={`Theme: ${labels[theme]}. Click to switch.`}
-      className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] shadow-[var(--shadow-sm)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-text)] active:scale-95"
+      title={`Theme: ${labels[theme]}`}
+      data-testid="theme-toggle"
+      className="flex items-center justify-center w-10 h-10 rounded-full border transition-all hover:scale-105 hover:border-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+      style={{
+        color: "var(--color-text)",
+        background: "var(--color-surface-secondary)",
+        borderColor: "var(--color-border)",
+        outlineColor: "var(--color-accent)",
+      }}
     >
-      {icons[theme]}
+      {theme === "light" ? (
+        <Sun size={17} className="text-amber-500" />
+      ) : theme === "dark" ? (
+        <Moon size={17} className="text-amber-300" />
+      ) : (
+        <Monitor size={17} className="text-[var(--color-accent)]" />
+      )}
     </button>
   );
 }

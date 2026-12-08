@@ -6,7 +6,7 @@ export default function PasswordInput(props: Omit<InputHTMLAttributes<HTMLInputE
   return (
     <div className="relative">
       <input {...props} type={visible ? "text" : "password"} className={`${props.className || ""} pr-12`} />
-      <button type="button" onClick={() => setVisible((value) => !value)} className="password-toggle absolute inset-y-0 right-0 grid w-11 place-items-center text-[var(--color-text-secondary)] hover:text-[var(--color-text)]" aria-label={visible ? "Hide password" : "Show password"} aria-pressed={visible}>
+      <button type="button" onClick={() => setVisible((value) => !value)} className="absolute inset-y-0 right-0 grid w-11 place-items-center text-[var(--color-text-secondary)] hover:text-[var(--color-text)]" aria-label={visible ? "Hide password" : "Show password"} aria-pressed={visible}>
         {visible ? <EyeOff size={17} /> : <Eye size={17} />}
       </button>
     </div>

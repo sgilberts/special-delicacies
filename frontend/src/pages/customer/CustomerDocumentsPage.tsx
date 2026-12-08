@@ -1,23 +1,35 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, FileText, Receipt } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { useCustomerFinancialRealtime, useCustomerId } from "@/hooks/useCustomerFinancialRealtime";
 import PageHeader from "@/components/public/PageHeader";
 
-type Doc = { id: number; document_number: string; document_type: "quotation" | "invoice"; status: string; issue_date: string | null; expiry_date: string | null; total: string; currency: string; organisation: { name: string } | null };
+type Doc = {
+  id: number;
+  document_number: string;
+  document_type: "quotation" | "invoice";
+  status: string;
+  issue_date: string | null;
+  expiry_date: string | null;
+  total: string;
+  currency: string;
+  organisation: { name: string } | null;
+};
 
 export default function CustomerDocumentsPage() {
+  const account = useCustomerAccount();
   const [type, setType] = useState<"quotation" | "invoice">("quotation");
-  const [documents, setDocuments] = useState<Doc[]>([]);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    setError("");
-    customerApi.get<{ data: Doc[] }>(`/customer/${type === "quotation" ? "quotations" : "invoices"}`)
-      .then(response => setDocuments(response.data.data))
-      .catch(() => setError("We could not load your documents. Please sign in again."));
-  }, [type]);
+  // Both document lists are preloaded at sign-in, so switching tabs is instant.
+  const quotations = useCustomerDataset<Doc[]>("quotations");
+  const invoices = useCustomerDataset<Doc[]>("invoices");
+  const active = type === "quotation" ? quotations : invoices;
+  const documents = active.data ?? [];
+  const restricted = active.restricted;
+  const error = active.error;
+  const loading = active.status === "loading" && active.data === undefined;
 
   // A committed payment patches the affected row only; the list keeps its
   // order, the selected tab and the customer's scroll position.
@@ -25,8 +37,11 @@ export default function CustomerDocumentsPage() {
   useCustomerFinancialRealtime(customerId, {
     onDocument: (event) => {
       const resource = event.kind === "quotation" ? "quotations" : "invoices";
+      const current = (resource === "quotations" ? quotations.data : invoices.data) ?? [];
       customerApi.get<{ data: Doc }>(`/customer/${resource}/${event.document_id}`)
-        .then(response => setDocuments(current => current.map(doc => (doc.id === event.document_id ? { ...doc, ...response.data.data } : doc))))
+        .then((response) => {
+          account.setDataset(resource, current.map((doc) => (doc.id === event.document_id ? { ...doc, ...response.data.data } : doc)));
+        })
         .catch(() => undefined);
     },
   });
@@ -45,39 +60,56 @@ export default function CustomerDocumentsPage() {
         }
       />
 
-      <div className="sd-container py-8 sm:py-10">
-        <div className="sd-tabs mb-5" role="tablist" aria-label="Commercial documents">
-          {(["quotation", "invoice"] as const).map(value => (
-            <button
-              key={value}
-              role="tab"
-              aria-selected={type === value}
-              onClick={() => setType(value)}
-              className="sd-tab"
-            >
-              {value === "quotation" ? <FileText size={15} aria-hidden="true" /> : <Receipt size={15} aria-hidden="true" />}
-              {value === "quotation" ? "Quotations" : "Invoices"}
-            </button>
-          ))}
+      <div className="sd-container grid gap-4 py-8 sm:py-10">
+        <div className="sd-tabs" role="tablist" aria-label="Commercial documents">
+          {(["quotation", "invoice"] as const).map((value) => {
+            const Icon = value === "quotation" ? FileText : Receipt;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={type === value}
+                onClick={() => setType(value)}
+                className="sd-tab"
+              >
+                <Icon size={15} aria-hidden="true" /> {value === "quotation" ? "Quotations" : "Invoices"}
+              </button>
+            );
+          })}
         </div>
 
-        {error && <p role="alert" className="mb-4 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
+        {restricted && (
+          <p role="status" className="sd-inset p-4 text-sm text-[var(--color-text-secondary)]">
+            Verify both your email address and telephone number to view quotations and invoices.{" "}
+            <Link to="/account" className="font-semibold text-[var(--color-accent)]">Go to verification</Link>.
+          </p>
+        )}
 
-        {documents.length === 0 ? (
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
+            <span>{error}</span>
+            <button type="button" onClick={() => void active.refresh()} className="sd-btn sd-btn--ghost sd-btn--sm">Retry</button>
+          </div>
+        )}
+
+        {loading ? (
+          <p className="text-sm text-[var(--color-text-secondary)]">Loading documents…</p>
+        ) : restricted || error ? null : documents.length === 0 ? (
           <p className="sd-panel text-sm text-[var(--color-text-secondary)]">
             No issued {type === "quotation" ? "quotations" : "invoices"} are available.
           </p>
         ) : (
           <div className="grid gap-3">
-            {documents.map(document => (
+            {documents.map((document) => (
               <Link
                 key={document.id}
                 to={`/account/documents/${document.document_type}/${document.id}`}
-                className="sd-card grid gap-3 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center sm:p-5"
+                className="sd-card grid gap-2 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center"
               >
-                <div className="min-w-0">
-                  <h2 className="sd-headline-sm truncate">{document.document_number}</h2>
-                  <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
+                <div>
+                  <h2 className="sd-headline-sm font-mono">{document.document_number}</h2>
+                  <p className="sd-body text-[var(--color-text-secondary)]">
                     {document.organisation?.name ? `${document.organisation.name} · ` : ""}
                     {document.issue_date ? `Issued ${document.issue_date}` : ""}
                     {document.expiry_date ? ` · Expires ${document.expiry_date}` : ""}
@@ -85,7 +117,7 @@ export default function CustomerDocumentsPage() {
                 </div>
                 <div className="flex items-center justify-between gap-4 sm:justify-end">
                   <span className="sd-chip capitalize">{document.status}</span>
-                  <span className="sd-label-lg font-bold">{document.currency} {document.total}</span>
+                  <span className="sd-label-lg font-bold tabular-nums">{document.currency} {document.total}</span>
                 </div>
               </Link>
             ))}

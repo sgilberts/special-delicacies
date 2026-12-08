@@ -1,0 +1,5 @@
+{
+  "name": "Special Delicacies",
+  "description": "Fine dining, takeaway, delivery, catering, reservations, and restaurant operations suite for Special Delicacies.",
+  "requestFramePermissions": ["microphone"]
+}

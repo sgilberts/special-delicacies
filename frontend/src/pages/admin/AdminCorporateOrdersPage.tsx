@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import CorporateQuotationPanel, { type QuotationOrder } from "@/components/admin/CorporateQuotationPanel";
 import OrganisationApprovalPolicyPanel from "@/components/admin/OrganisationApprovalPolicyPanel";
+import { useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 type DayItem = { item_name: string; unit_price: string; quantity: number; line_total: string; recipient_name: string | null; recipient_phone: string | null; notes: string | null };
 type Day = { id: number; occurrence: string; service_date: string; fulfilment_method: string; delivery_zone: string | null; delivery_address: string | null; delivery_fee: string; items: DayItem[] };
@@ -38,6 +39,7 @@ export default function AdminCorporateOrdersPage() {
   const [serviceFrom, setServiceFrom] = useState("");
   const [serviceTo, setServiceTo] = useState("");
   const [internalNotes, setInternalNotes] = useState("");
+  const focusedOrderId = useFocusHighlight("order");
   const [assignedStaffId, setAssignedStaffId] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -68,6 +70,14 @@ export default function AdminCorporateOrdersPage() {
   useEffect(() => {
     api.get<{ data: Staff[] }>("/admin/corporate-orders/staff").then((response) => setStaff(response.data.data)).catch(() => setStaff([]));
   }, []);
+
+  // A notification's contextual action opens the exact corporate order.
+  useEffect(() => {
+    if (!focusedOrderId) return;
+    const match = orders.find((order) => order.id === focusedOrderId);
+    if (match) void open(match);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedOrderId, orders.length]);
 
   async function open(order: Order) {
     setError(""); setNotice("");

@@ -1,12 +1,26 @@
-﻿import axios from "axios";
+import axios from "axios";
+import { installPrefetch } from "@/lib/prefetch";
+
+const rawBase = import.meta.env.VITE_API_BASE_URL;
+const baseURL = rawBase && !rawBase.includes("example.com") ? rawBase : "/api/v1";
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL,
+  baseURL,
   withCredentials: true,
   headers: {
     Accept: "application/json",
   },
 });
+
+// The branded loader hands its prepared reads to the destination page.
+const { prefetch } = installPrefetch(api, () =>
+  `${sessionStorage.getItem("special_delicacies_token") || "cookie"}:${localStorage.getItem("special_delicacies_user") || ""}`,
+);
+
+/** Warm a destination route's critical GET for the page that mounts next. */
+export function prefetchGet<T = unknown>(url: string, config?: import("axios").AxiosRequestConfig) {
+  return prefetch<T>(url, config);
+}
 
 const getCache = new Map<string, { expiresAt: number; request: Promise<import("axios").AxiosResponse<unknown>> }>();
 
@@ -27,14 +41,26 @@ export function cachedGet<T>(url: string, ttlMs = 30_000, config?: import("axios
   return request;
 }
 
-export function invalidateCachedGets(): void {
-  getCache.clear();
+export function invalidateCachedGets(prefix?: string): void {
+  if (!prefix) {
+    getCache.clear();
+    return;
+  }
+  for (const key of getCache.keys()) {
+    if (key.includes(prefix)) getCache.delete(key);
+  }
 }
 
 api.interceptors.request.use((config) => {
   const staffToken = sessionStorage.getItem("special_delicacies_token");
-  const isOrderSubmission = config.method?.toLowerCase() === "post" && /\/orders\/?$/.test(config.url ?? "");
-  const customerToken = isOrderSubmission ? sessionStorage.getItem("special_delicacies_customer_token") : null;
+  const isPost = config.method?.toLowerCase() === "post";
+  const isOrderSubmission = isPost && /\/orders\/?$/.test(config.url ?? "");
+  // A signed-in customer's booking is linked to their account so it appears in
+  // their reservation history; the public endpoint treats the token as optional.
+  const isReservationSubmission = isPost && /\/reservations\/?$/.test(config.url ?? "");
+  const customerToken = isOrderSubmission || isReservationSubmission
+    ? sessionStorage.getItem("special_delicacies_customer_token") || localStorage.getItem("special_delicacies_customer_token")
+    : null;
   const token = customerToken || staffToken;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;

@@ -1,10 +1,19 @@
+import { useEffect, useState } from "react";
 import { NavLink, Link } from "react-router-dom";
-import { Menu, UserRound } from "lucide-react";
+import { Menu, ShoppingBag, Utensils } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import NotificationBell from "./NotificationBell";
 import { publicNavLinks } from "./publicNavLinks";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
+import CustomerAvatar from "@/components/customer/CustomerAvatar";
+import customerApi from "@/lib/customerApi";
+import {
+  customerToken,
+  readStoredCustomer,
+  storeCustomer,
+  type CustomerProfileRecord,
+} from "@/lib/customerProfile";
 
 interface PublicHeaderProps {
   /** Opens the shared mobile navigation drawer (owned by PublicLayout). */
@@ -14,56 +23,114 @@ interface PublicHeaderProps {
 export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
   const { content } = useRestaurantContent();
   const logoUrl = assetUrl(content.restaurant_logo);
+  const brandName = content.restaurant_name || "Special Delicacies";
+  const [customer, setCustomer] = useState<CustomerProfileRecord | null>(() => readStoredCustomer());
+
+  // Keep the Account control's avatar in step with the uploaded profile image.
+  useEffect(() => {
+    const sync = () => setCustomer(readStoredCustomer());
+    window.addEventListener("sd:customer-profile-updated", sync);
+    window.addEventListener("storage", sync);
+    if (customerToken()) {
+      customerApi
+        .get<{ data: CustomerProfileRecord }>("/customer/profile")
+        .then((response) => {
+          setCustomer(response.data.data);
+          storeCustomer(response.data.data);
+        })
+        .catch(() => {
+          // The stored cache remains the fallback when the session has expired.
+        });
+    }
+    return () => {
+      window.removeEventListener("sd:customer-profile-updated", sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `sd-label-sm inline-flex min-h-10 items-center rounded-full px-4 transition-colors ${
+    `relative text-sm font-semibold transition-all px-3 py-2 rounded-full whitespace-nowrap ${
       isActive
-        ? "bg-[var(--color-surface-secondary)] text-[var(--color-text)]"
-        : "text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)] hover:text-[var(--color-text)]"
+        ? "text-[var(--color-accent)] bg-[var(--accent-bg)] font-bold"
+        : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]"
     }`;
 
-  const brand = (
-    <Link to="/" className="flex min-w-0 items-center gap-2.5 no-underline" style={{ color: "inherit" }} aria-label={content.restaurant_name || "Special Delicacies home"}>
-      {logoUrl ? (
-        <img src={logoUrl} alt="" className="h-9 w-9 flex-shrink-0 rounded-[var(--radius-md)] object-contain" />
-      ) : (
-        <span
-          className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-[var(--radius-md)] font-display text-sm font-extrabold"
-          style={{ backgroundImage: "var(--gradient-sunset-spice)", color: "var(--color-on-accent)" }}
-          aria-hidden="true"
-        >
-          SD
-        </span>
-      )}
-      <span className="flex min-w-0 flex-col leading-none">
-        <span className="sd-eyebrow" style={{ fontSize: "9px", letterSpacing: "0.22em" }}>Special</span>
-        <span className="truncate font-display text-[17px] font-extrabold tracking-[-0.4px]" style={{ color: "var(--color-text)" }}>
-          {content.restaurant_name || "Delicacies"}
-        </span>
-      </span>
-    </Link>
-  );
-
   return (
-    <header className="sd-glass sticky top-0 z-40 w-full sd-safe-top">
-      <div className="sd-container">
-        {/* Mobile header — native app proportions */}
-        <div className="flex h-14 items-center justify-between gap-2 lg:hidden">
-          {brand}
-          <div className="flex flex-shrink-0 items-center gap-1.5">
+    <header
+      className="sticky top-0 z-40 w-full border-b backdrop-blur-md"
+      style={{
+        background: "color-mix(in srgb, var(--color-surface) 88%, transparent)",
+        borderColor: "var(--color-border)",
+      }}
+    >
+      <div
+        className="h-[2px] w-full"
+        style={{ background: "var(--gradient-sunset-spice)" }}
+        aria-hidden="true"
+      />
+      <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10">
+        {/* Compact Native App Header (< lg) */}
+        <div className="flex items-center justify-between h-[58px] lg:hidden">
+          <Link
+            to="/"
+            className="flex items-center gap-2.5 min-w-0 no-underline"
+            style={{ color: "inherit" }}
+          >
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={brandName}
+                className="h-9 w-9 rounded-xl object-cover border border-[var(--color-border)] shrink-0"
+              />
+            ) : (
+              <span
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-white shadow-sm"
+                style={{ background: "var(--gradient-sunset-spice)" }}
+              >
+                <Utensils size={17} strokeWidth={2.2} />
+              </span>
+            )}
+            <span className="flex flex-col leading-none min-w-0">
+              <span
+                className="text-[10px] font-bold tracking-[0.18em] uppercase"
+                style={{ color: "var(--color-accent)" }}
+              >
+                Accra Kitchen
+              </span>
+              <span
+                className="font-display text-base font-extrabold truncate"
+                style={{ color: "var(--color-text)" }}
+              >
+                {brandName}
+              </span>
+            </span>
+          </Link>
+
+          <div className="flex items-center gap-1.5 shrink-0">
             <NotificationBell />
             <Link
               to="/account"
               aria-label="Customer account"
-              className="grid h-10 w-10 place-items-center rounded-full text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-secondary)] hover:text-[var(--color-text)]"
+              className="grid h-10 w-10 place-items-center rounded-full border transition-colors hover:border-[var(--color-accent)]"
+              style={{
+                color: "var(--color-text-secondary)",
+                background: "var(--color-surface-secondary)",
+                borderColor: "var(--color-border)",
+              }}
             >
-              <UserRound size={18} />
+              <CustomerAvatar src={customer?.profile_photo_url} name={customer?.name} size="sm" className="border-0" />
             </Link>
             <ThemeToggle />
             <button
               type="button"
               onClick={onOpenNav}
-              className="grid h-10 w-10 place-items-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-text)]"
+              className="flex items-center justify-center w-10 h-10 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              style={{
+                color: "var(--color-text)",
+                background: "var(--color-surface-secondary)",
+                border: "1px solid var(--color-border)",
+                outlineColor: "var(--color-accent)",
+              }}
               aria-label="Open navigation menu"
               aria-haspopup="dialog"
             >
@@ -72,11 +139,44 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
           </div>
         </div>
 
-        {/* Desktop header */}
-        <div className="hidden h-[72px] items-center justify-between gap-6 lg:flex">
-          {brand}
+        {/* Desktop Header (lg+) */}
+        <div className="hidden lg:flex items-center justify-between h-[72px] gap-6">
+          <Link
+            to="/"
+            className="flex items-center gap-3 leading-none no-underline flex-shrink-0 group"
+            style={{ color: "inherit" }}
+          >
+            {logoUrl ? (
+              <img
+                src={logoUrl}
+                alt={brandName}
+                className="h-10 w-10 rounded-xl object-cover border border-[var(--color-border)]"
+              />
+            ) : (
+              <span
+                className="grid h-10 w-10 place-items-center rounded-xl text-white shadow-sm transition-transform group-hover:scale-105"
+                style={{ background: "var(--gradient-sunset-spice)" }}
+              >
+                <Utensils size={19} strokeWidth={2.2} />
+              </span>
+            )}
+            <span className="flex flex-col leading-none">
+              <span
+                className="text-[10px] font-bold tracking-[0.2em] uppercase"
+                style={{ color: "var(--color-accent)" }}
+              >
+                Fine Dining &amp; Delivery
+              </span>
+              <span
+                className="font-display text-xl font-extrabold"
+                style={{ color: "var(--color-text)" }}
+              >
+                {brandName}
+              </span>
+            </span>
+          </Link>
 
-          <nav className="flex flex-1 items-center justify-center gap-1" aria-label="Main navigation">
+          <nav className="flex items-center gap-1 flex-1 justify-center">
             {publicNavLinks.map(({ to, label, end }) => (
               <NavLink key={to} to={to} end={end} className={navLinkClass}>
                 {label}
@@ -84,17 +184,21 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
             ))}
           </nav>
 
-          <div className="flex flex-shrink-0 items-center gap-2">
+          <div className="flex items-center gap-2.5 flex-shrink-0">
             <NotificationBell />
+            <ThemeToggle />
             <Link
               to="/account"
-              className="sd-btn sd-btn--secondary sd-btn--sm min-h-10"
+              className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3.5 text-sm font-semibold text-[var(--color-text)] hover:border-[var(--color-accent)] transition-colors no-underline"
               aria-label="Customer account"
             >
-              <UserRound size={16} />
-              Account
+              <CustomerAvatar src={customer?.profile_photo_url} name={customer?.name} size="xs" className="border-0" />
+              <span>Account</span>
             </Link>
-            <ThemeToggle />
+            <Link to="/delivery" className="btn-accent !min-h-10 !px-4 !py-2 !text-xs">
+              <ShoppingBag size={15} />
+              <span>Order Now</span>
+            </Link>
           </div>
         </div>
       </div>

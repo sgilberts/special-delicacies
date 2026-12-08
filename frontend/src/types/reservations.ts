@@ -57,6 +57,73 @@ export interface ReservationDepositChangeRef {
   created_at: string | null;
 }
 
+export interface ReservationInvoiceSummary {
+  id: number;
+  document_number: string;
+  status: string;
+  currency: string;
+  total: string;
+  minimum_payment_percentage: string | null;
+  minimum_payment_amount: string;
+  minimum_payment_outstanding: string;
+  paid_amount: string;
+  outstanding_amount: string;
+  payment_state: "unpaid" | "partially_paid" | "fully_paid";
+  accepted_at: string | null;
+  non_refundable_notice: string | null;
+  can_accept: boolean;
+  can_pay: boolean;
+}
+
+export interface ReservationInvoicePayment {
+  transaction_reference: string;
+  provider: string | null;
+  payment_method: string;
+  amount: string;
+  currency: string;
+  status: string;
+  created_at: string | null;
+  verified_at: string | null;
+}
+
+export interface ReservationInvoiceHistory {
+  event: string;
+  actor: { type: string; name: string | null; id?: number | null };
+  timestamp: string | null;
+  reference: string | null;
+  amount: string | null;
+  status: string | null;
+  notes: string | null;
+}
+
+export interface ReservationInvoiceLine {
+  id: number;
+  description: string;
+  detail: string | null;
+  quantity: string;
+  unit_of_measure: string;
+  unit_price: string;
+  line_total: string;
+}
+
+export interface ReservationInvoice extends ReservationInvoiceSummary {
+  issue_date: string | null;
+  expiry_date: string | null;
+  subtotal: string;
+  discount_amount: string;
+  discount_description: string | null;
+  tax_amount: string;
+  notes: string | null;
+  terms: string | null;
+  accepted_revision: string | null;
+  minimum_met: boolean;
+  fully_paid: boolean;
+  reservation: { id: number; reference: string; status: string; payment_status: string };
+  lines: ReservationInvoiceLine[];
+  payments: ReservationInvoicePayment[];
+  history: ReservationInvoiceHistory[];
+}
+
 export interface ReservationRecord {
   id: number;
   reference: string;
@@ -73,13 +140,16 @@ export interface ReservationRecord {
   contact: { name: string; phone: string; email: string | null };
   tables: ReservationTableRef[];
   seating_area: { id: number; name: string } | null;
+  seating_areas: Array<{ id: number | null; name: string | null; capacity: number | null }>;
   special_requests: string | null;
   financials?: ReservationFinancials;
   financials_restricted?: boolean;
   price_breakdown?: Record<string, unknown> | null;
   hold_expires_at: string | null;
   quotation?: { document_number: string; status: string; total: string | null } | null;
+  invoice?: ReservationInvoiceSummary | null;
   created_at: string | null;
+  updated_at?: string | null;
   confirmed_at: string | null;
   can_pay_deposit: boolean;
   can_cancel: boolean;
@@ -204,6 +274,8 @@ export interface SeatingAreaRecord {
   is_active: boolean;
   display_order: number;
   tables_count: number;
+  images: Array<{ id: number; url: string; display_order: number }>;
+  primary_image_url: string | null;
   tables: Array<{
     id: number;
     table_number: string;

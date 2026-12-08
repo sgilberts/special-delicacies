@@ -26,6 +26,9 @@ class ReservationSettings
     public const KEY_MAX_DURATION_MINUTES = 'reservation_max_duration_minutes';
     public const KEY_MAX_VENUE_DAYS = 'reservation_max_venue_days';
     public const KEY_CANCELLATION_DEADLINE_HOURS = 'reservation_cancellation_deadline_hours';
+    public const KEY_VENUE_CAPACITY = 'reservation_venue_capacity';
+    public const KEY_VENUE_DESCRIPTION = 'reservation_venue_description';
+    public const KEY_VENUE_ENABLED = 'reservation_venue_enabled';
 
     public function value(string $key, string $default = ''): string
     {
@@ -85,6 +88,27 @@ class ReservationSettings
     }
 
     /**
+     * Maximum number of guests the whole venue may host. Zero means the owner
+     * has not configured a limit yet; the public page then reports the missing
+     * business rule instead of inventing a capacity.
+     */
+    public function venueCapacity(): int
+    {
+        return max(0, $this->int(self::KEY_VENUE_CAPACITY, 0));
+    }
+
+    public function venueDescription(): string
+    {
+        return trim($this->value(self::KEY_VENUE_DESCRIPTION, ''));
+    }
+
+    /** Whole-venue online requests are on unless the owner turns them off. */
+    public function venueEnabled(): bool
+    {
+        return $this->value(self::KEY_VENUE_ENABLED, '1') !== '0';
+    }
+
+    /**
      * Opening hours parsed from the existing `operating_hours` setting
      * ("11:00 - 22:00"). Falls back to no restriction only when unset/invalid.
      *
@@ -125,6 +149,9 @@ class ReservationSettings
             'buffer_minutes' => $this->bufferMinutes(),
             'max_venue_days' => $this->maxVenueDays(),
             'cancellation_deadline_hours' => $this->cancellationDeadlineHours(),
+            'venue_capacity' => $this->venueCapacity(),
+            'venue_description' => $this->venueDescription(),
+            'venue_enabled' => $this->venueEnabled(),
         ];
     }
 

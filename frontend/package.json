@@ -11,11 +11,18 @@
     "test:customers": "node --experimental-strip-types --test tests/customer-management.test.mjs",
     "test:notifications": "node --experimental-strip-types --test tests/notification-filters.test.mjs",
     "test:reports": "node --experimental-strip-types --test tests/reporting.test.mjs",
+    "test:culinary": "node --experimental-strip-types --test tests/servings.test.mjs",
+    "test:realtime": "node --experimental-strip-types --test tests/realtime-config.test.mjs",
+    "test:dialog": "node --experimental-strip-types --test tests/dialog-focus.test.mjs",
+    "test:prefetch": "node --experimental-strip-types --test tests/prefetch-handoff.test.mjs",
+    "test:account": "node --experimental-strip-types --test tests/customer-account-cache.test.mjs",
     "verify:spa": "node scripts/verify-spa-routes.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.8",
+    "@nivo/core": "^0.99.0",
+    "@nivo/pie": "^0.99.0",
     "axios": "^1.21.1",
     "laravel-echo": "^2.6.3",
     "lucide-react": "^1.77.0",
@@ -24,6 +31,7 @@
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.92.0",
     "react-router-dom": "^7.18.6",
+    "recharts": "^2.15.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

@@ -12,8 +12,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use App\Services\ApiTokenSession;
+use App\Services\CustomerAccountBroadcaster;
 use App\Services\GhanaPhoneNumber;
 use App\Services\OrganisationOrderService;
 use Symfony\Component\HttpFoundation\Response;
@@ -51,6 +53,26 @@ class CustomerController extends Controller
             });
         } catch (QueryException) {
             return response()->json(['success' => false, 'message' => 'An account with those contact details already exists.'], 409);
+        }
+
+        // Staff notification centre: a registration is inbound CRM work. The
+        // customer record itself is never altered by this notification.
+        try {
+            app(\App\Services\StaffNotificationService::class)->dispatch([
+                'category' => \App\Models\StaffNotification::CATEGORY_CUSTOMER,
+                'event' => 'customer.registered',
+                'title' => 'New customer registered — '.$customer->name,
+                'body' => 'A new customer account has been created.',
+                'subject' => $customer,
+                'reference' => $customer->name,
+                'action_path' => '/admin/customers?customer='.$customer->id,
+                'action_label' => 'View Customer',
+                'customer_id' => $customer->id,
+                'permission' => 'customers.view',
+                'dedupe_key' => 'customer.'.$customer->id.'.registered',
+            ]);
+        } catch (\Throwable $exception) {
+            report($exception);
         }
 
         return response()->json(['success' => true, 'message' => 'Customer account created.', 'data' => [
@@ -143,6 +165,8 @@ class CustomerController extends Controller
             return response()->json(['success' => false, 'message' => 'An account with those contact details already exists.'], 409);
         }
 
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::PROFILE, $customer->id);
+
         return response()->json(['success' => true, 'message' => 'Profile updated.', 'data' => $this->customerData($customer)]);
     }
 
@@ -230,6 +254,94 @@ class CustomerController extends Controller
         ];
     }
 
+    /**
+     * Change the signed-in customer's password. The current password is checked
+     * server-side, the existing customer policy (minimum 10, confirmed) applies,
+     * and every previously issued token is revoked before a replacement session
+     * is returned. Staff accounts use their own separate endpoint and policy.
+     */
+    public function changePassword(Request $request): JsonResponse
+    {
+        /** @var Customer $customer */
+        $customer = $request->user();
+
+        $validator = Validator::make($request->all(), [
+            'current_password' => ['required', 'string'],
+            'password' => ['required', 'string', 'min:10', 'confirmed'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+        $values = $validator->validated();
+        if (! Hash::check($values['current_password'], $customer->password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The current password is incorrect.',
+                'errors' => ['current_password' => ['The current password is incorrect.']],
+            ], 422);
+        }
+
+        DB::transaction(function () use ($customer, $request, $values): void {
+            $customer->forceFill(['password' => Hash::make($values['password'])])->save();
+            // Any token issued before the password change is no longer trusted.
+            $customer->tokens()->delete();
+            $this->audit($request, $customer, 'password_changed', ['password']);
+        });
+
+        $session = app(ApiTokenSession::class)->issue($customer->fresh(), 'customer-session', false);
+        $response = response()->json([
+            'success' => true,
+            'message' => 'Password changed. Other sessions have been signed out.',
+            'data' => [
+                'token' => $session['token'],
+                'customer' => $this->customerData($customer->fresh()),
+            ],
+        ]);
+
+        return app(ApiTokenSession::class)->clearRememberCookie($response, ApiTokenSession::CUSTOMER_COOKIE, $request);
+    }
+
+    /** Upload or replace the customer's profile image on the public disk. */
+    public function uploadAvatar(Request $request): JsonResponse
+    {
+        /** @var Customer $customer */
+        $customer = $request->user();
+        $validator = Validator::make($request->all(), [
+            'avatar' => [
+                'required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120',
+                'dimensions:min_width=64,min_height=64,max_width=4096,max_height=4096',
+            ],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
+        }
+
+        $old = $customer->profile_photo_path;
+        $path = $request->file('avatar')->store('customer-avatars', 'public');
+        $customer->forceFill(['profile_photo_path' => $path])->save();
+        if ($old) {
+            Storage::disk('public')->delete($old);
+        }
+        $this->audit($request, $customer, 'avatar_updated', ['profile_photo_path']);
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::PROFILE, $customer->id);
+
+        return response()->json(['success' => true, 'message' => 'Profile image updated.', 'data' => $this->customerData($customer->fresh())]);
+    }
+
+    public function removeAvatar(Request $request): JsonResponse
+    {
+        /** @var Customer $customer */
+        $customer = $request->user();
+        if ($customer->profile_photo_path) {
+            Storage::disk('public')->delete($customer->profile_photo_path);
+            $customer->forceFill(['profile_photo_path' => null])->save();
+            $this->audit($request, $customer, 'avatar_removed', ['profile_photo_path']);
+            app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::PROFILE, $customer->id);
+        }
+
+        return response()->json(['success' => true, 'message' => 'Profile image removed.', 'data' => $this->customerData($customer->fresh())]);
+    }
+
     public function logout(Request $request): JsonResponse
     {
         $request->user()->currentAccessToken()?->delete();
@@ -245,6 +357,7 @@ class CustomerController extends Controller
             'phone' => $customer->phone,
             'email_verified_at' => $customer->email_verified_at,
             'phone_verified_at' => $customer->phone_verified_at,
+            'profile_photo_url' => $customer->profilePhotoUrl(),
             'is_active' => $customer->is_active,
             'created_at' => $customer->created_at,
             'updated_at' => $customer->updated_at,

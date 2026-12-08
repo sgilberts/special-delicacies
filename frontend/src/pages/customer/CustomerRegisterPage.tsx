@@ -2,42 +2,50 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { UserPlus } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { customerAccount } from "@/lib/customerAccountCache";
+import type { CustomerProfileRecord } from "@/lib/customerProfile";
 import PasswordInput from "@/components/ui/PasswordInput";
-
-type AuthResponse = { success: boolean; data?: { token: string }; message?: string };
 
 export default function CustomerRegisterPage() {
   const navigate = useNavigate();
-  const [form, setForm] = useState({ name: "", phone: "", email: "", password: "", password_confirmation: "" });
-  const [error, setError] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  async function submit(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError("");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (password !== confirmPassword) {
+      setError("The two passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    setError("");
     try {
-      const response = await customerApi.post<AuthResponse>("/customers/register", form);
-      if (!response.data.data?.token) throw new Error(response.data.message || "Registration failed.");
-      sessionStorage.setItem("special_delicacies_customer_token", response.data.data.token);
+      const res = await customerApi.post<{ data: { token: string; customer: unknown } }>("/customers/register", {
+        name,
+        email,
+        phone,
+        password,
+        // The API confirms the password before creating the account.
+        password_confirmation: confirmPassword,
+      });
+      localStorage.setItem("special_delicacies_customer_token", res.data.data.token);
+      localStorage.setItem("special_delicacies_customer", JSON.stringify(res.data.data.customer));
+      // Start the account cache for the new customer before the portal mounts.
+      customerAccount.seedLogin(res.data.data.customer as CustomerProfileRecord);
+      void customerAccount.bootstrap();
       navigate("/account", { replace: true });
-    } catch (cause) {
-      const fallback = "Please check your details and try again.";
-      const message = cause instanceof Error && "response" in cause
-        ? ((cause as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } }).response?.data?.message ?? fallback)
-        : cause instanceof Error ? cause.message : fallback;
-      setError(message);
-    } finally { setBusy(false); }
-  }
-
-  const field = (name: keyof typeof form, label: string, type = "text", required = true) => (
-    <label className="sd-field">
-      <span className="sd-field-label">{label}</span>
-      {type === "password" ? (
-        <PasswordInput required={required} autoComplete="new-password" value={form[name]} onChange={e => setForm({ ...form, [name]: e.target.value })} className="sd-input" />
-      ) : (
-        <input required={required} type={type} autoComplete={name} value={form[name]} onChange={e => setForm({ ...form, [name]: e.target.value })} className="sd-input" />
-      )}
-    </label>
-  );
+    } catch (err) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setError(msg || "Registration failed. Review your details and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="sd-container grid min-h-[72vh] place-items-center py-10 sm:py-16">
@@ -55,11 +63,26 @@ export default function CustomerRegisterPage() {
         )}
 
         <form onSubmit={submit} className="mt-6 grid gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2">{field("name", "Full name")}</div>
-          <div className="sm:col-span-2">{field("phone", "Telephone number", "tel")}</div>
-          <div className="sm:col-span-2">{field("email", "Email address (optional)", "email", false)}</div>
-          {field("password", "Password", "password")}
-          {field("password_confirmation", "Confirm password", "password")}
+          <label className="sd-field sm:col-span-2">
+            <span className="sd-field-label">Full name</span>
+            <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ama Serwaa" className="sd-input" />
+          </label>
+          <label className="sd-field sm:col-span-2">
+            <span className="sd-field-label">Telephone number</span>
+            <input required type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+233244112233" className="sd-input" />
+          </label>
+          <label className="sd-field sm:col-span-2">
+            <span className="sd-field-label">Email address (optional)</span>
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ama@example.com" className="sd-input" />
+          </label>
+          <label className="sd-field">
+            <span className="sd-field-label">Password</span>
+            <PasswordInput required minLength={10} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 10 characters" className="sd-input" />
+          </label>
+          <label className="sd-field">
+            <span className="sd-field-label">Confirm password</span>
+            <PasswordInput required minLength={10} autoComplete="new-password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter your password" className="sd-input" />
+          </label>
           <button disabled={busy} className="sd-btn sd-btn--primary sd-btn--block mt-1 sm:col-span-2">
             <UserPlus size={16} aria-hidden="true" />
             {busy ? "Creating account…" : "Create account"}

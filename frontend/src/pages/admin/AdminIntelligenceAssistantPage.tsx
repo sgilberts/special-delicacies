@@ -57,14 +57,27 @@ export default function AdminIntelligenceAssistantPage() {
     void load();
   }, [load]);
 
-  const ask = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const trimmed = question.trim();
+  const askQuestion = async (raw: string) => {
+    const trimmed = raw.trim();
     if (trimmed.length < 3) return;
     setAsking(true);
     setError("");
     try {
-      const response = await api.post("/admin/intelligence/assistant/ask", { question: trimmed });
+      // The previous answer is carried as context so a follow-up ("explain
+      // that", "compare with last week") reuses the same approved tool. The
+      // backend re-checks the permission before running it again.
+      const previousContext = answer?.tool
+        ? [{
+            role: "assistant" as const,
+            content: answer.answer,
+            tool: answer.tool,
+            question: answer.question,
+            period: answer.period,
+            figures: answer.figures,
+          }]
+        : undefined;
+
+      const response = await api.post("/admin/intelligence/assistant/ask", { question: trimmed, history: previousContext });
       setAnswer(response.data.data ?? null);
       const historyResponse = await api.get("/admin/intelligence/assistant/history");
       setHistory(historyResponse.data.data?.rows ?? []);
@@ -74,6 +87,14 @@ export default function AdminIntelligenceAssistantPage() {
       setAsking(false);
     }
   };
+
+  const ask = async (event: React.FormEvent) => {
+    event.preventDefault();
+    await askQuestion(question);
+  };
+
+  const canFollowUp = Boolean(answer?.tool) && (answer?.status === "answered" || answer?.status === "insufficient_data");
+  const followUpPrompts = ["Explain that", "What should management do next?", "Compare it with last week"];
 
   const examples = (status?.tools ?? []).flatMap((tool) => tool.examples).slice(0, 4);
 
@@ -158,6 +179,52 @@ export default function AdminIntelligenceAssistantPage() {
             <Metric label="Tool" value={answer.tool ?? "None"} />
             <Metric label="Period" value={answer.period ? `${answer.period.label} (${answer.period.from} to ${answer.period.to})` : "Not applied"} />
           </div>
+
+          {answer.comparison && (
+            <div className="mt-3 rounded-xl border border-[var(--color-border)] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Comparison</p>
+                <StatusPill
+                  label={answer.comparison.status.replaceAll("_", " ")}
+                  tone={answer.comparison.status === "measured" ? "success" : answer.comparison.status === "denied" ? "danger" : "neutral"}
+                />
+              </div>
+              {answer.comparison.status === "measured" && answer.comparison.current ? (
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <Metric
+                    label={`Previous — ${answer.comparison.previous?.period?.label ?? "reported period"}`}
+                    value={Object.entries(answer.comparison.previous?.figures ?? {}).map(([key, value]) => `${key.replaceAll("_", " ")}: ${String(value)}`).join(" · ") || "No figures"}
+                  />
+                  <Metric
+                    label={`Compared — ${answer.comparison.current.period?.label ?? "last week"}`}
+                    value={Object.entries(answer.comparison.current.figures).map(([key, value]) => `${key.replaceAll("_", " ")}: ${String(value)}`).join(" · ") || "No figures"}
+                  />
+                </div>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-[var(--color-text-secondary)]">
+                  {answer.comparison.status === "not_requested"
+                    ? "This answer reused the previous result; no new comparison was run."
+                    : "No comparison figure is shown because none was calculated."}
+                </p>
+              )}
+            </div>
+          )}
+
+          {canFollowUp && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              {followUpPrompts.map((prompt) => (
+                <button
+                  key={prompt}
+                  type="button"
+                  disabled={asking}
+                  onClick={() => void askQuestion(prompt)}
+                  className="rounded-full border border-[var(--color-border)] px-3 py-1 text-xs text-[var(--color-text-secondary)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] disabled:opacity-40"
+                >
+                  {prompt}
+                </button>
+              ))}
+            </div>
+          )}
 
           {answer.sources.length > 0 && (
             <div className="mt-3">

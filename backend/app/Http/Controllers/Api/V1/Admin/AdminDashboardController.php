@@ -5,7 +5,9 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\MenuItem;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\RestaurantTable;
+use App\Models\StockItem;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -173,6 +175,177 @@ class AdminDashboardController extends Controller
                     ],
                 ],
                 'recent_orders' => $recentOrders,
+            ],
+        ]);
+    }
+
+    /**
+     * Chart series for the operational dashboard.
+     *
+     * Every series is aggregated from committed application records in the
+     * database. Monetary series are omitted unless the viewer holds the
+     * existing `financials.view` permission; nothing is calculated in React.
+     */
+    public function analytics(Request $request): JsonResponse
+    {
+        $days = max(7, min(90, (int) $request->query('days', 14)));
+        $from = Carbon::now()->subDays($days - 1)->startOfDay();
+        $to = Carbon::now()->endOfDay();
+        $canViewFinancials = $request->user()?->hasPermission('financials.view') ?? false;
+
+        $orderScope = Order::query()->whereBetween('created_at', [$from, $to]);
+        $salesScope = (clone $orderScope)->where('status', '!=', Order::STATUS_CANCELLED);
+
+        $statusRows = (clone $orderScope)
+            ->select('status', DB::raw('count(*) as count'))
+            ->groupBy('status')
+            ->pluck('count', 'status');
+
+        $typeRows = (clone $orderScope)
+            ->select('order_type', DB::raw('count(*) as count'))
+            ->groupBy('order_type')
+            ->pluck('count', 'order_type');
+
+        $dailyRows = (clone $salesScope)
+            ->selectRaw('DATE(created_at) as day, COUNT(*) as orders, COALESCE(SUM(total), 0) as revenue')
+            ->groupBy('day')
+            ->get()
+            ->keyBy('day');
+
+        $salesTrend = [];
+        for ($offset = 0; $offset < $days; $offset++) {
+            $date = $from->copy()->addDays($offset)->toDateString();
+            $row = $dailyRows->get($date);
+            $salesTrend[] = [
+                'date' => $date,
+                'orders' => (int) ($row->orders ?? 0),
+                'revenue' => $canViewFinancials ? $this->money($row->revenue ?? 0) : null,
+            ];
+        }
+
+        $statusLabels = [
+            Order::STATUS_PENDING => 'Pending',
+            Order::STATUS_CONFIRMED => 'Confirmed',
+            Order::STATUS_PREPARING => 'Preparing',
+            Order::STATUS_READY => 'Ready',
+            Order::STATUS_OUT_FOR_DELIVERY => 'Out for delivery',
+            Order::STATUS_DELIVERED => 'Delivered',
+            Order::STATUS_COMPLETED => 'Completed',
+            Order::STATUS_CANCELLED => 'Cancelled',
+        ];
+        $statusDistribution = collect($statusLabels)
+            ->map(fn (string $label, string $status) => [
+                'status' => $status,
+                'label' => $label,
+                'count' => (int) ($statusRows[$status] ?? 0),
+            ])
+            ->values();
+
+        $orderTypes = collect($typeRows)->map(fn ($count, $type) => [
+            'type' => $type,
+            'label' => ucfirst(str_replace('_', ' ', (string) $type)),
+            'count' => (int) $count,
+        ])->values();
+
+        $paymentMethods = (clone $salesScope)
+            ->select('payment_method', DB::raw('count(*) as count'), DB::raw('COALESCE(SUM(total), 0) as revenue'))
+            ->groupBy('payment_method')
+            ->get()
+            ->map(fn ($row) => [
+                'method' => $row->payment_method ?: 'unspecified',
+                'label' => ucfirst((string) ($row->payment_method ?: 'unspecified')),
+                'count' => (int) $row->count,
+                'revenue' => $canViewFinancials ? $this->money($row->revenue) : null,
+            ])
+            ->values();
+
+        $topItems = OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->whereBetween('orders.created_at', [$from, $to])
+            ->where('orders.status', '!=', Order::STATUS_CANCELLED)
+            // Select the stored snapshot under its own name: OrderItem exposes
+            // `name` through an accessor that reads `item_name`, so aliasing the
+            // column as `name` would hide `item_name` and return null.
+            ->selectRaw('order_items.item_name as item_name, SUM(order_items.quantity) as quantity, COALESCE(SUM(order_items.line_total), 0) as revenue')
+            ->groupBy('order_items.item_name')
+            ->orderByDesc('quantity')
+            ->limit(8)
+            ->get()
+            ->map(fn ($row) => [
+                'name' => $row->item_name,
+                'quantity' => (int) $row->quantity,
+                'revenue' => $canViewFinancials ? $this->money($row->revenue) : null,
+            ])
+            ->values();
+
+        $categorySales = OrderItem::query()
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->leftJoin('menu_items', 'menu_items.id', '=', 'order_items.menu_item_id')
+            ->leftJoin('menu_categories', 'menu_categories.id', '=', 'menu_items.category_id')
+            ->whereBetween('orders.created_at', [$from, $to])
+            ->where('orders.status', '!=', Order::STATUS_CANCELLED)
+            ->selectRaw("COALESCE(menu_categories.name, 'Retired items') as category, SUM(order_items.quantity) as quantity, COALESCE(SUM(order_items.line_total), 0) as revenue")
+            ->groupBy('category')
+            ->orderByDesc('revenue')
+            ->get()
+            ->map(fn ($row) => [
+                'category' => $row->category,
+                'quantity' => (int) $row->quantity,
+                'revenue' => $canViewFinancials ? $this->money($row->revenue) : null,
+            ])
+            ->values();
+
+        $lowStock = StockItem::query()
+            ->where('is_active', true)
+            ->where('minimum_stock_quantity', '>', 0)
+            ->withSum('balances as on_hand', 'quantity')
+            ->get()
+            ->filter(fn (StockItem $item) => (float) ($item->on_hand ?? 0) <= (float) $item->minimum_stock_quantity)
+            ->map(fn (StockItem $item) => [
+                'name' => $item->name,
+                'on_hand' => (float) ($item->on_hand ?? 0),
+                'minimum' => (float) $item->minimum_stock_quantity,
+            ])
+            ->sortBy('on_hand')
+            ->take(10)
+            ->values();
+
+        $totalOrders = (clone $orderScope)->count();
+        $paidOrders = (clone $salesScope)->where('payment_status', Order::PAYMENT_STATUS_PAID)->count();
+        $paidRevenue = $canViewFinancials
+            ? (clone $salesScope)->where('payment_status', Order::PAYMENT_STATUS_PAID)->sum('total')
+            : null;
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'range' => [
+                    'days' => $days,
+                    'from' => $from->toDateString(),
+                    'to' => $to->toDateString(),
+                ],
+                'permissions' => ['financials' => $canViewFinancials],
+                'kpis' => [
+                    'total_orders' => $totalOrders,
+                    'paid_orders' => $paidOrders,
+                    'paid_revenue' => $paidRevenue === null ? null : $this->money($paidRevenue),
+                    'average_order_value' => $canViewFinancials && $totalOrders > 0 ? $this->money((float) $paidRevenue / $totalOrders) : null,
+                    'active_orders' => (int) ($statusRows[Order::STATUS_PENDING] ?? 0)
+                        + (int) ($statusRows[Order::STATUS_CONFIRMED] ?? 0)
+                        + (int) ($statusRows[Order::STATUS_PREPARING] ?? 0)
+                        + (int) ($statusRows[Order::STATUS_READY] ?? 0)
+                        + (int) ($statusRows[Order::STATUS_OUT_FOR_DELIVERY] ?? 0),
+                    'cancelled_orders' => (int) ($statusRows[Order::STATUS_CANCELLED] ?? 0),
+                    'currency' => 'GHS',
+                    'currency_symbol' => 'GH₵',
+                ],
+                'sales_trend' => $salesTrend,
+                'status_distribution' => $statusDistribution,
+                'order_types' => $orderTypes,
+                'payment_methods' => $paymentMethods,
+                'top_items' => $topItems,
+                'category_sales' => $categorySales,
+                'low_stock' => $lowStock,
             ],
         ]);
     }

@@ -80,6 +80,14 @@ class CateringRequest extends Model
         return $this->hasMany(CateringRequestItem::class)->orderBy('position')->orderBy('id');
     }
 
+    /** The clarification conversation: the restaurant's questions and the customer's replies. */
+    public function clarifications(): HasMany
+    {
+        return $this->hasMany(CateringClarificationMessage::class, 'catering_request_id')
+            ->orderBy('created_at')
+            ->orderBy('id');
+    }
+
     public function events(): HasMany
     {
         return $this->hasMany(CateringRequestEvent::class)->orderBy('created_at')->orderBy('id');

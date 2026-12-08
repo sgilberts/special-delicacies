@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import CustomerDepositPanel from "@/components/account/CustomerDepositPanel";
+import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
 import PageHeader from "@/components/public/PageHeader";
 
 export default function CustomerDepositsPage() {
@@ -8,8 +9,8 @@ export default function CustomerDepositsPage() {
     <div>
       <PageHeader
         eyebrow="Your account"
-        title="Deposits & advances"
-        subtitle="Start a deposit for yourself or an organisation you manage finances for, and follow every payment to its verified status."
+        title="Deposits & customer credit"
+        subtitle="Start a deposit for yourself or an organisation you manage finances for, and review the credit available to your account."
         align="start"
         actions={
           <Link to="/account" className="sd-btn sd-btn--ghost sd-btn--sm">
@@ -17,7 +18,8 @@ export default function CustomerDepositsPage() {
           </Link>
         }
       />
-      <div className="sd-container py-8 sm:py-10">
+      <div className="sd-container space-y-6 py-8 sm:py-10">
+        <CustomerCreditPanel />
         <CustomerDepositPanel />
       </div>
     </div>

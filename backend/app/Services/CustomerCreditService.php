@@ -131,7 +131,21 @@ class CustomerCreditService
         return $entry;
     }
 
-    public function applyCredit(int $documentId, string $amount, string $operationReference, string $reason, User $actor): CustomerCreditLedgerEntry
+    /**
+     * Apply a customer's own available credit to one of their personal
+     * invoices. The same append-only ledger and balance rules apply; only the
+     * actor is the customer instead of a staff member.
+     */
+    public function applyCreditForCustomer(Customer $customer, CommercialDocument $document, string $amount, string $operationReference, string $reason): CustomerCreditLedgerEntry
+    {
+        if ((int) $document->customer_id !== (int) $customer->id || $document->organisation_id !== null) {
+            throw new DomainException('Only your own personal invoice can be paid from your credit balance.');
+        }
+
+        return $this->applyCredit($document->id, $amount, $operationReference, $reason, $customer);
+    }
+
+    public function applyCredit(int $documentId, string $amount, string $operationReference, string $reason, User|Customer $actor): CustomerCreditLedgerEntry
     {
         $minor = PaymentAllocationService::toMinorUnits($amount);
         if ($minor <= 0) throw new DomainException('Credit application must be greater than zero.');
@@ -350,15 +364,20 @@ class CustomerCreditService
         return PaymentAllocationService::toMinorUnits((string) ($credits ?: '0')) - PaymentAllocationService::toMinorUnits((string) ($applications ?: '0'));
     }
 
-    private function entryData(string $type, string $reference, Customer|Organisation $payer, string $currency, int $amount, string $reason, User $actor, int $creditBefore, int $creditAfter, ?int $paymentId, ?int $documentId, ?int $paymentBefore, ?int $paymentAfter, ?int $invoiceBefore, ?int $invoiceAfter): array
+    private function entryData(string $type, string $reference, Customer|Organisation $payer, string $currency, int $amount, string $reason, User|Customer $actor, int $creditBefore, int $creditAfter, ?int $paymentId, ?int $documentId, ?int $paymentBefore, ?int $paymentAfter, ?int $invoiceBefore, ?int $invoiceAfter): array
     {
+        $staff = $actor instanceof User;
+
         return [
             'entry_type' => $type, 'operation_reference' => $reference,
             'source_payment_transaction_id' => $paymentId, 'commercial_document_id' => $documentId,
             'customer_id' => $payer instanceof Customer ? $payer->id : null,
             'organisation_id' => $payer instanceof Organisation ? $payer->id : null,
-            'actor_user_id' => $actor->id, 'actor_user_id_snapshot' => $actor->id,
-            'actor_name_snapshot' => $actor->name, 'actor_reference_snapshot' => 'user:'.$actor->id,
+            'actor_user_id' => $staff ? $actor->id : null,
+            'actor_customer_id' => $staff ? null : $actor->id,
+            'actor_user_id_snapshot' => $staff ? $actor->id : 0,
+            'actor_name_snapshot' => $actor->name,
+            'actor_reference_snapshot' => ($staff ? 'user:' : 'customer:').$actor->id,
             'amount' => PaymentAllocationService::formatMinorUnits($amount), 'currency' => $currency, 'reason' => trim($reason),
             'credit_balance_before' => PaymentAllocationService::formatMinorUnits($creditBefore),
             'credit_balance_after' => PaymentAllocationService::formatMinorUnits($creditAfter),
@@ -370,8 +389,9 @@ class CustomerCreditService
         ];
     }
 
-    private function assertSameOperation(CustomerCreditLedgerEntry $entry, string $type, ?int $paymentId, ?int $documentId, Customer|Organisation $payer, string $currency, int $amount, string $reason, User $actor): void
+    private function assertSameOperation(CustomerCreditLedgerEntry $entry, string $type, ?int $paymentId, ?int $documentId, Customer|Organisation $payer, string $currency, int $amount, string $reason, User|Customer $actor): void
     {
+        $actorReference = ($actor instanceof User ? 'user:' : 'customer:').$actor->id;
         $paymentMatches = $paymentId === null ? $entry->source_payment_transaction_id === null : (int) $entry->source_payment_transaction_id === $paymentId;
         $documentMatches = $documentId === null ? $entry->commercial_document_id === null : (int) $entry->commercial_document_id === $documentId;
         $payerMatches = $payer instanceof Customer
@@ -379,7 +399,7 @@ class CustomerCreditService
             : (int) $entry->organisation_id === (int) $payer->id && $entry->customer_id === null;
         if ($entry->entry_type !== $type || ! $paymentMatches || ! $documentMatches
             || ! $payerMatches || $entry->currency !== $currency || PaymentAllocationService::toMinorUnits((string) $entry->amount) !== $amount
-            || trim($entry->reason) !== trim($reason) || (int) $entry->actor_user_id !== (int) $actor->id) {
+            || trim($entry->reason) !== trim($reason) || $entry->actor_reference_snapshot !== $actorReference) {
             throw new DomainException('This operation reference was already used for a different credit operation.');
         }
     }

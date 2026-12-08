@@ -49,6 +49,23 @@ class Reservation extends Model
 
     public const TERMINAL_STATUSES = [self::STATUS_DECLINED, self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_COMPLETED];
 
+    /**
+     * Allowed lifecycle transitions. `completed` is reachable only from
+     * `confirmed`, so a new or merely accepted booking can never be marked
+     * completed directly.
+     *
+     * @var array<string, array<int, string>>
+     */
+    public const TRANSITIONS = [
+        self::STATUS_PENDING => [self::STATUS_AWAITING_PAYMENT, self::STATUS_CONFIRMED, self::STATUS_DECLINED, self::STATUS_CANCELLED, self::STATUS_EXPIRED],
+        self::STATUS_AWAITING_PAYMENT => [self::STATUS_CONFIRMED, self::STATUS_DECLINED, self::STATUS_CANCELLED, self::STATUS_EXPIRED],
+        self::STATUS_CONFIRMED => [self::STATUS_COMPLETED, self::STATUS_CANCELLED],
+        self::STATUS_COMPLETED => [],
+        self::STATUS_DECLINED => [],
+        self::STATUS_CANCELLED => [],
+        self::STATUS_EXPIRED => [],
+    ];
+
     protected function casts(): array
     {
         return [
@@ -115,9 +132,20 @@ class Reservation extends Model
         return $this->hasMany(PaymentTransaction::class)->orderBy('created_at');
     }
 
+    /** Invoices prepared for this reservation through the commercial-document ledger. */
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(CommercialDocument::class)->where('document_type', CommercialDocument::TYPE_INVOICE);
+    }
+
     public function isTerminal(): bool
     {
         return in_array($this->status, self::TERMINAL_STATUSES, true);
+    }
+
+    public function canTransitionTo(string $status): bool
+    {
+        return in_array($status, self::TRANSITIONS[$this->status] ?? [], true);
     }
 
     public function holdIsLive(): bool

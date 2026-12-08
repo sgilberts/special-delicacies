@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { UserRound, X } from "lucide-react";
+import { ChevronRight, PackageSearch, ShoppingBag, UserRound, X } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import { publicNavLinks } from "./publicNavLinks";
+import { getSpiceTileAccent } from "@/lib/hospitality";
 
 interface PublicNavDrawerProps {
   open: boolean;
@@ -10,17 +11,14 @@ interface PublicNavDrawerProps {
 }
 
 /**
- * Mobile navigation drawer. It is the always-available public menu: the bottom
- * bar carries the four most-used destinations and hands everything else to
- * this drawer, so Catering and Reservations are never unreachable on a phone.
- * It presents as a native bottom sheet with grouped destination tiles.
+ * Mobile navigation drawer / bottom sheet. Carries every public destination,
+ * quick actions for Delivery & Order Tracking, customer account, and theme mode.
  */
 export default function PublicNavDrawer({ open, onClose }: PublicNavDrawerProps) {
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const { pathname } = useLocation();
 
-  // Any navigation — including one not started by a drawer link — closes it.
   const previousPathRef = useRef(pathname);
   useEffect(() => {
     if (previousPathRef.current === pathname) return;
@@ -54,59 +52,116 @@ export default function PublicNavDrawer({ open, onClose }: PublicNavDrawerProps)
   if (!open) return null;
 
   return (
-    <div className="sd-overlay lg:hidden" role="presentation" onClick={onClose}>
+    <div className="fixed inset-0 z-[60] lg:hidden flex items-end sm:items-stretch sm:justify-end" role="presentation">
+      <div
+        className="sd-fade-in absolute inset-0 bg-black/55 backdrop-blur-xs"
+        onClick={onClose}
+        aria-hidden="true"
+      />
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Site navigation"
-        className="sd-sheet max-h-[85dvh]"
-        onClick={(event) => event.stopPropagation()}
+        className="sd-sheet-up sm:sd-slide-in relative flex max-h-[88vh] sm:max-h-none w-full sm:w-[min(22rem,88vw)] sm:h-full flex-col rounded-t-3xl sm:rounded-none border-t sm:border-t-0 sm:border-l shadow-2xl"
+        style={{
+          background: "var(--color-surface)",
+          borderColor: "var(--color-border)",
+          paddingBottom: "env(safe-area-inset-bottom, 0px)",
+        }}
       >
-        <div className="sd-sheet__handle" aria-hidden="true" />
-        <div className="sd-sheet__header">
-          <span className="sd-eyebrow flex-1">Explore</span>
+        {/* Mobile grab handle */}
+        <div className="flex justify-center pt-2.5 pb-1 sm:hidden" aria-hidden="true">
+          <span className="h-1 w-10 rounded-full bg-[var(--color-border)]" />
+        </div>
+
+        <div
+          className="flex items-center justify-between border-b px-5 py-3.5"
+          style={{ borderColor: "var(--color-border)" }}
+        >
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-[0.18em]" style={{ color: "var(--color-accent)" }}>
+              Special Delicacies
+            </span>
+            <p className="font-display text-base font-extrabold text-[var(--color-text)]">Explore &amp; Order</p>
+          </div>
           <button
             ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close navigation menu"
-            className="grid h-11 w-11 place-items-center rounded-full bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text)]"
+            className="grid h-10 w-10 place-items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            style={{
+              color: "var(--color-text-secondary)",
+              background: "var(--color-surface-secondary)",
+              outlineColor: "var(--color-accent)",
+            }}
           >
             <X size={18} />
           </button>
         </div>
 
-        <nav aria-label="Public site" className="flex-1 overflow-y-auto overscroll-contain p-4">
-          <ul className="grid grid-cols-2 gap-2.5">
-            {publicNavLinks.map(({ to, label, icon: Icon, end }) => (
-              <li key={to}>
-                <NavLink
-                  to={to}
-                  end={end}
-                  onClick={onClose}
-                  className="flex min-h-[64px] flex-col justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] p-3.5 text-sm font-semibold no-underline transition-colors hover:border-[var(--color-accent)]"
-                  style={({ isActive }) => ({
-                    color: isActive ? "var(--color-accent)" : "var(--color-text)",
-                    background: isActive ? "var(--color-surface-secondary)" : undefined,
-                  })}
-                >
-                  <Icon size={20} strokeWidth={1.9} aria-hidden="true" />
-                  <span>{label}</span>
-                </NavLink>
-              </li>
-            ))}
+        {/* Quick service CTAs */}
+        <div className="grid grid-cols-2 gap-2.5 px-4 pt-4">
+          <Link
+            to="/delivery"
+            onClick={onClose}
+            className="btn-accent !rounded-2xl !px-3 !py-2.5 !text-xs justify-center"
+          >
+            <ShoppingBag size={15} />
+            Order Delivery
+          </Link>
+          <Link
+            to="/track-order"
+            onClick={onClose}
+            className="btn-ghost !rounded-2xl !px-3 !py-2.5 !text-xs justify-center"
+          >
+            <PackageSearch size={15} />
+            Track Order
+          </Link>
+        </div>
+
+        <nav aria-label="Public site" className="flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+          <ul className="space-y-1.5">
+            {publicNavLinks.map(({ to, label, icon: Icon, end }, index) => {
+              const tile = getSpiceTileAccent(index);
+              return (
+                <li key={to}>
+                  <NavLink
+                    to={to}
+                    end={end}
+                    onClick={onClose}
+                    className="flex min-h-[50px] items-center justify-between gap-3 rounded-2xl px-3 py-1.5 text-sm font-semibold no-underline transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    style={({ isActive }) => ({
+                      color: isActive ? "var(--color-accent)" : "var(--color-text)",
+                      background: isActive ? "var(--accent-bg)" : "transparent",
+                      outlineColor: "var(--color-accent)",
+                    })}
+                  >
+                    <span className="flex items-center gap-3">
+                      <span className={`grid h-9 w-9 place-items-center rounded-xl border ${tile.bg} ${tile.text} ${tile.border}`}>
+                        <Icon size={17} strokeWidth={2} aria-hidden="true" />
+                      </span>
+                      <span>{label}</span>
+                    </span>
+                    <ChevronRight size={16} className="opacity-45" />
+                  </NavLink>
+                </li>
+              );
+            })}
           </ul>
         </nav>
 
-        <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div
+          className="flex items-center justify-between gap-2 border-t px-4 py-3.5"
+          style={{ borderColor: "var(--color-border)" }}
+        >
           <Link
             to="/account"
             onClick={onClose}
-            className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm font-semibold no-underline"
-            style={{ color: "var(--color-text-secondary)" }}
+            className="inline-flex min-h-[44px] items-center gap-2.5 rounded-xl bg-[var(--color-surface-secondary)] px-3.5 text-sm font-semibold no-underline text-[var(--color-text)]"
           >
-            <UserRound size={18} aria-hidden="true" />
-            My account
+            <UserRound size={17} className="text-[var(--color-accent)]" aria-hidden="true" />
+            My Account
           </Link>
           <ThemeToggle />
         </div>
