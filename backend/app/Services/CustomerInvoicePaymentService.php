@@ -6,6 +6,8 @@ use App\Events\FinancialPaymentUpdated;
 use App\Models\CommercialDocument;
 use App\Models\CommercialDocumentHistory;
 use App\Models\Customer;
+use App\Models\CustomerCreditLedgerEntry;
+use App\Models\Organisation;
 use App\Models\PaymentTransaction;
 use App\Models\User;
 use DomainException;
@@ -106,7 +108,11 @@ class CustomerInvoicePaymentService
             && ! $summary['fully_paid'];
         $summary['online_payment_available'] = app(GatewayPaymentService::class)->configuredGateway() !== null;
         $summary['cash_available'] = true;
+        $walletMinor = $this->walletCreditMinor($invoice);
+        $summary['wallet_credit_available'] = PaymentAllocationService::formatMinorUnits($walletMinor);
+        $summary['wallet_available'] = $summary['can_pay'] && $walletMinor > 0;
         $summary['payments'] = $this->receipts($invoice);
+        $summary['credit_applications'] = $this->creditApplications($invoice);
         $summary['pending_cash'] = $this->pendingCash($invoice);
 
         return $summary;
@@ -464,6 +470,172 @@ class CustomerInvoicePaymentService
     }
 
     /**
+     * Pay part or all of a personal invoice from the customer's own available
+     * credit. The application is an append-only entry in the existing credit
+     * ledger — no second wallet ledger and no fabricated receipt.
+     */
+    public function applyWalletCredit(Customer $customer, CommercialDocument $invoice, ?string $amount, Request $request): CustomerCreditLedgerEntry
+    {
+        [$entry, $locked] = DB::transaction(function () use ($customer, $invoice, $amount, $request): array {
+            $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($invoice->id);
+            if (! $this->access->allows($customer, $locked)) {
+                abort(404);
+            }
+            if ($locked->reservation_id) {
+                throw new DomainException('Pay this reservation invoice from the reservation page.');
+            }
+            if ($locked->status !== CommercialDocument::STATUS_ISSUED || $locked->voided_at) {
+                throw new DomainException('This invoice is not open for payment.');
+            }
+            if ($locked->organisation_id !== null) {
+                throw new DomainException('Pay this organisation invoice online or in cash, or ask an authorised staff member to apply organisation credit.');
+            }
+
+            $requested = $this->requestedMinor($locked, $amount);
+            $credit = app(CustomerCreditService::class);
+            $available = $credit->balanceMinor($customer, $locked->currency);
+            if ($available <= 0) {
+                throw new DomainException('You have no available credit to apply to this invoice.');
+            }
+            if ($requested > $available) {
+                throw new DomainException('The amount exceeds your available credit of '
+                    .$locked->currency.' '.PaymentAllocationService::formatMinorUnits($available).'.');
+            }
+
+            $entry = $credit->applyCreditForCustomer(
+                $customer,
+                $locked,
+                PaymentAllocationService::formatMinorUnits($requested),
+                'INVCREDIT-'.Str::upper(Str::random(16)),
+                'Credit applied to invoice '.$locked->document_number.' by the customer.',
+            );
+
+            $this->recordHistory($locked, null, $customer, 'credit_applied', $request, [
+                'operation_reference' => $entry->operation_reference,
+                'amount' => (string) $entry->amount,
+                'credit_balance_after' => (string) $entry->credit_balance_after,
+            ]);
+
+            return [$entry, $locked->fresh()];
+        });
+
+        $this->announceCredit($entry, $locked);
+
+        return $entry;
+    }
+
+    /**
+     * Staff applying a customer's or organisation's available credit to an
+     * invoice on their behalf. Restricted to `financials.customer_credit.manage`
+     * at the route; the ledger entry records the staff actor.
+     */
+    public function applyCreditAsStaff(User $staff, CommercialDocument $invoice, ?string $amount, Request $request): CustomerCreditLedgerEntry
+    {
+        [$entry, $locked] = DB::transaction(function () use ($staff, $invoice, $amount, $request): array {
+            $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($invoice->id);
+            if ($locked->reservation_id) {
+                throw new DomainException('Pay this reservation invoice from the reservation page.');
+            }
+            if ($locked->status !== CommercialDocument::STATUS_ISSUED || $locked->voided_at) {
+                throw new DomainException('This invoice is not open for payment.');
+            }
+
+            $requested = $this->requestedMinor($locked, $amount);
+            $entry = app(CustomerCreditService::class)->applyCredit(
+                $locked->id,
+                PaymentAllocationService::formatMinorUnits($requested),
+                'INVCREDIT-'.Str::upper(Str::random(16)),
+                'Credit applied by '.$staff->name.' on behalf of the customer.',
+                $staff,
+            );
+
+            $this->recordHistory($locked, $staff, null, 'credit_applied', $request, [
+                'operation_reference' => $entry->operation_reference,
+                'amount' => (string) $entry->amount,
+                'applied_by' => $staff->name,
+            ]);
+
+            return [$entry, $locked->fresh()];
+        });
+
+        $this->announceCredit($entry, $locked);
+
+        return $entry;
+    }
+
+    /**
+     * Staff recording cash actually received at the desk for a customer. The
+     * receipt is written as already verified and received, allocated through
+     * the same ledger, and announced once. Restricted to
+     * `financials.payments.confirm_cash` at the route.
+     */
+    public function recordCashReceived(User $staff, CommercialDocument $invoice, ?string $amount, Request $request): PaymentTransaction
+    {
+        [$transaction, $locked] = DB::transaction(function () use ($staff, $invoice, $amount, $request): array {
+            $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($invoice->id);
+            if ($locked->document_type !== CommercialDocument::TYPE_INVOICE) {
+                throw new DomainException('Only an invoice can take a payment.');
+            }
+            if ($locked->reservation_id) {
+                throw new DomainException('Pay this reservation invoice from the reservation page.');
+            }
+            if ($locked->status !== CommercialDocument::STATUS_ISSUED || $locked->voided_at) {
+                throw new DomainException('This invoice is not open for payment.');
+            }
+            if ($locked->customer_id === null && $locked->organisation_id === null) {
+                throw new DomainException('This invoice has no identified payer.');
+            }
+
+            $requested = $this->requestedMinor($locked, $amount);
+
+            $transaction = PaymentTransaction::create([
+                'order_id' => null,
+                'reservation_id' => null,
+                'commercial_document_id' => $locked->id,
+                'customer_id' => $locked->organisation_id === null ? $locked->customer_id : null,
+                'organisation_id' => $locked->organisation_id,
+                'payment_purpose' => self::PURPOSE,
+                'transaction_reference' => 'INVCASH-'.Str::upper(Str::random(14)),
+                'provider' => null,
+                'payment_method' => self::METHOD_CASH,
+                'amount' => PaymentAllocationService::formatMinorUnits($requested),
+                'currency' => $locked->currency,
+                'status' => 'succeeded',
+                'verified_at' => now(),
+                'received_at' => now(),
+                'confirmed_by' => $staff->id,
+                'metadata' => [
+                    'commercial_document_id' => $locked->id,
+                    'invoice_number' => $locked->document_number,
+                    'cash_recorded_by_staff' => true,
+                    'cash_received_at' => now()->toIso8601String(),
+                    'confirmed_by_user_id' => $staff->id,
+                ],
+                'reporting_date' => now()->toDateString(),
+            ]);
+
+            $this->allocations->allocateSystem(
+                $transaction->id,
+                $locked->id,
+                'INVCASH-ALLOC-'.$transaction->id,
+                'Cash recorded as received by '.$staff->name.'.',
+            );
+
+            $this->recordHistory($locked, $staff, null, 'cash_payment_recorded', $request, [
+                'transaction_reference' => $transaction->transaction_reference,
+                'amount' => (string) $transaction->amount,
+                'recorded_by' => $staff->name,
+            ]);
+
+            return [$transaction->fresh(), $locked->fresh()];
+        });
+
+        $this->announce($transaction, $locked, 'cash');
+
+        return $transaction;
+    }
+
+    /**
      * Confirm that the cash was actually received. Restricted to staff holding
      * the existing `financials.payments.confirm_cash` permission at the route.
      */
@@ -566,8 +738,10 @@ class CustomerInvoicePaymentService
                 'organisation_id' => $transaction->organisation_id,
                 'notify_organisation' => $transaction->organisation_id !== null,
                 'dedupe_key' => $dedupe,
-                // In-app only: no external e-mail or SMS is sent for an invoice payment.
-                'deliver_email' => false,
+                // One receipt e-mail per confirmed receipt. The dedupe key is the
+                // receipt itself, so a replayed callback, repeated verification or
+                // duplicate confirmation never sends a second copy.
+                'deliver_email' => true,
                 'deliver_sms' => false,
                 'staff' => [
                     'permission' => 'financials.view',
@@ -589,6 +763,101 @@ class CustomerInvoicePaymentService
             'outstanding_amount' => $summary['outstanding_amount'],
             'fully_paid' => $paidInFull,
         ]);
+    }
+
+    /**
+     * Post-commit side effects for a credit application. A credit application is
+     * a confirmation record distinct from a cash or gateway receipt: it has no
+     * payment transaction, its canonical record is the append-only ledger entry,
+     * and its notification uses its own dedupe key and event.
+     */
+    private function announceCredit(CustomerCreditLedgerEntry $entry, CommercialDocument $invoice): void
+    {
+        $summary = $this->summary($invoice);
+        $paidInFull = $summary['fully_paid'];
+
+        app(CustomerAccountBroadcaster::class)->updated($invoice->customer_id, CustomerAccountBroadcaster::INVOICES, $invoice->id);
+        app(CustomerAccountBroadcaster::class)->updated($invoice->customer_id, CustomerAccountBroadcaster::PAYMENTS);
+        app(CustomerAccountBroadcaster::class)->updated($invoice->customer_id, CustomerAccountBroadcaster::CREDIT);
+
+        $title = $paidInFull
+            ? 'Invoice '.$invoice->document_number.' settled with credit'
+            : 'Credit applied to invoice '.$invoice->document_number;
+        $body = $invoice->currency.' '.$entry->amount.' of available credit was applied.'
+            .($paidInFull ? ' The invoice is fully paid.' : ' Outstanding balance: '.$invoice->currency.' '.$summary['outstanding_amount'].'.');
+
+        try {
+            app(NotificationService::class)->dispatch([
+                'category' => 'payment',
+                'event' => 'invoice_credit_applied',
+                'title' => $title,
+                'body' => $body,
+                'subject' => $invoice,
+                'reference' => $invoice->document_number,
+                'action_path' => '/account/documents/invoice/'.$invoice->id,
+                'customer_id' => $invoice->customer_id,
+                'customer_ids' => $invoice->customer_id ? [$invoice->customer_id] : [],
+                'organisation_id' => $invoice->organisation_id,
+                'notify_organisation' => $invoice->organisation_id !== null,
+                'dedupe_key' => 'invoice-credit:'.$entry->id,
+                'deliver_email' => true,
+                'deliver_sms' => false,
+                'staff' => [
+                    'permission' => 'financials.view',
+                    'event' => 'invoice_credit_applied',
+                    'title' => $title,
+                    'action_path' => '/admin/commercial-documents',
+                    'label' => 'Open invoice',
+                ],
+            ]);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
+        $this->audit->log(null, 'invoice.credit_applied', 'Credit applied to invoice '.$invoice->document_number, $invoice, null, [
+            'operation_reference' => $entry->operation_reference,
+            'amount' => (string) $entry->amount,
+            'applied_by' => $entry->actor_name_snapshot,
+            'paid_amount' => $summary['paid_amount'],
+            'outstanding_amount' => $summary['outstanding_amount'],
+            'fully_paid' => $paidInFull,
+        ]);
+    }
+
+    /** Credit applications already made against this invoice, newest last. */
+    public function creditApplications(CommercialDocument $invoice): array
+    {
+        return CustomerCreditLedgerEntry::query()
+            ->where('commercial_document_id', $invoice->id)
+            ->where('entry_type', CustomerCreditLedgerEntry::TYPE_APPLICATION)
+            ->orderBy('id')
+            ->get()
+            ->map(fn (CustomerCreditLedgerEntry $entry) => [
+                'operation_reference' => $entry->operation_reference,
+                'amount' => (string) $entry->amount,
+                'currency' => $entry->currency,
+                'reason' => $entry->reason,
+                'applied_by' => $entry->actor_name_snapshot,
+                'applied_at' => $entry->created_at?->toIso8601String(),
+            ])->values()->all();
+    }
+
+    /** Available wallet credit for the invoice's payer, in the invoice currency. */
+    private function walletCreditMinor(CommercialDocument $invoice): int
+    {
+        $credit = app(CustomerCreditService::class);
+        if ($invoice->organisation_id !== null) {
+            $organisation = Organisation::query()->find($invoice->organisation_id);
+
+            return $organisation ? $credit->balanceMinor($organisation, $invoice->currency) : 0;
+        }
+        if ($invoice->customer_id !== null) {
+            $customer = Customer::query()->find($invoice->customer_id);
+
+            return $customer ? $credit->balanceMinor($customer, $invoice->currency) : 0;
+        }
+
+        return 0;
     }
 
     /** Validate the requested amount against the authoritative outstanding balance. */

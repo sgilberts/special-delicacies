@@ -152,6 +152,7 @@ class CateringPresenter
         // An invoice's authoritative balance comes from the allocation ledger, so
         // the customer sees the same amounts the payment services enforce.
         if ($includeFinancials && $document->document_type === \App\Models\CommercialDocument::TYPE_INVOICE) {
+            $data['id'] = $document->id;
             $summary = $this->payments->summaryForDocument($document);
             $data['payment_summary'] = [
                 'invoice_total' => $summary['invoice_total'],
@@ -169,6 +170,9 @@ class CateringPresenter
                     'reversal' => $payment['reversal'] ?? null,
                 ])->values(),
             ];
+            // The customer pays this invoice with the same payment service and
+            // canonical allocation ledger used everywhere else.
+            $data['invoice_payment'] = app(CustomerInvoicePaymentService::class)->present($document);
         }
 
         return $data;

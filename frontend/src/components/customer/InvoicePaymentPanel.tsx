@@ -23,11 +23,14 @@ export type InvoicePayment = {
   fully_paid: boolean;
   can_pay: boolean;
   online_payment_available: boolean;
+  wallet_credit_available: string;
+  wallet_available: boolean;
   pending_cash: { id: number; transaction_reference: string; amount: string; currency: string; status: string; requested_at: string | null }[];
+  credit_applications: { operation_reference: string; amount: string; currency: string; reason: string; applied_by: string | null; applied_at: string | null }[];
   payments: InvoiceReceipt[];
 };
 
-type Method = "online" | "cash";
+type Method = "online" | "cash" | "credit";
 
 function errorMessage(exception: unknown, fallback: string): string {
   return (exception as { response?: { data?: { message?: string } } }).response?.data?.message || fallback;
@@ -56,9 +59,24 @@ export default function InvoicePaymentPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  const walletMinor = Number(payment.wallet_credit_available);
+
+  /** Default amount for a method: credit never defaults above what is available. */
+  function amountFor(next: Method): string {
+    const outstanding = Number(payment.outstanding_amount);
+    if (next === "credit" && walletMinor > 0 && walletMinor < outstanding) return walletMinor.toFixed(2);
+    return payment.outstanding_amount;
+  }
+
+  function chooseMethod(next: Method) {
+    setMethod(next);
+    setAmount(amountFor(next));
+  }
+
   function openDialog() {
-    setAmount(payment.outstanding_amount);
-    setMethod(payment.online_payment_available ? "online" : "cash");
+    const initial: Method = payment.online_payment_available ? "online" : payment.wallet_available ? "credit" : "cash";
+    setMethod(initial);
+    setAmount(amountFor(initial));
     setError("");
     setNotice("");
     setOpen(true);
@@ -80,6 +98,17 @@ export default function InvoicePaymentPanel({
         return;
       }
 
+      if (method === "credit") {
+        const response = await customerApi.post<{ message?: string }>(
+          `/customer/invoices/${invoiceId}/credit-payment`,
+          { amount },
+        );
+        setNotice(response.data.message || "Your available credit was applied to this invoice.");
+        setOpen(false);
+        await onChanged();
+        return;
+      }
+
       const response = await customerApi.post<{ message?: string }>(
         `/customer/invoices/${invoiceId}/cash-payment`,
         { amount },
@@ -90,7 +119,9 @@ export default function InvoicePaymentPanel({
     } catch (exception: unknown) {
       setError(errorMessage(exception, method === "online"
         ? "We could not start the online payment. Please try again."
-        : "We could not record the cash payment request. Please try again."));
+        : method === "credit"
+          ? "We could not apply your credit to this invoice. Please try again."
+          : "We could not record the cash payment request. Please try again."));
     } finally {
       setBusy(false);
     }
@@ -103,7 +134,7 @@ export default function InvoicePaymentPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="font-bold">Payment</h2>
-          <p className="text-sm text-[var(--color-text-secondary)]">Pay this invoice online or in cash.</p>
+          <p className="text-sm text-[var(--color-text-secondary)]">Pay online, from your available credit, or in cash.</p>
         </div>
         <span className="rounded-full bg-[var(--color-accent)]/10 px-3 py-1.5 text-sm font-bold capitalize">
           {payment.payment_state.replaceAll("_", " ")}
@@ -130,6 +161,18 @@ export default function InvoicePaymentPanel({
             <p key={cash.id} className="mt-1 text-[var(--color-text-secondary)]">
               {cash.currency} {cash.amount} · requested {cash.requested_at ? new Date(cash.requested_at).toLocaleString() : "recently"}.
               The invoice is only updated once a staff member confirms the cash was received.
+            </p>
+          ))}
+        </div>
+      )}
+
+      {payment.credit_applications.length > 0 && (
+        <div className="mt-4 rounded-xl border border-dashed p-3 text-sm" style={{ borderColor: "var(--color-border)" }}>
+          <p className="font-semibold">Credit applied</p>
+          {payment.credit_applications.map((entry) => (
+            <p key={entry.operation_reference} className="mt-1 text-[var(--color-text-secondary)]">
+              {entry.currency} {entry.amount} applied {entry.applied_at ? new Date(entry.applied_at).toLocaleString() : "recently"}
+              {entry.applied_by ? ` by ${entry.applied_by}` : ""}.
             </p>
           ))}
         </div>
@@ -172,7 +215,7 @@ export default function InvoicePaymentPanel({
             <fieldset className="mt-4 space-y-2">
               <legend className="text-sm font-semibold">Payment option</legend>
               <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3" style={{ borderColor: method === "online" ? "var(--color-accent)" : "var(--color-border)" }}>
-                <input type="radio" name="invoice-payment-method" value="online" checked={method === "online"} onChange={() => setMethod("online")} disabled={!payment.online_payment_available} className="mt-1" />
+                <input type="radio" name="invoice-payment-method" value="online" checked={method === "online"} onChange={() => chooseMethod("online")} disabled={!payment.online_payment_available} className="mt-1" />
                 <span>
                   <span className="block font-semibold">Pay online</span>
                   <span className="block text-sm text-[var(--color-text-secondary)]">
@@ -182,8 +225,27 @@ export default function InvoicePaymentPanel({
                   </span>
                 </span>
               </label>
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3" style={{ borderColor: method === "credit" ? "var(--color-accent)" : "var(--color-border)" }}>
+                <input
+                  type="radio"
+                  name="invoice-payment-method"
+                  value="credit"
+                  checked={method === "credit"}
+                  onChange={() => chooseMethod("credit")}
+                  disabled={!payment.wallet_available}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="block font-semibold">Use my credit</span>
+                  <span className="block text-sm text-[var(--color-text-secondary)]">
+                    {payment.wallet_available
+                      ? `Apply your available credit of ${payment.currency} ${payment.wallet_credit_available}. It is applied to this invoice immediately.`
+                      : `No available credit${Number(payment.wallet_credit_available) > 0 ? ` (${payment.currency} ${payment.wallet_credit_available} cannot cover a payment)` : ""}. Choose another option.`}
+                  </span>
+                </span>
+              </label>
               <label className="flex cursor-pointer items-start gap-3 rounded-xl border p-3" style={{ borderColor: method === "cash" ? "var(--color-accent)" : "var(--color-border)" }}>
-                <input type="radio" name="invoice-payment-method" value="cash" checked={method === "cash"} onChange={() => setMethod("cash")} className="mt-1" />
+                <input type="radio" name="invoice-payment-method" value="cash" checked={method === "cash"} onChange={() => chooseMethod("cash")} className="mt-1" />
                 <span>
                   <span className="block font-semibold">Pay cash</span>
                   <span className="block text-sm text-[var(--color-text-secondary)]">
@@ -214,7 +276,7 @@ export default function InvoicePaymentPanel({
 
             <div className="mt-4 flex flex-wrap gap-2">
               <button type="button" onClick={() => void submit()} disabled={busy} className="min-h-11 rounded-xl bg-[var(--color-accent)] px-5 font-bold text-white disabled:opacity-50">
-                {busy ? "Please wait…" : method === "online" ? "Continue to payment" : "Request cash payment"}
+                {busy ? "Please wait…" : method === "online" ? "Continue to payment" : method === "credit" ? "Apply credit" : "Request cash payment"}
               </button>
               <button type="button" onClick={() => setOpen(false)} disabled={busy} className="min-h-11 rounded-xl border px-4 font-semibold" style={{ borderColor: "var(--color-border)" }}>
                 Cancel

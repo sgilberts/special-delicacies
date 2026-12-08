@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, MessageSquare, Send } from "lucide-react";
 import customerApi from "@/lib/customerApi";
+import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import { verificationGate } from "@/lib/verificationGate";
+import InvoicePaymentPanel from "@/components/customer/InvoicePaymentPanel";
 import type { CateringDocument, CateringRequestRecord } from "@/types/api";
 
 function money(value: string | null | undefined): string {
@@ -94,30 +96,59 @@ export default function CustomerCateringDetailPage() {
   const [restricted, setRestricted] = useState(false);
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
+  const [acting, setActing] = useState<"" | "approve" | "decline">("");
   const [replyError, setReplyError] = useState("");
   const [notice, setNotice] = useState("");
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
+  // The catering dataset is refreshed by the account's real-time channel, so a
+  // staff message or status change reaches this open page without a reload.
+  const cateringList = useCustomerDataset<CateringRequestRecord[]>("catering");
+  const listUpdatedAt = cateringList.updatedAt;
+
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError("");
     setRestricted(false);
-
-    customerApi
-      .get<{ data: CateringRequestRecord }>(`/customer/catering/${encodeURIComponent(reference)}`)
-      .then((res) => { if (!cancelled) setRecord(res.data.data); })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        if (verificationGate(err)) { setRestricted(true); return; }
-        const status = (err as { response?: { status?: number } })?.response?.status;
-        setError(status === 404
-          ? "This catering request could not be found on your account."
-          : "We could not load this catering request. Please retry.");
-      })
-      .finally(() => { if (!cancelled) setLoading(false); });
-
-    return () => { cancelled = true; };
+    try {
+      const res = await customerApi.get<{ data: CateringRequestRecord }>(`/customer/catering/${encodeURIComponent(reference)}`);
+      setRecord(res.data.data);
+    } catch (err: unknown) {
+      if (verificationGate(err)) { setRestricted(true); return; }
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      setError(status === 404
+        ? "This catering request could not be found on your account."
+        : "We could not load this catering request. Please retry.");
+    } finally {
+      if (!silent) setLoading(false);
+    }
   }, [reference]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (listUpdatedAt) void load(true);
+  }, [listUpdatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function respond(action: "approve" | "decline") {
+    if (!record) return;
+    setActing(action);
+    setReplyError("");
+    setNotice("");
+    try {
+      const res = await customerApi.post<{ data: CateringRequestRecord }>(
+        `/customer/catering/${encodeURIComponent(record.reference)}/${action}`,
+      );
+      setRecord(res.data.data);
+      setNotice(action === "approve"
+        ? "Quotation approved. The restaurant will issue your invoice for payment."
+        : "Quotation declined. The restaurant has been told.");
+    } catch (err: unknown) {
+      const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      setReplyError(message || "Your decision could not be recorded. Please retry.");
+    } finally {
+      setActing("");
+    }
+  }
 
   async function sendReply(event: React.FormEvent) {
     event.preventDefault();
@@ -225,6 +256,37 @@ export default function CustomerCateringDetailPage() {
             )}
           </div>
 
+          {record.status === "quotation_issued" && record.quotation?.status === "issued" && (
+            <section className="pub-card space-y-3 p-5">
+              <h2 className="font-display text-lg font-extrabold text-[var(--color-text)]">
+                Quotation {record.quotation.document_number} awaits your decision
+              </h2>
+              <p className="text-sm text-[var(--color-text-secondary)]">
+                Approving moves your request to payment; the restaurant issues the invoice you pay.
+              </p>
+              {replyError && <p role="alert" className="text-sm text-[var(--color-danger)]">{replyError}</p>}
+              {notice && <p role="status" className="text-sm text-[var(--color-accent)]">{notice}</p>}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void respond("approve")}
+                  disabled={acting !== ""}
+                  className="btn-accent disabled:opacity-50"
+                >
+                  {acting === "approve" ? "Approving…" : "Approve quotation"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void respond("decline")}
+                  disabled={acting !== ""}
+                  className="btn-ghost !min-h-11 disabled:opacity-50"
+                >
+                  {acting === "decline" ? "Declining…" : "Decline quotation"}
+                </button>
+              </div>
+            </section>
+          )}
+
           {/* Clarification conversation */}
           <section className="pub-card space-y-4 p-5">
             <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-[var(--color-text)]">
@@ -282,6 +344,15 @@ export default function CustomerCateringDetailPage() {
 
           {record.quotation && <DocumentCard title="Quotation" document={record.quotation} />}
           {record.invoice && <DocumentCard title="Invoice" document={record.invoice} />}
+
+          {record.invoice?.invoice_payment && record.invoice.id && (
+            <InvoicePaymentPanel
+              invoiceId={record.invoice.id}
+              invoiceNumber={record.invoice.document_number}
+              payment={record.invoice.invoice_payment}
+              onChanged={() => load(true)}
+            />
+          )}
 
           {record.timeline.length > 0 && (
             <section className="pub-card space-y-3 p-5">

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import api from "@/lib/api";
+import { STAFF_NOTIFICATIONS_UPDATED_EVENT } from "@/lib/notifications";
 import { PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
 import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
 
@@ -88,6 +89,25 @@ export default function AdminCateringPage() {
 
   useEffect(() => {
     void load();
+  }, [load]);
+
+  // A customer reply reaches the desk as a staff notification over the socket.
+  // Refresh the list and the open request so the conversation is live.
+  const selectedRef = useRef<CateringRow | null>(null);
+  selectedRef.current = selected;
+
+  useEffect(() => {
+    const onStaffNotification = () => {
+      void load();
+      const current = selectedRef.current;
+      if (current) {
+        api.get<{ data: CateringRow }>(`/admin/catering/${current.id}`)
+          .then((response) => setSelected(response.data.data))
+          .catch(() => undefined);
+      }
+    };
+    window.addEventListener(STAFF_NOTIFICATIONS_UPDATED_EVENT, onStaffNotification);
+    return () => window.removeEventListener(STAFF_NOTIFICATIONS_UPDATED_EVENT, onStaffNotification);
   }, [load]);
 
   async function openDetail(row: CateringRow) {

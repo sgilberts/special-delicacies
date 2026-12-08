@@ -192,6 +192,8 @@ export interface CateringDocumentPayment {
 }
 
 export interface CateringDocument {
+  /** Present on an invoice the customer can pay from the catering page. */
+  id?: number;
   document_number: string;
   document_type: string;
   status: string;
@@ -213,6 +215,22 @@ export interface CateringDocument {
     outstanding_balance: string;
     payment_state: string;
     payments: CateringDocumentPayment[];
+  };
+  /** Canonical payment options and receipts for an issued invoice. */
+  invoice_payment?: {
+    currency: string;
+    invoice_total: string;
+    paid_amount: string;
+    outstanding_amount: string;
+    payment_state: "unpaid" | "partially_paid" | "fully_paid";
+    fully_paid: boolean;
+    can_pay: boolean;
+    online_payment_available: boolean;
+    wallet_credit_available: string;
+    wallet_available: boolean;
+    pending_cash: { id: number; transaction_reference: string; amount: string; currency: string; status: string; requested_at: string | null }[];
+    credit_applications: { operation_reference: string; amount: string; currency: string; reason: string; applied_by: string | null; applied_at: string | null }[];
+    payments: { transaction_reference: string; provider: string | null; payment_method: string; amount: string; currency: string; status: string; created_at: string | null; verified_at: string | null; received_at: string | null; confirmed_by: string | null }[];
   };
 }
 
