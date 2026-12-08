@@ -34,9 +34,20 @@ import {
   type CustomerProfileRecord,
 } from "@/lib/customerProfile";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
-import type { OrderRecord } from "@/types/api";
 
 type CustomerProfile = CustomerProfileRecord;
+
+/** Shape returned by `GET /customer/orders` (see CustomerController::orderRow). */
+type CustomerOrderRecord = {
+  id: number;
+  order_number: string;
+  order_type: string;
+  status: string;
+  payment_status: string;
+  total: string | number;
+  created_at: string;
+  items: Array<{ item_name: string; quantity: number }>;
+};
 
 type PortalAccess = { corporate: boolean; school: boolean };
 
@@ -48,7 +59,7 @@ export default function CustomerAccountPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const account = useCustomerAccount();
   const profileState = useCustomerDataset<CustomerProfile>("profile");
-  const ordersState = useCustomerDataset<OrderRecord[]>("orders");
+  const ordersState = useCustomerDataset<CustomerOrderRecord[]>("orders");
   const portalsState = useCustomerDataset<PortalAccess>("portals");
   const profile = profileState.data ?? null;
   const orders = ordersState.data ?? [];
@@ -210,6 +221,11 @@ export default function CustomerAccountPage() {
 
       <div className="sd-container grid gap-8 py-8 sm:py-10">
         {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
+        {profileState.status === "loading" && !profile && (
+          <p role="status" className="sd-panel flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
+            <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> Loading your account…
+          </p>
+        )}
         {profileState.error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">Your account details could not be refreshed.</p>}
 
         <nav aria-label="Account sections">
@@ -331,7 +347,7 @@ export default function CustomerAccountPage() {
                         <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{new Date(order.created_at).toLocaleString()}</p>
                       </div>
                       <div className="flex flex-col items-end gap-1.5">
-                        <p className="font-display text-lg font-bold tabular-nums">{formatCedis(order.total_amount)}</p>
+                        <p className="font-display text-lg font-bold tabular-nums">{formatCedis(order.total)}</p>
                         <span className="sd-chip px-2 py-0.5 text-[11px]">{statusMeta.label}</span>
                       </div>
                     </div>

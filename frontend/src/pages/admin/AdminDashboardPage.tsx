@@ -17,7 +17,7 @@ import {
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import type { OrderRecord } from "@/types/api";
-import { formatCedis, getOrderStatusMeta, getSpiceTileAccent } from "@/lib/hospitality";
+import { formatCedis, getSpiceTileAccent } from "@/lib/hospitality";
 import PageHeader from "@/components/public/PageHeader";
 import {
   CategorySalesBar,
