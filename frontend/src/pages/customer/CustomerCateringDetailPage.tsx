@@ -376,6 +376,7 @@ export default function CustomerCateringDetailPage() {
           )}
         </>
       )}
+      </div>
     </div>
   );
 }

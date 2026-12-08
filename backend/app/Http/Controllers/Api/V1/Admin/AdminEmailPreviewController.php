@@ -50,6 +50,7 @@ class AdminEmailPreviewController extends Controller
                 'categoryLabel' => 'Order',
                 'greetingName' => 'Kwame',
                 'actionUrl' => rtrim((string) $brand['website'], '/').'/account',
+                'actionLabel' => 'View in your account',
             ]],
             'reservation' => ['emails.notifications.reservation', [
                 'reservation' => new Reservation([

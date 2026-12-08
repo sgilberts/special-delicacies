@@ -323,8 +323,6 @@ export default function CustomerReservationDetailPage() {
                   </p>
                 </div>
                 <span className="sd-chip">{invoiceStateLabel(invoice.payment_state)}</span>
-                  {invoiceStateLabel(invoice.payment_state)}
-                </span>
               </div>
 
               {invoice.non_refundable_notice && (
@@ -458,6 +456,7 @@ export default function CustomerReservationDetailPage() {
           )}
         </section>
       )}
+      </div>
     </div>
   );
 }
