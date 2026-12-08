@@ -202,6 +202,34 @@ class CateringPaymentAndConfirmationTest extends TestCase
         $this->postJson('/api/v1/admin/catering/'.$request->id.'/confirm')->assertStatus(409);
     }
 
+    public function test_a_settled_invoice_stops_asking_the_customer_for_the_deposit(): void
+    {
+        [$customer, $staff, $request] = $this->approved();
+        $invoice = $request->invoice;
+
+        Sanctum::actingAs($customer);
+        $this->getJson('/api/v1/customer/catering/'.$request->reference)
+            ->assertOk()
+            ->assertJsonPath('data.next_step', 'Pay the deposit to confirm your event.');
+
+        Sanctum::actingAs($staff);
+        $payment = $this->invoicePayment($customer, '1200.00', 'CAT-SETTLED-'.Str::upper(Str::random(6)));
+        app(PaymentAllocationService::class)->allocate(
+            $payment->id,
+            [['commercial_document_id' => $invoice->id, 'amount' => '1200.00']],
+            'cat-settled-'.Str::random(8),
+            $staff
+        );
+
+        // The request still waits for the staff confirmation step, but the
+        // customer is no longer told to pay a settled invoice.
+        Sanctum::actingAs($customer);
+        $this->getJson('/api/v1/customer/catering/'.$request->reference)
+            ->assertOk()
+            ->assertJsonPath('data.status', CateringRequest::STATUS_AWAITING_PAYMENT)
+            ->assertJsonPath('data.next_step', 'Your invoice is paid in full. The restaurant will confirm your event shortly.');
+    }
+
     public function test_the_deposit_must_be_settled_even_when_another_amount_is_allocated(): void
     {
         [$customer, $staff, $request] = $this->approved();

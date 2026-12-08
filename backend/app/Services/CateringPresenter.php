@@ -83,6 +83,16 @@ class CateringPresenter
         $data['timeline'] = $timeline['events'];
         $data['next_step'] = $timeline['next_step'];
 
+        // A settled invoice must never keep asking the customer for the deposit.
+        // The request itself still waits for the staff confirmation step, so the
+        // status is left alone and only the instruction changes.
+        if (! $staff
+            && $catering->status === CateringRequest::STATUS_AWAITING_PAYMENT
+            && $catering->invoice
+            && $this->payments->invoiceOutstandingMinor($catering->invoice) === 0) {
+            $data['next_step'] = 'Your invoice is paid in full. The restaurant will confirm your event shortly.';
+        }
+
         if ($includeFinancials && $catering->invoice) {
             $data['payment_schedule'] = $this->schedules->summary($catering->invoice);
         }
