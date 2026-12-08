@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { Router, type Request, type Response } from "express";
 import { db, type OrderRecord, type ReservationRecord, type CateringRequestRecord } from "./store";
+import { presentCateringRequest, presentReservation } from "./presenters";
 
 export const apiRouter = Router();
 
@@ -289,20 +290,20 @@ apiRouter.post("/reservations", (req, res) => {
   };
 
   db.reservations.unshift(record);
-  return res.status(201).json({ success: true, message: "Reservation submitted.", data: record });
+  return res.status(201).json({ success: true, message: "Reservation submitted.", data: presentReservation(record) });
 });
 
 apiRouter.get("/reservations/:reference", (req, res) => {
   const record = db.reservations.find((r) => r.reference.toLowerCase() === req.params.reference.toLowerCase());
   if (!record) return res.status(404).json({ success: false, message: "Reservation not found." });
-  return res.json({ success: true, data: record });
+  return res.json({ success: true, data: presentReservation(record) });
 });
 
 apiRouter.post("/reservations/:reference/cancel", (req, res) => {
   const record = db.reservations.find((r) => r.reference.toLowerCase() === req.params.reference.toLowerCase());
   if (!record) return res.status(404).json({ success: false, message: "Reservation not found." });
   record.status = "cancelled";
-  return res.json({ success: true, message: "Reservation cancelled.", data: record });
+  return res.json({ success: true, message: "Reservation cancelled.", data: presentReservation(record) });
 });
 
 // ── Catering ──────────────────────────────────────────────────────────────────
@@ -560,7 +561,10 @@ apiRouter.get("/customer/orders", (req, res) => {
 apiRouter.get("/customer/reservations", (req, res) => {
   const c = requireCustomer(req, res);
   if (!c) return;
-  res.json({ success: true, data: db.reservations.filter((r) => r.customer_id === c.id || r.customer_email === c.email) });
+  const rows = db.reservations
+    .filter((r) => r.customer_id === c.id || r.customer_email === c.email)
+    .map(presentReservation);
+  res.json({ success: true, data: rows, meta: { current_page: 1, last_page: 1, total: rows.length } });
 });
 
 apiRouter.get("/customer/reservations/:reference", (req, res) => {
@@ -568,7 +572,17 @@ apiRouter.get("/customer/reservations/:reference", (req, res) => {
   if (!c) return;
   const record = db.reservations.find((r) => r.reference === req.params.reference);
   if (!record) return res.status(404).json({ success: false, message: "Reservation not found." });
-  return res.json({ success: true, data: record });
+  return res.json({ success: true, data: presentReservation(record) });
+});
+
+apiRouter.get("/customer/portals", (req, res) => {
+  const c = requireCustomer(req, res);
+  if (!c) return;
+  const categories = c.categories ?? [];
+  res.json({
+    success: true,
+    data: { corporate: categories.includes("corporate"), school: categories.includes("school") },
+  });
 });
 
 apiRouter.get("/customer/addresses", (req, res) => {
@@ -723,7 +737,20 @@ apiRouter.get("/customer/deposits", (_req, res) => {
 apiRouter.get("/customer/catering", (req, res) => {
   const c = requireCustomer(req, res);
   if (!c) return;
-  res.json({ success: true, data: db.cateringRequests });
+  const rows = db.cateringRequests
+    .filter((r) => r.customer_id === c.id || r.contact_email === c.email)
+    .map(presentCateringRequest);
+  res.json({ success: true, data: rows, meta: { current_page: 1, last_page: 1, total: rows.length } });
+});
+
+apiRouter.get("/customer/catering/:reference", (req, res) => {
+  const c = requireCustomer(req, res);
+  if (!c) return;
+  const record = db.cateringRequests.find(
+    (r) => r.reference === req.params.reference && (r.customer_id === c.id || r.contact_email === c.email),
+  );
+  if (!record) return res.status(404).json({ success: false, message: "Catering request not found." });
+  return res.json({ success: true, data: presentCateringRequest(record) });
 });
 
 apiRouter.get("/customer/documents", (_req, res) => {
@@ -881,7 +908,7 @@ apiRouter.get("/admin/seating-areas", (req, res) => {
 
 apiRouter.get("/admin/reservations", (req, res) => {
   if (!requireStaff(req, res)) return;
-  res.json({ success: true, data: db.reservations });
+  res.json({ success: true, data: db.reservations.map(presentReservation) });
 });
 
 apiRouter.patch("/admin/reservations/:id/status", (req, res) => {
@@ -889,7 +916,7 @@ apiRouter.patch("/admin/reservations/:id/status", (req, res) => {
   const r = db.reservations.find((item) => item.id === Number(req.params.id));
   if (!r) return res.status(404).json({ success: false, message: "Reservation not found." });
   if (req.body?.status) r.status = req.body.status;
-  return res.json({ success: true, data: r });
+  return res.json({ success: true, data: presentReservation(r) });
 });
 
 apiRouter.get("/admin/delivery-zones", (req, res) => {
