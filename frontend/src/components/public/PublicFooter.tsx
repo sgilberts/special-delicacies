@@ -23,9 +23,9 @@ export default function PublicFooter() {
 
   return (
     <footer
-      className="relative mt-auto border-t text-[#F5EFE6]"
+      className="public-footer relative mt-auto border-t text-[#F5EFE6]"
       style={{
-        background: "#1B1410",
+        background: "var(--brand-espresso)",
         borderColor: "var(--color-border)",
       }}
     >

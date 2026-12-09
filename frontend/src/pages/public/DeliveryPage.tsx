@@ -4,36 +4,39 @@ import { ArrowLeft, ChevronUp, Clock, Minus, Plus, ShoppingBag, Trash2, X } from
 import api from "@/lib/api";
 import ThemeToggle from "@/components/public/ThemeToggle";
 import { calculateBagSummary, formatCedis, resolveDishImage } from "@/lib/hospitality";
+import { ORDER_BAG_EVENT, readOrderBag, writeOrderBag, type OrderBagLine } from "@/lib/orderBag";
 import type { ApiResponse, MenuCategory, MenuItem } from "@/types/api";
-
-interface CartLine {
-  item: MenuItem;
-  quantity: number;
-}
-
-const CART_KEY = "sd_delivery_cart";
 
 export default function DeliveryPage() {
   const navigate = useNavigate();
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [activeCatId, setActiveCatId] = useState<number | "all">("all");
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [cart, setCart] = useState<CartLine[]>(() => {
-    try {
-      const saved = sessionStorage.getItem(CART_KEY);
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [cart, setCart] = useState<OrderBagLine[]>(readOrderBag);
 
   useEffect(() => {
     api.get<ApiResponse<MenuCategory[]>>("/menu").then((res) => setCategories(res.data?.data ?? [])).catch(() => undefined);
   }, []);
 
   useEffect(() => {
-    sessionStorage.setItem(CART_KEY, JSON.stringify(cart));
+    writeOrderBag(cart);
   }, [cart]);
+
+  // Keep the page in step when the header's bag pane edits the same bag.
+  useEffect(() => {
+    const sync = () => {
+      setCart((prev) => {
+        const next = readOrderBag();
+        return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
+      });
+    };
+    window.addEventListener(ORDER_BAG_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(ORDER_BAG_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   const add = (item: MenuItem) => {
     setCart((prev) => {

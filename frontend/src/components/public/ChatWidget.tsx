@@ -258,7 +258,7 @@ export default function ChatWidget() {
       <button
         onClick={() => setOpen((value) => !value)}
         aria-label={open ? "Close customer chat" : "Open customer chat"}
-        className={`fixed bottom-[4.65rem] right-3.5 z-30 h-11 w-11 place-items-center rounded-full text-white shadow-xl transition-transform hover:scale-105 md:bottom-6 md:right-6 md:h-13 md:w-13 ${
+        className={`fixed bottom-[5.9rem] right-3.5 z-30 h-11 w-11 place-items-center rounded-full text-white shadow-xl transition-transform hover:scale-105 md:bottom-6 md:right-6 md:h-13 md:w-13 ${
           hideTriggerOnMobile ? "hidden md:grid" : "grid"
         }`}
         style={{ background: "var(--gradient-sunset-spice)" }}

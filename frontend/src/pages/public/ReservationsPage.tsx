@@ -181,7 +181,7 @@ export default function ReservationsPage() {
 
   const bookingEnd = useMemo(() => addDuration(date, time, duration), [date, time, duration]);
   const endTime = bookingEnd.time;
-  const venueCapacity = config?.venue.capacity ?? config?.policy.venue_capacity ?? 0;
+  const venueCapacity = config?.venue?.capacity ?? config?.policy?.venue_capacity ?? 0;
 
   useEffect(() => {
     api.get<{ data: ReservationConfigResponse }>("/reservations/config")
@@ -191,16 +191,16 @@ export default function ReservationsPage() {
 
   useEffect(() => {
     setDuration((current) => {
-      const min = config?.policy.min_duration_minutes ?? 60;
-      const max = config?.policy.max_duration_minutes ?? 1440;
+      const min = config?.policy?.min_duration_minutes ?? 60;
+      const max = config?.policy?.max_duration_minutes ?? 1440;
       return Math.min(Math.max(current, min), max);
     });
   }, [config]);
 
   // The approved public selector offers every whole hour from 1 to 24 hours.
   const durationOptions = useMemo(() => {
-    const min = Math.max(60, Math.ceil((config?.policy.min_duration_minutes ?? 60) / 60) * 60);
-    const max = Math.min(1440, Math.floor((config?.policy.max_duration_minutes ?? 1440) / 60) * 60);
+    const min = Math.max(60, Math.ceil((config?.policy?.min_duration_minutes ?? 60) / 60) * 60);
+    const max = Math.min(1440, Math.floor((config?.policy?.max_duration_minutes ?? 1440) / 60) * 60);
     const options: number[] = [];
     for (let minutes = min; minutes <= max; minutes += 60) options.push(minutes);
     return options.length > 0 ? options : [60];
@@ -308,7 +308,7 @@ export default function ReservationsPage() {
   // carry customer-facing photography.
   const tableResources: SelectableResource[] = useMemo(() => {
     if (!availability) return [];
-    return availability.tables.map((table) => ({
+    return (availability.tables ?? []).map((table) => ({
       id: table.id,
       name: table.display_name || `Table ${table.table_number}`,
       description: table.seating_area ? `${table.seating_area} · Table ${table.table_number}` : `Table ${table.table_number}`,
@@ -321,14 +321,14 @@ export default function ReservationsPage() {
   const areaResources: SelectableResource[] = useMemo(() => {
     if (!config) return [];
     const availabilityById = new Map((availability?.areas ?? []).map((area) => [area.id, area.available]));
-    return config.areas.map((area) => ({
+    return (config.areas ?? []).map((area) => ({
       id: area.id,
       name: area.name,
       description: area.description,
       capacity: area.capacity,
       imageUrl: assetUrl(area.primary_image_url),
       available: availabilityById.get(area.id) ?? true,
-      meta: `${area.tables.length} table${area.tables.length === 1 ? "" : "s"}`,
+      meta: `${(area.tables ?? []).length} table${(area.tables ?? []).length === 1 ? "" : "s"}`,
     }));
   }, [config, availability]);
 
@@ -391,7 +391,7 @@ export default function ReservationsPage() {
       setError(`The whole venue seats up to ${venueCapacity} guests.`);
       return;
     }
-    if (tab === "whole_venue" && config?.venue.enabled === false) {
+    if (tab === "whole_venue" && config?.venue?.enabled === false) {
       setError("Whole-venue bookings are not currently open online.");
       return;
     }
@@ -512,7 +512,7 @@ export default function ReservationsPage() {
                 {TABS.map((item) => {
                   const Icon = item.icon;
                   const active = tab === item.id;
-                  const disabled = item.id === "whole_venue" && config?.venue.enabled === false;
+                  const disabled = item.id === "whole_venue" && config?.venue?.enabled === false;
                   return (
                     <button
                       key={item.id}
@@ -617,13 +617,13 @@ export default function ReservationsPage() {
               <div className="space-y-4">
                 <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/40 p-4 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-display text-sm font-extrabold text-[var(--color-text)]">{config?.venue.name || "Whole venue"}</p>
+                    <p className="font-display text-sm font-extrabold text-[var(--color-text)]">{config?.venue?.name || "Whole venue"}</p>
                     <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] px-2.5 py-0.5 text-[11px] font-bold tabular-nums">
                       <Users size={11} /> {venueCapacity > 0 ? `${venueCapacity} guests` : "Capacity not configured"}
                     </span>
                   </div>
                   <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
-                    {config?.venue.description || "Exclusive use of the restaurant for your event."}
+                    {config?.venue?.description || "Exclusive use of the restaurant for your event."}
                   </p>
                   {venueCapacity === 0 && (
                     <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">
@@ -688,7 +688,7 @@ export default function ReservationsPage() {
               <p className="text-xs leading-relaxed text-[var(--color-text-secondary)]">
                 Standard table and seating area bookings confirm immediately. Whole venue events are reviewed by our team before confirmation.
               </p>
-              {config?.policy.opening_hours && (
+              {config?.policy?.opening_hours && (
                 <p className="flex items-center gap-1.5 pt-1 text-[11px] font-semibold text-[var(--color-text-secondary)]">
                   <Clock size={12} /> Bookings accepted {config.policy.opening_hours.open}–{config.policy.opening_hours.close}
                 </p>

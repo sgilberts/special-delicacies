@@ -4,13 +4,13 @@
 :root {
   --brand-copper: #bd7048;
   --brand-gold: #d8aa65;
-  --brand-espresso: #2a1e17;
+  --brand-espresso: #302019;
 
   /* Core Theme Tokens (Synced with AccentProvider) */
-  --color-primary: #2a1e17;
+  --color-primary: #302019;
   --color-primary-hover: #3d2c22;
   --color-accent: #bd7048;
-  --color-accent-hover: #a65e39;
+  --color-accent-hover: #a95d38;
   --color-highlight: #d8aa65;
   --color-focus-ring: rgba(189, 112, 72, 0.35);
   --color-on-accent: #ffffff;
@@ -18,15 +18,15 @@
   /* Warm Alabaster Light Surfaces */
   --color-background: #faf7f2;
   --color-surface: #ffffff;
-  --color-surface-secondary: #f2ece3;
+  --color-surface-secondary: #f2ece4;
   --color-surface-elevated: #ffffff;
   --color-input-background: #ffffff;
-  --color-border: #e5dcd0;
-  --color-text: #1e1713;
-  --color-text-secondary: #685b51;
-  --text-h: #1e1713;
-  --border: #e5dcd0;
-  --social-bg: #f2ece3;
+  --color-border: #e8ded3;
+  --color-text: #302019;
+  --color-text-secondary: #76675e;
+  --text-h: #302019;
+  --border: #e8ded3;
+  --social-bg: #f2ece4;
   --accent: #bd7048;
   --accent-bg: rgba(189, 112, 72, 0.12);
   --accent-border: rgba(189, 112, 72, 0.32);
@@ -38,7 +38,9 @@
   --spice-ocean: #2ba6b8;
   --spice-plum: #8e5bd1;
   --spice-mango: #ff8a3d;
-  --gradient-sunset-spice: linear-gradient(135deg, var(--color-accent) 0%, var(--color-highlight) 100%);
+  /* Three-stop Sunset Spice ramp; the ends follow the accent tokens so the
+     AppearanceCustomizer's accent choice keeps flowing through the CTAs. */
+  --gradient-sunset-spice: linear-gradient(135deg, var(--color-accent) 0%, #e08a4f 50%, var(--color-highlight) 100%);
 
   /* Semantic Status Tokens */
   --color-success: #15803d;
@@ -46,30 +48,32 @@
   --color-danger: #dc2626;
   --color-receipt-read: #0284c7;
 
-  --shadow-sm: 0 1px 2px rgba(42, 30, 23, 0.05);
-  --shadow: 0 12px 28px -8px rgba(42, 30, 23, 0.09), 0 4px 10px -4px rgba(42, 30, 23, 0.04);
-  --shadow-lg: 0 22px 44px -12px rgba(42, 30, 23, 0.16);
+  --shadow-sm: 0 1px 2px rgba(48, 32, 25, 0.06);
+  --shadow: 0 12px 28px -8px rgba(48, 32, 25, 0.10), 0 4px 10px -4px rgba(48, 32, 25, 0.05);
+  --shadow-lg: 0 22px 44px -12px rgba(48, 32, 25, 0.14);
 }
 
 [data-resolved-theme="dark"] {
-  --color-primary: #f5efe6;
+  --brand-espresso: #191512;
+
+  --color-primary: #f5eee5;
   --color-primary-hover: #e5dcd0;
   --color-accent: #d58c63;
-  --color-accent-hover: #e09c75;
-  --color-highlight: #e3b873;
+  --color-accent-hover: #e5a17a;
+  --color-highlight: #d8aa65;
   --color-focus-ring: rgba(213, 140, 99, 0.4);
 
-  --color-background: #14110f;
-  --color-surface: #1e1916;
-  --color-surface-secondary: #28211c;
-  --color-surface-elevated: #2d251f;
-  --color-input-background: #181411;
-  --color-border: #382e27;
-  --color-text: #f5efe6;
-  --color-text-secondary: #b5a99e;
-  --text-h: #f5efe6;
-  --border: #382e27;
-  --social-bg: #28211c;
+  --color-background: #191512;
+  --color-surface: #29211c;
+  --color-surface-secondary: #352a23;
+  --color-surface-elevated: #2f2722;
+  --color-input-background: #211b17;
+  --color-border: #493a30;
+  --color-text: #f5eee5;
+  --color-text-secondary: #c5b5a8;
+  --text-h: #f5eee5;
+  --border: #493a30;
+  --social-bg: #352a23;
   --accent-bg: rgba(213, 140, 99, 0.16);
   --accent-border: rgba(213, 140, 99, 0.35);
 
@@ -87,14 +91,14 @@ html,
 body {
   background-color: var(--color-background);
   color: var(--color-text);
-  font-family: "DM Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: clip;
 }
 
 h1, h2, h3, h4, .font-display {
-  font-family: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  font-family: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
   letter-spacing: -0.02em;
 }
 
@@ -111,12 +115,20 @@ h1, h2, h3, h4, .font-display {
 
 .public-main {
   flex: 1;
-  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+  /* Clears the floating glass bottom navigation bar. */
+  padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 768px) {
   .public-main {
     padding-bottom: 0;
+  }
+}
+
+/* Keep the footer's last line clear of the floating glass bottom bar. */
+@media (max-width: 767px) {
+  .public-footer {
+    padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -131,7 +143,7 @@ h1, h2, h3, h4, .font-display {
   background: var(--gradient-sunset-spice);
   color: var(--color-on-accent);
   padding: 0.65rem 1.4rem;
-  font-family: "Plus Jakarta Sans", "DM Sans", sans-serif;
+  font-family: "Plus Jakarta Sans", "Inter", sans-serif;
   font-weight: 700;
   font-size: 0.875rem;
   text-decoration: none;
@@ -227,7 +239,7 @@ h1, h2, h3, h4, .font-display {
 
 .chat-widget-panel {
   right: 1rem;
-  bottom: 5.75rem;
+  bottom: 7rem;
   width: min(24.5rem, calc(100vw - 2rem));
   height: min(35rem, calc(var(--chat-viewport-height, 100vh) - 7.5rem));
 }
@@ -274,8 +286,8 @@ h1, h2, h3, h4, .font-display {
    palette, and no brand colour is hardcoded in a component.
    ============================================================ */
 :root {
-  --font-display: "Plus Jakarta Sans", "DM Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-body: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-body: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
 
   --brand-cream: #f5eee5;
   --brand-sage: #78866c;
@@ -315,7 +327,8 @@ h1, h2, h3, h4, .font-display {
   --radius-pill: 9999px;
 
   --content-width: 1440px;
-  --page-gutter: clamp(16px, 3vw, 24px);
+  /* Page gutters mirror the header/footer shell: 16px mobile, 24px tablet, 40px desktop. */
+  --page-gutter: 16px;
 
   --text-display-lg: 52px;
   --text-display-lg-mobile: 32px;
@@ -339,7 +352,7 @@ h1, h2, h3, h4, .font-display {
 }
 
 [data-resolved-theme="dark"] {
-  --color-on-primary: #14110f;
+  --color-on-primary: #191512;
 
   --color-console: #352a23;
   --color-console-text: #f5eee5;
@@ -408,6 +421,8 @@ h1, h2, h3, h4, .font-display {
   margin-inline: auto;
   padding-inline: var(--page-gutter);
 }
+@media (min-width: 768px) { :root { --page-gutter: 24px; } }
+@media (min-width: 1024px) { :root { --page-gutter: 40px; } }
 .sd-section { padding-block: clamp(40px, 7vw, var(--section-gap)); }
 .sd-section-tight { padding-block: clamp(24px, 4vw, 40px); }
 .sd-stack { display: flex; flex-direction: column; gap: var(--gutter-md); }
