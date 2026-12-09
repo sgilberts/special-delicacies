@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
-import { NavLink, Link } from "react-router-dom";
+import { NavLink, Link, useLocation } from "react-router-dom";
 import { Menu, ShoppingBag, Utensils } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import NotificationBell from "./NotificationBell";
+import OrderBagButton from "./OrderBagButton";
+import { useOrderBag } from "@/lib/orderBag";
 import { publicNavLinks } from "./publicNavLinks";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
@@ -18,13 +20,21 @@ import {
 interface PublicHeaderProps {
   /** Opens the shared mobile navigation drawer (owned by PublicLayout). */
   onOpenNav: () => void;
+  /** Opens the signed-in order bag pane (owned by PublicLayout). */
+  onOpenBag: () => void;
 }
 
-export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
+export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps) {
+  // Subscribing to the route re-renders the header on navigation, so signing
+  // in or out reveals the signed-in bag control without a reload.
+  useLocation();
   const { content } = useRestaurantContent();
   const logoUrl = assetUrl(content.restaurant_logo);
   const brandName = content.restaurant_name || "Special Delicacies";
   const [customer, setCustomer] = useState<CustomerProfileRecord | null>(() => readStoredCustomer());
+  const signedIn = Boolean(customerToken());
+  const { lines: bagLines } = useOrderBag();
+  const bagCount = bagLines.reduce((total, line) => total + line.quantity, 0);
 
   // Keep the Account control's avatar in step with the uploaded profile image.
   useEffect(() => {
@@ -107,6 +117,7 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
           </Link>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {signedIn && <OrderBagButton itemCount={bagCount} onClick={onOpenBag} />}
             <NotificationBell />
             <Link
               to="/account"
@@ -120,7 +131,6 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
             >
               <CustomerAvatar src={customer?.profile_photo_url} name={customer?.name} size="sm" className="border-0" />
             </Link>
-            <ThemeToggle />
             <button
               type="button"
               onClick={onOpenNav}
@@ -187,6 +197,7 @@ export default function PublicHeader({ onOpenNav }: PublicHeaderProps) {
           <div className="flex items-center gap-2.5 flex-shrink-0">
             <NotificationBell />
             <ThemeToggle />
+            {signedIn && <OrderBagButton itemCount={bagCount} onClick={onOpenBag} withLabel />}
             <Link
               to="/account"
               className="inline-flex min-h-10 items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3.5 text-sm font-semibold text-[var(--color-text)] hover:border-[var(--color-accent)] transition-colors no-underline"

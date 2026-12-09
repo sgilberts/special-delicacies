@@ -20,10 +20,10 @@ export default function MobileBottomNav({ onOpenMore }: MobileBottomNavProps) {
 
   return (
     <nav aria-label="Mobile navigation" className="sd-bottom-nav" data-public>
-      {items.map(({ to, label, icon: Icon, end }) => (
+      {items.map(({ to, label, bottomLabel, icon: Icon, end }) => (
         <NavLink key={to} to={to} end={end} className="sd-bottom-nav__item" aria-label={label}>
           <Icon size={21} strokeWidth={1.9} aria-hidden="true" />
-          <span>{label}</span>
+          <span>{bottomLabel ?? label}</span>
         </NavLink>
       ))}
       <button
