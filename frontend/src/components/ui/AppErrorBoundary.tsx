@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RefreshCw } from "lucide-react";
+import { remountApp } from "@/app/mountApp";
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
@@ -9,31 +10,32 @@ interface AppErrorBoundaryState {
   error: Error | null;
 }
 
-const RECOVERY_KEY = "sd.error-recovery";
-/** A reload may only be forced this often, so a repeat failure cannot loop. */
-const RECOVERY_WINDOW_MS = 20_000;
-
 /**
  * A DOM tree error means React's own record of the document no longer matches
  * what is actually there: something outside React (a translation feature, a
  * password manager or another extension) moved or removed a node React owns.
- * The tree cannot be repaired in place, so a fresh document is the only clean
- * recovery — and the page loads correctly again after one.
+ * The tree cannot be repaired in place, so only a brand-new tree can recover.
  */
 function isDomTreeError(error: Error): boolean {
   if (error.name === "NotFoundError") return true;
   return /removeChild|not a child of this node|insertBefore/i.test(error.message ?? "");
 }
 
-function claimRecovery(): boolean {
-  try {
-    const last = Number(window.sessionStorage.getItem(RECOVERY_KEY) ?? 0);
-    if (Date.now() - last < RECOVERY_WINDOW_MS) return false;
-    window.sessionStorage.setItem(RECOVERY_KEY, String(Date.now()));
-    return true;
-  } catch {
-    return false;
+/**
+ * Automatic rebuilds are limited to a short burst, so a persistent failure
+ * cannot rebuild in a loop while a one-off glitch later in the session can
+ * still recover on its own.
+ */
+const REMOUNT_BURST = 2;
+const REMOUNT_WINDOW_MS = 10_000;
+const automaticRemounts: number[] = [];
+
+function canRemountAutomatically(): boolean {
+  const now = Date.now();
+  while (automaticRemounts.length && now - automaticRemounts[0] > REMOUNT_WINDOW_MS) {
+    automaticRemounts.shift();
   }
+  return automaticRemounts.length < REMOUNT_BURST;
 }
 
 /**
@@ -44,7 +46,8 @@ function claimRecovery(): boolean {
  * error happens again, the reload is blank too. This boundary keeps a usable,
  * branded recovery screen in that spot, with a way to retry the render (the
  * usual cure for a transient failure, such as a chunk that failed to arrive)
- * or to reload the document.
+ * or to reload the document. A desynced document is rebuilt automatically
+ * instead of waiting for the visitor to reload into the same failure.
  *
  * The recovery screen is a fixed, opaque overlay rather than an inline block:
  * when React could not remove the previous tree, its leftover markup stays in
@@ -61,17 +64,22 @@ export default class AppErrorBoundary extends Component<AppErrorBoundaryProps, A
     // Keep the failure visible to the console / error tooling instead of hiding it.
     console.error("Unhandled application error", error, info.componentStack);
 
-    // A desynced document cannot be re-rendered in place; restore a clean one
-    // once, so the visitor lands on the working page instead of a broken half
-    // render. The guard keeps a persistent failure from reloading in a loop.
-    if (isDomTreeError(error) && claimRecovery()) {
-      window.location.reload();
-    }
+    // A desynced document cannot be re-rendered in place: rebuild the whole
+    // tree in a fresh container instead of reloading the page. A reload would
+    // run into the same external edit again, which is exactly how a visitor
+    // ends up stuck on this screen. The cap stops a persistent failure from
+    // rebuilding in a loop.
+    if (!isDomTreeError(error) || !canRemountAutomatically()) return;
+    automaticRemounts.push(Date.now());
+    // Out of the commit that raised the error, so React is not re-entered.
+    window.setTimeout(() => remountApp(), 0);
   }
 
   private retry = (): void => {
     if (this.state.error && isDomTreeError(this.state.error)) {
-      this.reload();
+      // A user-requested retry gets a fresh budget of automatic rebuilds.
+      automaticRemounts.length = 0;
+      remountApp();
       return;
     }
     this.setState({ error: null });
