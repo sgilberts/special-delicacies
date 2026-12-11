@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import CustomerDepositPanel from "@/components/account/CustomerDepositPanel";
 import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 export default function CustomerDepositsPage() {
   return (
@@ -18,10 +19,10 @@ export default function CustomerDepositsPage() {
           </Link>
         }
       />
-      <div className="sd-container space-y-6 py-8 sm:py-10">
+      <MotionPage className="sd-container space-y-6 py-8 sm:py-10">
         <CustomerCreditPanel />
         <CustomerDepositPanel />
-      </div>
+      </MotionPage>
     </div>
   );
 }

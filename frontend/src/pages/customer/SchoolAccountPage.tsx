@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, MapPin, Plus, UserPlus, Utensils } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 type SchoolProfile = {
   registration_reference: string | null;
@@ -166,7 +167,7 @@ export default function SchoolAccountPage() {
         }
       />
 
-      <div className="sd-container grid max-w-5xl gap-6 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-5xl gap-6 py-8 sm:py-10">
         {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
 
@@ -204,7 +205,7 @@ export default function SchoolAccountPage() {
             "Representative status updated.",
           )}
         />
-      </div>
+      </MotionPage>
     </div>
   );
 }

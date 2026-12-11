@@ -1,12 +1,14 @@
 import { useCallback, useState } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import PublicHeader from "./PublicHeader";
 import PublicFooter from "./PublicFooter";
 import MobileBottomNav from "./MobileBottomNav";
 import PublicNavDrawer from "./PublicNavDrawer";
 import OrderBagDrawer from "./OrderBagDrawer";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 export default function PublicLayout() {
+  const { pathname } = useLocation();
   // One drawer shared by the header button and the bottom bar's "More" action,
   // so both controls open the same navigation and neither can be decorative.
   const [navOpen, setNavOpen] = useState(false);
@@ -23,7 +25,9 @@ export default function PublicLayout() {
     <>
       <PublicHeader onOpenNav={openNav} onOpenBag={openBag} />
       <main className="public-main">
-        <Outlet />
+        <MotionPage key={pathname}>
+          <Outlet />
+        </MotionPage>
       </main>
       <PublicFooter />
       <MobileBottomNav onOpenMore={openNav} />

@@ -1,4 +1,4 @@
-﻿import type { ChangeEvent } from "react";
+import type { ChangeEvent } from "react";
 import { useTheme } from "../../app/providers/useTheme";
 import type { ThemeMode } from "../../app/providers/ThemeContext";
 
@@ -25,6 +25,7 @@ function ThemeSelector() {
         <option value="system">System</option>
         <option value="light">Light</option>
         <option value="dark">Dark</option>
+        <option value="high-contrast">High Contrast</option>
       </select>
     </div>
   );

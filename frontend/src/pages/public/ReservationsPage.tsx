@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
-  CalendarDays, CheckCircle2, Clock, Copy, ImageOff, LayoutGrid, Search, Store, Users, X,
+  CalendarDays, CheckCircle2, Clock, Copy, ImageOff, LayoutGrid, Radio, Search, Store, Users, X,
 } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
+import { MotionPage, SD_EASE_OUT } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { useReservationAvailabilityChannel } from "@/hooks/useReservationAvailabilityChannel";
 import CopyButton from "@/components/ui/CopyButton";
@@ -139,6 +141,7 @@ function statusBadge(status: string): string {
 
 export default function ReservationsPage() {
   const { content } = useRestaurantContent();
+  const reduce = useReducedMotion();
   const [config, setConfig] = useState<ReservationConfigResponse | null>(null);
   const [configError, setConfigError] = useState("");
   const [tab, setTab] = useState<Tab>("table");
@@ -155,12 +158,14 @@ export default function ReservationsPage() {
   const [selectedTableIds, setSelectedTableIds] = useState<number[]>([]);
   const [selectedAreaIds, setSelectedAreaIds] = useState<number[]>([]);
   const [preview, setPreview] = useState<SelectableResource | null>(null);
+  const [previewImageIndex, setPreviewImageIndex] = useState(0);
   const [previewImageError, setPreviewImageError] = useState(false);
 
   const [availability, setAvailability] = useState<AvailabilityResponse | null>(null);
   const [availabilityLoading, setAvailabilityLoading] = useState(false);
   const [availabilityError, setAvailabilityError] = useState("");
   const [availabilityVersion, setAvailabilityVersion] = useState(0);
+  const [liveSyncLabel, setLiveSyncLabel] = useState("Live availability synced");
 
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
   const [calendarDates, setCalendarDates] = useState<Record<string, { status: VenueDateStatus; booking_count: number }>>({});
@@ -233,6 +238,7 @@ export default function ReservationsPage() {
   // Another guest's booking refreshes this page in place. The event carries the
   // affected date only; a reconnect re-reads the current selection once.
   useReservationAvailabilityChannel((changedDate) => {
+    setLiveSyncLabel(`Synced ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
     if (tab === "whole_venue") {
       void loadVenueCalendar(calendarMonth);
       if (!changedDate || changedDate === venueDate) void loadVenueDay(venueDate);
@@ -321,15 +327,26 @@ export default function ReservationsPage() {
   const areaResources: SelectableResource[] = useMemo(() => {
     if (!config) return [];
     const availabilityById = new Map((availability?.areas ?? []).map((area) => [area.id, area.available]));
-    return (config.areas ?? []).map((area) => ({
-      id: area.id,
-      name: area.name,
-      description: area.description,
-      capacity: area.capacity,
-      imageUrl: assetUrl(area.primary_image_url),
-      available: availabilityById.get(area.id) ?? true,
-      meta: `${(area.tables ?? []).length} table${(area.tables ?? []).length === 1 ? "" : "s"}`,
-    }));
+    return (config.areas ?? []).map((area) => {
+      const galleryImages = Array.from(
+        new Set(
+          [
+            ...(area.images ?? []).map((img) => assetUrl(img.url)),
+            assetUrl(area.primary_image_url),
+          ].filter((url): url is string => Boolean(url)),
+        ),
+      );
+      return {
+        id: area.id,
+        name: area.name,
+        description: area.description,
+        capacity: area.capacity,
+        imageUrl: galleryImages[0] ?? null,
+        galleryImages,
+        available: availabilityById.get(area.id) ?? true,
+        meta: `${(area.tables ?? []).length} table${(area.tables ?? []).length === 1 ? "" : "s"}`,
+      };
+    });
   }, [config, availability]);
 
   const capacityById = useMemo(() => {
@@ -364,9 +381,21 @@ export default function ReservationsPage() {
   }
 
   function openPreview(item: SelectableResource) {
+    setPreviewImageIndex(0);
     setPreviewImageError(false);
     setPreview(item);
   }
+
+  useEffect(() => {
+    if (!preview) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPreview(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [preview]);
 
   function switchTab(next: Tab) {
     setTab(next);
@@ -458,7 +487,7 @@ export default function ReservationsPage() {
 
   if (confirmation) {
     return (
-      <div className="max-w-3xl mx-auto px-4 py-10 md:py-14">
+      <MotionPage className="max-w-3xl mx-auto px-4 py-10 md:py-14">
         <div className="pub-card p-6 md:p-9 space-y-5">
           <div className="flex items-center gap-3 text-emerald-700 dark:text-emerald-300">
             <CheckCircle2 size={26} />
@@ -485,17 +514,34 @@ export default function ReservationsPage() {
             <button type="button" className="btn-ghost" onClick={() => setConfirmation(null)}>Make Another Booking</button>
           </div>
         </div>
-      </div>
+      </MotionPage>
     );
   }
 
+  const previewPhotos = preview?.galleryImages?.length
+    ? preview.galleryImages
+    : preview?.imageUrl
+      ? [preview.imageUrl]
+      : [];
+  const activePreviewPhoto = previewPhotos[previewImageIndex] ?? null;
+
   return (
-    <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10 py-10 md:py-12">
-      <SectionHeading
-        eyebrow="Table & Venue Booking"
-        title="Make a Reservation"
-        subtitle={content.reservations_intro || "Reserve a dining table, book a seating area, or request exclusive whole-venue hosting."}
-      />
+    <MotionPage className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10 py-10 md:py-12">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <SectionHeading
+          eyebrow="Table & Venue Booking"
+          title="Make a Reservation"
+          subtitle={content.reservations_intro || "Reserve a dining table, book a seating area, or request exclusive whole-venue hosting."}
+        />
+        <span
+          className="inline-flex items-center gap-2 self-start md:self-auto rounded-full border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300"
+          aria-live="polite"
+        >
+          <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+          <Radio size={13} />
+          {liveSyncLabel}
+        </span>
+      </div>
 
       {configError && (
         <p role="alert" className="mt-6 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-300">{configError}</p>
@@ -735,62 +781,102 @@ export default function ReservationsPage() {
         </div>
       </div>
 
-      {preview && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label={`${preview.name} details`}>
-          <div className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-[var(--color-surface)] shadow-xl">
-            {/* Only seating areas carry photography; a table is a table record. */}
-            {tab === "seating_area" && (
-              preview.imageUrl && !previewImageError ? (
-                <img
-                  src={preview.imageUrl}
-                  alt={preview.name}
-                  className="h-56 w-full object-cover"
-                  onError={() => setPreviewImageError(true)}
-                />
-              ) : (
-                <div className="grid h-40 w-full place-items-center bg-[var(--color-surface-secondary)] text-center text-[var(--color-text-secondary)]">
-                  <div className="space-y-1">
-                    <ImageOff size={26} className="mx-auto" />
-                    <p className="text-[11px] font-semibold uppercase tracking-wider">
-                      {preview.imageUrl ? "Image unavailable" : "No photo provided"}
-                    </p>
-                  </div>
+      <AnimatePresence>
+        {preview && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label={`${preview.name} details`}>
+            <motion.div
+              initial={reduce ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={reduce ? undefined : { opacity: 0 }}
+              transition={{ duration: reduce ? 0 : 0.18 }}
+              className="fixed inset-0 bg-black/65 backdrop-blur-xs"
+              onClick={() => setPreview(null)}
+            />
+            <motion.div
+              initial={reduce ? false : { opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={reduce ? undefined : { opacity: 0, scale: 0.96, y: 12 }}
+              transition={{ duration: reduce ? 0 : 0.22, ease: SD_EASE_OUT }}
+              className="relative z-10 max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl"
+            >
+              {/* Only seating areas carry photography; a table is a table record. */}
+              {tab === "seating_area" && (
+                <div>
+                  {activePreviewPhoto && !previewImageError ? (
+                    <img
+                      src={activePreviewPhoto}
+                      alt={preview.name}
+                      className="h-56 w-full object-cover"
+                      onError={() => setPreviewImageError(true)}
+                    />
+                  ) : (
+                    <div className="grid h-44 w-full place-items-center bg-[var(--color-surface-secondary)] text-center text-[var(--color-text-secondary)]">
+                      <div className="space-y-1">
+                        <ImageOff size={26} className="mx-auto" />
+                        <p className="text-[11px] font-semibold uppercase tracking-wider">
+                          {activePreviewPhoto ? "Photo coming soon" : "Photo coming soon"}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                  {previewPhotos.length > 1 && (
+                    <div className="flex gap-2 overflow-x-auto border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 px-4 py-2.5">
+                      {previewPhotos.map((src, idx) => (
+                        <button
+                          key={`${src}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setPreviewImageIndex(idx);
+                            setPreviewImageError(false);
+                          }}
+                          aria-label={`View photo ${idx + 1}`}
+                          className={`h-12 w-16 shrink-0 overflow-hidden rounded-lg border-2 transition-all ${
+                            idx === previewImageIndex
+                              ? "border-[var(--color-accent)] shadow-xs"
+                              : "border-transparent opacity-70 hover:opacity-100"
+                          }`}
+                        >
+                          <img src={src} alt={`${preview.name} thumbnail ${idx + 1}`} className="h-full w-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )
-            )}
-            <button type="button" onClick={() => setPreview(null)} aria-label="Close preview" className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/60 text-white">
-              <X size={16} />
-            </button>
-            <div className="space-y-3 p-5">
-              <div className="flex items-start justify-between gap-3">
-                <h3 className="font-display text-lg font-extrabold text-[var(--color-text)]">{preview.name}</h3>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] px-2.5 py-0.5 text-xs font-bold tabular-nums">
-                  <Users size={12} /> {preview.capacity}
-                </span>
+              )}
+              <button type="button" onClick={() => setPreview(null)} aria-label="Close preview" className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-full bg-black/70 text-white border border-white/20">
+                <X size={16} />
+              </button>
+              <div className="space-y-3 p-5">
+                <div className="flex items-start justify-between gap-3">
+                  <h3 className="font-display text-lg font-extrabold text-[var(--color-text)]">{preview.name}</h3>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--color-border)] px-2.5 py-0.5 text-xs font-bold tabular-nums">
+                    <Users size={12} /> {preview.capacity}
+                  </span>
+                </div>
+                <p className="text-sm leading-relaxed text-[var(--color-text-secondary)]">{preview.description || "No description provided."}</p>
+                <p className="text-xs font-semibold text-[var(--color-text-secondary)]">
+                  {preview.available === false ? "Unavailable for the selected time." : "Available for the selected time."}
+                </p>
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={preview.available === false}
+                    onClick={() => { toggleSelection(preview.id); setPreview(null); }}
+                    className="btn-accent disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {selectedTableIds.includes(preview.id) || selectedAreaIds.includes(preview.id) ? "Remove selection" : "Select this option"}
+                  </button>
+                  <button type="button" onClick={() => setPreview(null)} className="btn-ghost">Back to selection</button>
+                </div>
               </div>
-              <p className="text-sm leading-relaxed text-[var(--color-text-secondary)]">{preview.description || "No description provided."}</p>
-              <p className="text-xs font-semibold text-[var(--color-text-secondary)]">
-                {preview.available === false ? "Unavailable for the selected time." : "Available for the selected time."}
-              </p>
-              <div className="flex flex-wrap gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={preview.available === false}
-                  onClick={() => { toggleSelection(preview.id); setPreview(null); }}
-                  className="btn-accent disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {selectedTableIds.includes(preview.id) || selectedAreaIds.includes(preview.id) ? "Remove selection" : "Select this option"}
-                </button>
-                <button type="button" onClick={() => setPreview(null)} className="btn-ghost">Back to selection</button>
-              </div>
-            </div>
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
 
       <p className="mt-8 flex items-center justify-center gap-1.5 text-center text-[11px] text-[var(--color-text-secondary)]">
         <Copy size={12} /> Keep your reservation reference safe — you will need it to check or manage this booking.
       </p>
-    </div>
+    </MotionPage>
   );
 }

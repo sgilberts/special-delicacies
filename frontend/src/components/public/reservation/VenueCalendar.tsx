@@ -1,4 +1,6 @@
+import { motion, useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { SD_SPRING } from "@/components/ui/MotionPrimitives";
 
 export type VenueDateStatus = "available" | "partially_booked" | "fully_booked";
 
@@ -44,6 +46,7 @@ export default function VenueCalendar({
   onSelect: (date: string) => void;
   loading: boolean;
 }) {
+  const reduce = useReducedMotion();
   const first = startOfMonth(month);
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const leading = (first.getDay() + 6) % 7; // Monday-first grid
@@ -100,10 +103,12 @@ export default function VenueCalendar({
                 ? "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300"
                 : "border-[var(--color-border)] text-[var(--color-text)]";
           return (
-            <button
+            <motion.button
               key={key}
               type="button"
               disabled={isPast}
+              whileTap={reduce || isPast ? undefined : { scale: 0.93 }}
+              transition={SD_SPRING}
               onClick={() => onSelect(key)}
               aria-pressed={isSelected}
               aria-label={`${date.toLocaleDateString()}${status ? ` — ${status.replace(/_/g, " ")}` : ""}`}
@@ -120,7 +125,7 @@ export default function VenueCalendar({
               {status === "fully_booked" && (
                 <span className="absolute inset-x-0 bottom-1 mx-auto h-1 w-1 rounded-full bg-rose-500" />
               )}
-            </button>
+            </motion.button>
           );
         })}
       </div>

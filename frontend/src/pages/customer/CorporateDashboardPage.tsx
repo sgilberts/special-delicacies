@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, Building2, FileText, ShoppingBag } from "lucide-react";
 import customerApi, { clearCustomerSession } from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 
 type Organisation = {
   id: number;
@@ -77,7 +78,7 @@ export default function CorporateDashboardPage() {
         }
       />
 
-      <div className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
         {error && (
           <div role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
             <p>{error.message}</p>
@@ -101,7 +102,8 @@ export default function CorporateDashboardPage() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           {organisations.map((organisation) => (
-            <section key={organisation.id} className="sd-panel flex flex-col gap-4">
+            <MotionCard key={organisation.id}>
+              <section className="sd-panel flex flex-col gap-4 h-full">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="sd-headline-md">{organisation.name}</h2>
@@ -138,7 +140,8 @@ export default function CorporateDashboardPage() {
                 )}
                 <Link to={`/account/organisations/${organisation.id}/contracts`} className="sd-btn sd-btn--ghost sd-btn--sm">Contracts</Link>
               </div>
-            </section>
+              </section>
+            </MotionCard>
           ))}
         </div>
         {error?.kind === "network" && (
@@ -146,7 +149,7 @@ export default function CorporateDashboardPage() {
             Try again
           </button>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

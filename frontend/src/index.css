@@ -1,19 +1,21 @@
 @import "tailwindcss";
 @custom-variant dark (&:where([data-resolved-theme="dark"], [data-resolved-theme="dark"] *));
+@custom-variant high-contrast (&:where([data-resolved-theme="high-contrast"], [data-resolved-theme="high-contrast"] *));
 
 :root {
   --brand-copper: #bd7048;
   --brand-gold: #d8aa65;
-  --brand-espresso: #302019;
+  --brand-espresso: #2a1e17;
 
-  /* Core Theme Tokens (Synced with AccentProvider) */
-  --color-primary: #302019;
+  /* Core Theme Tokens (Synced with AccentProvider & DESIGN.md) */
+  --color-primary: #2a1e17;
   --color-primary-hover: #3d2c22;
   --color-accent: #bd7048;
   --color-accent-hover: #a95d38;
   --color-highlight: #d8aa65;
   --color-focus-ring: rgba(189, 112, 72, 0.35);
-  --color-on-accent: #ffffff;
+  --color-on-accent: #1f1916;
+  --sd-accent: var(--color-accent);
 
   /* Warm Alabaster Light Surfaces */
   --color-background: #faf7f2;
@@ -22,9 +24,9 @@
   --color-surface-elevated: #ffffff;
   --color-input-background: #ffffff;
   --color-border: #e8ded3;
-  --color-text: #302019;
-  --color-text-secondary: #76675e;
-  --text-h: #302019;
+  --color-text: #1f1916;
+  --color-text-secondary: #685c53;
+  --text-h: #1f1916;
   --border: #e8ded3;
   --social-bg: #f2ece4;
   --accent: #bd7048;
@@ -41,6 +43,7 @@
   /* Three-stop Sunset Spice ramp; the ends follow the accent tokens so the
      AppearanceCustomizer's accent choice keeps flowing through the CTAs. */
   --gradient-sunset-spice: linear-gradient(135deg, var(--color-accent) 0%, #e08a4f 50%, var(--color-highlight) 100%);
+  --sd-sunset: var(--gradient-sunset-spice);
 
   /* Semantic Status Tokens */
   --color-success: #15803d;
@@ -48,32 +51,33 @@
   --color-danger: #dc2626;
   --color-receipt-read: #0284c7;
 
-  --shadow-sm: 0 1px 2px rgba(48, 32, 25, 0.06);
-  --shadow: 0 12px 28px -8px rgba(48, 32, 25, 0.10), 0 4px 10px -4px rgba(48, 32, 25, 0.05);
-  --shadow-lg: 0 22px 44px -12px rgba(48, 32, 25, 0.14);
+  --shadow-sm: 0 1px 2px rgba(42, 30, 23, 0.06);
+  --shadow: 0 10px 30px -10px rgba(42, 30, 23, 0.08), 0 4px 10px -4px rgba(42, 30, 23, 0.05);
+  --shadow-lg: 0 22px 44px -12px rgba(42, 30, 23, 0.14);
 }
 
 [data-resolved-theme="dark"] {
-  --brand-espresso: #191512;
+  --brand-espresso: #14110f;
 
-  --color-primary: #f5eee5;
+  --color-primary: #f2ede6;
   --color-primary-hover: #e5dcd0;
   --color-accent: #d58c63;
   --color-accent-hover: #e5a17a;
   --color-highlight: #d8aa65;
   --color-focus-ring: rgba(213, 140, 99, 0.4);
+  --color-on-accent: #14110f;
 
-  --color-background: #191512;
-  --color-surface: #29211c;
-  --color-surface-secondary: #352a23;
-  --color-surface-elevated: #2f2722;
-  --color-input-background: #211b17;
-  --color-border: #493a30;
-  --color-text: #f5eee5;
-  --color-text-secondary: #c5b5a8;
-  --text-h: #f5eee5;
-  --border: #493a30;
-  --social-bg: #352a23;
+  --color-background: #14110f;
+  --color-surface: #1d1815;
+  --color-surface-secondary: #28211d;
+  --color-surface-elevated: #241e1a;
+  --color-input-background: #171310;
+  --color-border: #362d27;
+  --color-text: #f5f0ea;
+  --color-text-secondary: #b4a89e;
+  --text-h: #f5f0ea;
+  --border: #362d27;
+  --social-bg: #28211d;
   --accent-bg: rgba(213, 140, 99, 0.16);
   --accent-border: rgba(213, 140, 99, 0.35);
 
@@ -82,9 +86,48 @@
   --color-danger: #f87171;
   --color-receipt-read: #38bdf8;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow: 0 14px 32px -8px rgba(0, 0, 0, 0.52);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow: 0 14px 32px -8px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.65);
+}
+
+[data-resolved-theme="high-contrast"] {
+  --brand-espresso: #050505;
+
+  --color-primary: #ffe17d;
+  --color-primary-hover: #fff0b3;
+  --color-accent: #ff9e5e;
+  --color-accent-hover: #ffb885;
+  --color-highlight: #ffe17d;
+  --color-focus-ring: #ffe17d;
+  --color-on-primary: #050505;
+  --color-on-accent: #050505;
+
+  --color-background: #050505;
+  --color-surface: #0e0e0e;
+  --color-surface-secondary: #1a1a1a;
+  --color-surface-elevated: #141414;
+  --color-input-background: #000000;
+  --color-border: #ffffff;
+  --color-text: #ffffff;
+  --color-text-secondary: #e5e5e5;
+  --text-h: #ffffff;
+  --border: #ffffff;
+  --social-bg: #1a1a1a;
+  --accent-bg: rgba(255, 158, 94, 0.22);
+  --accent-border: #ffffff;
+
+  --gradient-sunset-spice: linear-gradient(135deg, #ff9e5e 0%, #ffe17d 100%);
+
+  --color-success: #5eead4;
+  --color-warning: #ffe17d;
+  --color-danger: #fca5a5;
+  --color-receipt-read: #93c5fd;
+
+  --shadow-sm: none;
+  --shadow: none;
+  --shadow-lg: none;
+  --shadow-md: none;
 }
 
 html,
@@ -913,8 +956,47 @@ h1, h2, h3, h4, .font-display {
 :root[data-resolved-theme="dark"] .bg-\[var\(--color-primary\)\] {
   color: var(--color-on-primary);
 }
-:root[data-resolved-theme="dark"] .bg-\[var\(--color-primary\)\] .text-white {
+:root[data-resolved-theme="dark"] .bg-\[var\(--color-primary\)\] .text-white,
+:root[data-resolved-theme="high-contrast"] .bg-\[var\(--color-primary\)\] .text-white {
   color: var(--color-on-primary) !important;
+}
+
+/* High Contrast mode structural overrides: crisp 2px borders, solid opaque
+   surfaces (no backdrop-blur translucency), and high-visibility focus rings. */
+:root[data-resolved-theme="high-contrast"] .sd-card,
+:root[data-resolved-theme="high-contrast"] .sd-panel,
+:root[data-resolved-theme="high-contrast"] .sd-inset,
+:root[data-resolved-theme="high-contrast"] .sd-input,
+:root[data-resolved-theme="high-contrast"] .sd-select,
+:root[data-resolved-theme="high-contrast"] .sd-textarea,
+:root[data-resolved-theme="high-contrast"] .sd-btn--secondary,
+:root[data-resolved-theme="high-contrast"] .sd-chip,
+:root[data-resolved-theme="high-contrast"] .pub-card,
+:root[data-resolved-theme="high-contrast"] .pub-input,
+:root[data-resolved-theme="high-contrast"] .btn-ghost {
+  border-width: 2px;
+  border-color: #ffffff;
+}
+
+:root[data-resolved-theme="high-contrast"] .sd-glass,
+:root[data-resolved-theme="high-contrast"] .sd-glass-bar,
+:root[data-resolved-theme="high-contrast"] .sd-bottom-nav {
+  background: #0e0e0e !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  border-color: #ffffff !important;
+  border-width: 2px;
+}
+
+:root[data-resolved-theme="high-contrast"] .sd-overlay {
+  background: rgba(0, 0, 0, 0.82);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+:root[data-resolved-theme="high-contrast"] *:focus-visible {
+  outline: 2px solid #ffe17d !important;
+  outline-offset: 2px;
 }
 
 /* Component classes live outside Tailwind's utility layer, so the

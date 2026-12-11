@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { PackageSearch, Search } from "lucide-react";
+import { ArrowLeft, PackageSearch, Search } from "lucide-react";
 import TrackingTimeline from "@/components/customer/TrackingTimeline";
 import CopyButton from "@/components/ui/CopyButton";
 import ThemeToggle from "@/components/public/ThemeToggle";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 import api from "@/lib/api";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import type { TrackingTimelineEvent } from "@/types/tracking";
@@ -77,19 +78,24 @@ export default function OrderTrackingPage() {
       : null;
 
   return (
-    <div className="min-h-screen bg-[var(--color-background)] px-4 py-8 md:py-12">
-      <div className="max-w-3xl mx-auto space-y-6">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-xl text-white" style={{ background: "var(--gradient-sunset-spice)" }}>
-              <PackageSearch size={19} />
-            </span>
-            <h1 className="font-display text-2xl font-extrabold text-[var(--color-text)]">Track Your Order</h1>
-          </div>
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <Link to="/" className="btn-ghost text-sm">Home</Link>
-          </div>
+    <div className="min-h-screen bg-[var(--color-background)]">
+      <header className="sd-glass-bar sticky top-0 z-30 border-b border-[var(--color-border)] px-4 md:px-8 h-16 flex items-center justify-between gap-3">
+        <Link to="/" className="inline-flex items-center gap-2 text-sm font-bold text-[var(--color-text)] no-underline hover:text-[var(--color-accent)]">
+          <ArrowLeft size={16} /> Home
+        </Link>
+        <div className="flex items-center gap-2">
+          <span className="grid h-8 w-8 place-items-center rounded-lg text-white" style={{ background: "var(--gradient-sunset-spice)" }}>
+            <PackageSearch size={16} />
+          </span>
+          <span className="font-display text-sm font-extrabold text-[var(--color-text)]">Track Order</span>
+        </div>
+        <ThemeToggle />
+      </header>
+
+      <MotionPage className="max-w-3xl mx-auto px-4 py-8 md:py-10 space-y-6">
+        <div>
+          <h1 className="font-display text-2xl font-extrabold text-[var(--color-text)]">Track Your Order</h1>
+          <p className="mt-1 text-sm text-[var(--color-text-secondary)]">Live kitchen, rider, and fulfilment status.</p>
         </div>
 
         <form onSubmit={submit} className="flex flex-col sm:flex-row gap-2.5">
@@ -165,7 +171,7 @@ export default function OrderTrackingPage() {
             </div>
           </div>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

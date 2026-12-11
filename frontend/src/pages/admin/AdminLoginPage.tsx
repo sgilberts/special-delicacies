@@ -1,17 +1,21 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, LoaderCircle, Lock, ShieldCheck, UtensilsCrossed } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 import type { ApiResponse, AuthUser } from "@/types/api";
+import AuthShell from "@/components/auth/AuthShell";
 import PasswordInput from "@/components/ui/PasswordInput";
+import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 
 export default function AdminLoginPage() {
   const { login } = useAuth();
   const { content } = useRestaurantContent();
   const brandLogo = assetUrl(content.restaurant_logo);
+  const reduce = useReducedMotion();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || "/admin";
@@ -45,8 +49,14 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-[var(--color-background)] px-4 py-10 text-[var(--color-text)]">
-      <div className="w-full max-w-4xl overflow-hidden rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-lg)] grid lg:grid-cols-12">
+    <AuthShell
+      backTo="/"
+      backLabel="Public site"
+      brandName={content.restaurant_name || "Special Delicacies"}
+      brandLogo={content.restaurant_logo}
+    >
+      <MotionPage className="relative flex min-h-[calc(100vh-64px)] items-center justify-center px-4 py-10 text-[var(--color-text)]">
+        <div className="auth-card w-full max-w-4xl overflow-hidden rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-lg)] grid lg:grid-cols-12">
         {/* Left Branded Hospitality Panel */}
         <div className="relative hidden lg:col-span-5 lg:flex lg:flex-col lg:justify-between overflow-hidden bg-[#14110F] p-8 text-[#FAF7F2]">
           <img
@@ -145,14 +155,17 @@ export default function AdminLoginPage() {
               />
             </div>
 
-            <button
+            <motion.button
               type="submit"
               disabled={busy}
+              whileHover={reduce || busy ? undefined : { y: -1 }}
+              whileTap={reduce || busy ? undefined : { scale: 0.98 }}
+              transition={SD_SPRING}
               className="btn-accent flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold disabled:opacity-50"
             >
               {busy && <LoaderCircle className="h-4 w-4 animate-spin" />}
               {busy ? "Signing in..." : "Sign In to Console"}
-            </button>
+            </motion.button>
           </form>
 
           <div className="mt-5 flex items-center justify-between">
@@ -166,6 +179,7 @@ export default function AdminLoginPage() {
           </div>
         </div>
       </div>
-    </div>
+      </MotionPage>
+    </AuthShell>
   );
 }

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Users } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 type Organisation = { id: number; reference: string; name: string; type: "corporate" | "school"; description: string | null; business_email: string | null; business_phone: string | null; address: string | null; status: "active" | "suspended"; role: "owner" | "administrator" | "manager" | "member" };
 type Member = { id: number; customer: { id: number; name: string; email: string | null; phone: string }; role: string; status: string; permissions?: string[]; joined_at: string | null; approved_at: string | null };
@@ -132,7 +133,7 @@ export default function OrganisationDetailPage() {
         }
       />
 
-      <div className="sd-container grid max-w-5xl gap-7 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-5xl gap-7 py-8 sm:py-10">
         {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">{error}</p>}
 
@@ -261,7 +262,7 @@ export default function OrganisationDetailPage() {
             </div>
           </section>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

@@ -48,6 +48,22 @@ export function useOrderBag() {
     };
   }, []);
 
+  const addItem = useCallback((item: MenuItem, delta = 1) => {
+    const current = readOrderBag();
+    const existing = current.find((line) => line.item.id === item.id);
+    if (existing) {
+      writeOrderBag(
+        current
+          .map((line) => (line.item.id === item.id ? { ...line, quantity: line.quantity + delta } : line))
+          .filter((line) => line.quantity > 0),
+      );
+      return;
+    }
+    if (delta > 0) {
+      writeOrderBag([...current, { item, quantity: delta }]);
+    }
+  }, []);
+
   const updateQuantity = useCallback((itemId: number, delta: number) => {
     writeOrderBag(
       readOrderBag()
@@ -62,5 +78,5 @@ export function useOrderBag() {
 
   const clear = useCallback(() => writeOrderBag([]), []);
 
-  return { lines, updateQuantity, removeLine, clear };
+  return { lines, addItem, updateQuantity, removeLine, clear };
 }

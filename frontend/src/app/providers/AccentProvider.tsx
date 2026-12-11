@@ -21,6 +21,7 @@ const APPLIED_PROPERTIES = [
   "--accent",
   "--accent-bg",
   "--accent-border",
+  "--sd-accent",
 ] as const;
 
 function readStoredAccent(): string {
@@ -132,6 +133,7 @@ export function AccentProvider({ children }: { children: ReactNode }) {
     root.style.setProperty("--accent", tokens.accent);
     root.style.setProperty("--accent-bg", tokens.accentBg);
     root.style.setProperty("--accent-border", tokens.accentBorder);
+    root.style.setProperty("--sd-accent", tokens.accent);
   }, [effectiveAccent, resolvedTheme]);
 
   // Keep tabs open side by side in agreement.

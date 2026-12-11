@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { Grid2X2, LayoutDashboard, MessageCircle, MoreHorizontal, ShoppingBag, X } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import type { NavSection } from "./adminNavigation";
+import { SD_EASE_OUT, useSwipeDismiss } from "@/components/ui/MotionPrimitives";
 
 interface AdminMobileNavProps {
   sections: NavSection[];
@@ -43,6 +45,8 @@ export default function AdminMobileNav({ sections }: AdminMobileNavProps) {
   const chat = allItems.find((item) => item.to === "/admin/chat");
 
   const close = useCallback(() => setOpen(false), []);
+  const reduce = useReducedMotion();
+  const onDragEnd = useSwipeDismiss("y", close);
 
   return (
     <>
@@ -79,10 +83,17 @@ export default function AdminMobileNav({ sections }: AdminMobileNavProps) {
 
       {open && (
         <div className="sd-overlay lg:hidden" role="presentation" onClick={close}>
-          <div
+          <motion.div
             role="dialog"
             aria-modal="true"
             aria-label="All admin destinations"
+            initial={reduce ? false : { y: 40, opacity: 0.9 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={reduce ? { duration: 0 } : { duration: 0.24, ease: SD_EASE_OUT }}
+            drag={reduce ? false : "y"}
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0, bottom: 0.25 }}
+            onDragEnd={onDragEnd}
             className="sd-sheet max-h-[88dvh]"
             onClick={(event) => event.stopPropagation()}
           >
@@ -131,7 +142,7 @@ export default function AdminMobileNav({ sections }: AdminMobileNavProps) {
                 </div>
               ))}
             </div>
-          </div>
+          </motion.div>
         </div>
       )}
     </>

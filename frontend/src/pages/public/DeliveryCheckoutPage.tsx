@@ -1,16 +1,36 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, CreditCard, MapPin, Truck } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
+import { ArrowLeft, CheckCircle2, CreditCard, MapPin, ShieldCheck, Truck } from "lucide-react";
 import api from "@/lib/api";
+import customerApi from "@/lib/customerApi";
 import ThemeToggle from "@/components/public/ThemeToggle";
+import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import { calculateBagSummary, formatCedis } from "@/lib/hospitality";
 import type { ApiResponse, DeliveryZone, MenuItem } from "@/types/api";
 
 interface CartLine { item: MenuItem; quantity: number }
 
+interface SavedAddressSummary {
+  id: number;
+  label: string;
+  contact_name: string;
+  contact_phone: string;
+  delivery_zone_id: number | null;
+  address_line: string;
+  city: string;
+  area: string | null;
+  delivery_instructions: string | null;
+  is_default: boolean;
+  is_active: boolean;
+}
+
 export default function DeliveryCheckoutPage() {
   const navigate = useNavigate();
+  const reduce = useReducedMotion();
   const [zones, setZones] = useState<DeliveryZone[]>([]);
+  const [savedAddresses, setSavedAddresses] = useState<SavedAddressSummary[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState<string>("");
   const [cart] = useState<CartLine[]>(() => {
     try {
       return JSON.parse(sessionStorage.getItem("sd_delivery_cart") || "[]");
@@ -32,16 +52,58 @@ export default function DeliveryCheckoutPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  const applySavedAddress = (saved: SavedAddressSummary) => {
+    setSelectedAddressId(String(saved.id));
+    if (saved.contact_name) setName(saved.contact_name);
+    if (saved.contact_phone) setPhone(saved.contact_phone);
+    if (saved.delivery_zone_id) setZoneId(String(saved.delivery_zone_id));
+    const formattedAddress = [saved.address_line, saved.area, saved.city].filter(Boolean).join(", ");
+    if (formattedAddress) setAddress(formattedAddress);
+    if (saved.delivery_instructions) setNotes(saved.delivery_instructions);
+  };
+
   useEffect(() => {
     api.get<ApiResponse<DeliveryZone[]>>("/delivery-zones").then((res) => {
       const list = res.data?.data ?? [];
       setZones(list);
-      if (list[0]) setZoneId(String(list[0].id));
+      setZoneId((prev) => prev || (list[0] ? String(list[0].id) : ""));
     }).catch(() => undefined);
     api
       .get<ApiResponse<{ online_payment_enabled: boolean }>>("/payment-options")
       .then((res) => setOnlineEnabled(Boolean(res.data.data?.online_payment_enabled)))
       .catch(() => undefined);
+
+    // Optional prefill for signed-in customers without triggering 401 errors for guests.
+    const customerToken =
+      sessionStorage.getItem("special_delicacies_customer_token") ||
+      localStorage.getItem("special_delicacies_customer_token");
+    if (customerToken) {
+      try {
+        const rawCustomer =
+          sessionStorage.getItem("special_delicacies_customer") ||
+          localStorage.getItem("special_delicacies_customer");
+        if (rawCustomer) {
+          const parsed = JSON.parse(rawCustomer) as { name?: string; phone?: string; email?: string | null };
+          if (parsed.name) setName((prev) => prev || parsed.name || "");
+          if (parsed.phone) setPhone((prev) => prev || parsed.phone || "");
+          if (parsed.email) setEmail((prev) => prev || parsed.email || "");
+        }
+      } catch {
+        // Ignore malformed local customer cache.
+      }
+
+      customerApi
+        .get<{ data: SavedAddressSummary[] }>("/customer/addresses")
+        .then((res) => {
+          const active = (res.data?.data ?? []).filter((entry) => entry.is_active !== false);
+          setSavedAddresses(active);
+          const preferred = active.find((entry) => entry.is_default) ?? active[0];
+          if (preferred) {
+            applySavedAddress(preferred);
+          }
+        })
+        .catch(() => undefined);
+    }
   }, []);
 
   const selectedZone = zones.find((z) => String(z.id) === zoneId);
@@ -97,18 +159,15 @@ export default function DeliveryCheckoutPage() {
 
   return (
     <div className="min-h-screen bg-[var(--color-background)]">
-      <header
-        className="sticky top-0 z-30 border-b border-[var(--color-border)] backdrop-blur-md px-4 md:px-8 h-16 flex items-center justify-between"
-        style={{ background: "color-mix(in srgb, var(--color-surface) 90%, transparent)" }}
-      >
+      <header className="sd-glass-bar sticky top-0 z-30 border-b border-[var(--color-border)] px-4 md:px-8 h-16 flex items-center justify-between gap-3">
         <Link to="/delivery" className="inline-flex items-center gap-2 text-sm font-bold text-[var(--color-text)] no-underline hover:text-[var(--color-accent)]">
           <ArrowLeft size={16} /> Edit Bag
         </Link>
-        <span className="font-display text-sm font-extrabold text-[var(--color-accent)]">Delivery Checkout</span>
+        <span className="font-display text-sm font-extrabold text-[var(--color-accent)] truncate">Delivery Checkout</span>
         <ThemeToggle />
       </header>
 
-      <div className="max-w-5xl mx-auto px-4 py-8 md:py-10 grid grid-cols-1 md:grid-cols-3 gap-7">
+      <MotionPage className="max-w-5xl mx-auto px-4 py-8 md:py-10 grid grid-cols-1 md:grid-cols-3 gap-7">
         <form onSubmit={submit} className="md:col-span-2 pub-card p-6 md:p-7 space-y-5">
           <div className="flex items-center gap-3 border-b border-[var(--color-border)] pb-4">
             <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--accent-bg)] text-[var(--color-accent)]">
@@ -119,6 +178,34 @@ export default function DeliveryCheckoutPage() {
               <p className="text-xs text-[var(--color-text-secondary)]">Dispatched fresh from our Accra kitchen</p>
             </div>
           </div>
+
+          {savedAddresses.length > 0 && (
+            <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)] p-3.5 space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-accent)] flex items-center gap-1.5">
+                <MapPin size={12} /> Saved Addresses
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {savedAddresses.map((saved) => {
+                  const active = selectedAddressId === String(saved.id);
+                  return (
+                    <button
+                      key={saved.id}
+                      type="button"
+                      onClick={() => applySavedAddress(saved)}
+                      className={`rounded-full px-3 py-1.5 text-xs font-bold border transition-all ${
+                        active
+                          ? "border-transparent text-white shadow-xs"
+                          : "border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)]"
+                      }`}
+                      style={active ? { background: "var(--gradient-sunset-spice)" } : undefined}
+                    >
+                      {saved.label}{saved.area ? ` · ${saved.area}` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {error && (
             <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-300">
@@ -168,13 +255,25 @@ export default function DeliveryCheckoutPage() {
             <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} className="pub-input mt-1.5" placeholder="Extra pepper sauce, call at gate..." />
           </label>
 
-          <button type="submit" disabled={submitting || cart.length === 0} className="btn-accent w-full">
+          <motion.button
+            type="submit"
+            disabled={submitting || cart.length === 0}
+            whileHover={reduce || submitting || cart.length === 0 ? undefined : { y: -1 }}
+            whileTap={reduce || submitting || cart.length === 0 ? undefined : { scale: 0.98 }}
+            transition={SD_SPRING}
+            className="btn-accent w-full"
+          >
             <CheckCircle2 size={17} /> {submitting ? "Placing Order..." : `Place Order · ${formatCedis(summary.total)}`}
-          </button>
+          </motion.button>
         </form>
 
-        <aside className="pub-card p-6 h-fit space-y-4">
-          <h2 className="font-display text-lg font-extrabold">Order Summary</h2>
+        <aside className="pub-card md:sticky md:top-24 p-6 h-fit space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-extrabold">Order Summary</h2>
+            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+              <ShieldCheck size={13} /> Secured
+            </span>
+          </div>
           <ul className="divide-y divide-[var(--color-border)] text-sm">
             {cart.map((l) => (
               <li key={l.item.id} className="py-2.5 flex justify-between gap-2">
@@ -198,7 +297,7 @@ export default function DeliveryCheckoutPage() {
             </div>
           </div>
         </aside>
-      </div>
+      </MotionPage>
     </div>
   );
 }

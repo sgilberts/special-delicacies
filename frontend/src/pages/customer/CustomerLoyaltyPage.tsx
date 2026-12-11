@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, Coins } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 
 type LoyaltySummary = {
   points_balance: number;
@@ -34,10 +35,12 @@ export default function CustomerLoyaltyPage() {
   }, []);
 
   const stat = (label: string, value: string) => (
-    <div className="sd-panel">
-      <p className="sd-eyebrow">{label}</p>
-      <p className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[var(--color-text)]">{value}</p>
-    </div>
+    <MotionCard>
+      <div className="sd-panel h-full">
+        <p className="sd-eyebrow">{label}</p>
+        <p className="mt-2 font-display text-3xl font-extrabold tabular-nums text-[var(--color-text)]">{value}</p>
+      </div>
+    </MotionCard>
   );
 
   return (
@@ -54,7 +57,7 @@ export default function CustomerLoyaltyPage() {
         }
       />
 
-      <div className="sd-container grid gap-6 py-8 sm:py-10">
+      <MotionPage className="sd-container grid gap-6 py-8 sm:py-10">
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {stat("Available points", new Intl.NumberFormat("en-GB").format(summary?.points_balance ?? 0))}
           {stat("Tier", summary?.tier || "Member")}
@@ -87,7 +90,7 @@ export default function CustomerLoyaltyPage() {
         </section>
 
         <p className="sd-hint">Points are not money and are not part of your customer credit.</p>
-      </div>
+      </MotionPage>
     </div>
   );
 }

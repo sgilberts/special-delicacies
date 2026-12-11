@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import CopyButton from "@/components/ui/CopyButton";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 type DayItem = { item_name: string; unit_price: string; quantity: number; line_total: string; recipient_name: string | null; notes: string | null };
 type Day = { id: number; occurrence: string; service_date: string; fulfilment_method: string; delivery_zone: string | null; delivery_address: string | null; delivery_fee: string; items: DayItem[] };
@@ -133,6 +135,7 @@ export default function CorporateOrderDetailPage() {
         align="start"
         actions={
           <>
+            <CopyButton value={order.reference} label="Copy" />
             <span className="sd-chip sd-chip--accent self-center px-3 py-1.5">{statusLabels[order.status] ?? order.status}</span>
             <Link to={`/account/corporate/${organisationId}/orders`} className="sd-btn sd-btn--ghost sd-btn--sm">
               <ArrowLeft size={15} aria-hidden="true" /> Corporate orders
@@ -141,7 +144,7 @@ export default function CorporateOrderDetailPage() {
         }
       />
 
-      <div className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
         {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-4 text-sm text-[var(--color-success)]">{notice}</p>}
         {order.rejection_reason && <p className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">Rejected: {order.rejection_reason}</p>}
@@ -278,7 +281,7 @@ export default function CorporateOrderDetailPage() {
           </ul>
           <p className="sd-hint mt-2">Submitted by {order.submitted_by ?? "—"}{order.approved_by ? ` · approved by ${order.approved_by}` : ""}</p>
         </section>
-      </div>
+      </MotionPage>
     </div>
   );
 }

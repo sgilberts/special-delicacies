@@ -1,9 +1,11 @@
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, Printer, Search, X } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage, SD_EASE_OUT } from "@/components/ui/MotionPrimitives";
 
 type PaymentDocument = { commercial_document_id: number; document_number: string | null; document_status?: string | null; allocated_amount: string; document_total?: string | null; document_outstanding?: string | null; allocated_at?: string | null };
 type Payment = {
@@ -14,6 +16,7 @@ type Payment = {
 };
 
 export default function CustomerPaymentsPage() {
+  const reduce = useReducedMotion();
   // The verified payment history is preloaded at sign-in. A search narrows it
   // on the server and is shown instead of the cached list until it is cleared.
   const cached = useCustomerDataset<Payment[]>("payments");
@@ -77,7 +80,7 @@ export default function CustomerPaymentsPage() {
         />
       </div>
 
-      <div className="sd-container grid gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid gap-5 py-8 sm:py-10">
         {restricted && (
           <p role="status" className="sd-inset p-4 text-sm text-[var(--color-text-secondary)] print:hidden">
             Verify both your email address and telephone number to view payment history.{" "}
@@ -144,69 +147,78 @@ export default function CustomerPaymentsPage() {
           </ul>
         )}
 
-        {receipt && (
-          <section className="payment-receipt-print sd-card p-5 text-[var(--color-text)] sm:p-6">
-            <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] pb-4">
-              <div>
-                <p className="sd-eyebrow">Payment receipt</p>
-                <h2 className="sd-headline-md mt-1">{receipt.receipt_reference}</h2>
-                <p className="sd-body text-[var(--color-text-secondary)]">{receipt.payer.type === "organisation" ? receipt.payer.name : receipt.payer.name ?? "Your account"}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 print:hidden">
-                <button onClick={() => window.print()} className="sd-btn sd-btn--secondary sd-btn--sm">
-                  <Printer size={15} aria-hidden="true" /> Print / Save PDF
-                </button>
-                <button onClick={() => setReceipt(null)} className="sd-btn sd-btn--ghost sd-btn--sm">
-                  <X size={15} aria-hidden="true" /> Close
-                </button>
-              </div>
-            </div>
-
-            <dl className="grid gap-3 sm:grid-cols-2">
-              {[
-                ["Payment reference", receipt.transaction_reference],
-                ["Payment date", receipt.payment_date ? new Date(receipt.payment_date).toLocaleString() : "—"],
-                ["Amount", `${receipt.currency} ${receipt.amount}`],
-                ["Status", "Verified"],
-                ["Provider", receipt.provider ?? "—"],
-                ["Method", receipt.payment_method ?? "—"],
-                ["Allocated", `${receipt.currency} ${receipt.allocated_amount}`],
-                ["Held as credit", `${receipt.currency} ${receipt.credit_amount}`],
-              ].map(([label, value]) => (
-                <div key={label} className="sd-inset p-3">
-                  <dt className="text-xs text-[var(--color-text-secondary)]">{label}</dt>
-                  <dd className="mt-1 font-semibold capitalize">{value}</dd>
+        <AnimatePresence>
+          {receipt && (
+            <motion.section
+              key={receipt.id}
+              initial={reduce ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduce ? undefined : { opacity: 0, y: 8 }}
+              transition={{ duration: reduce ? 0 : 0.2, ease: SD_EASE_OUT }}
+              className="payment-receipt-print sd-card p-5 text-[var(--color-text)] sm:p-6"
+            >
+              <div className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--color-border)] pb-4">
+                <div>
+                  <p className="sd-eyebrow">Payment receipt</p>
+                  <h2 className="sd-headline-md mt-1">{receipt.receipt_reference}</h2>
+                  <p className="sd-body text-[var(--color-text-secondary)]">{receipt.payer.type === "organisation" ? receipt.payer.name : receipt.payer.name ?? "Your account"}</p>
                 </div>
-              ))}
-            </dl>
+                <div className="flex flex-wrap items-center gap-2 print:hidden">
+                  <button onClick={() => window.print()} className="sd-btn sd-btn--secondary sd-btn--sm">
+                    <Printer size={15} aria-hidden="true" /> Print / Save PDF
+                  </button>
+                  <button onClick={() => setReceipt(null)} className="sd-btn sd-btn--ghost sd-btn--sm">
+                    <X size={15} aria-hidden="true" /> Close
+                  </button>
+                </div>
+              </div>
 
-            <h3 className="sd-headline-sm mt-5">Applied to</h3>
-            {receipt.documents.length === 0 ? (
-              <p className="sd-body mt-2 text-[var(--color-text-secondary)]">This payment has not been applied to an invoice yet. It is held on your account.</p>
-            ) : (
-              <div className="mt-2 divide-y divide-[var(--color-border)]">
-                {receipt.documents.map(document => (
-                  <div key={document.commercial_document_id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                    <span>
-                      <span className="font-semibold">{document.document_number ?? `Invoice #${document.commercial_document_id}`}</span>
-                      {document.document_status && <span className="ml-2 text-xs capitalize text-[var(--color-text-secondary)]">{document.document_status}</span>}
-                    </span>
-                    <span className="text-right">
-                      <span className="block font-bold">{receipt.currency} {document.allocated_amount}</span>
-                      {document.document_outstanding !== null && document.document_outstanding !== undefined && (
-                        <span className="text-xs text-[var(--color-text-secondary)]">{receipt.currency} {document.document_outstanding} outstanding</span>
-                      )}
-                    </span>
+              <dl className="grid gap-3 sm:grid-cols-2">
+                {[
+                  ["Payment reference", receipt.transaction_reference],
+                  ["Payment date", receipt.payment_date ? new Date(receipt.payment_date).toLocaleString() : "—"],
+                  ["Amount", `${receipt.currency} ${receipt.amount}`],
+                  ["Status", "Verified"],
+                  ["Provider", receipt.provider ?? "—"],
+                  ["Method", receipt.payment_method ?? "—"],
+                  ["Allocated", `${receipt.currency} ${receipt.allocated_amount}`],
+                  ["Held as credit", `${receipt.currency} ${receipt.credit_amount}`],
+                ].map(([label, value]) => (
+                  <div key={label} className="sd-inset p-3">
+                    <dt className="text-xs text-[var(--color-text-secondary)]">{label}</dt>
+                    <dd className="mt-1 font-semibold capitalize">{value}</dd>
                   </div>
                 ))}
-              </div>
-            )}
-            {Number(receipt.unallocated_amount) > 0 && (
-              <p className="sd-hint mt-3">{receipt.currency} {receipt.unallocated_amount} of this payment is not yet applied.</p>
-            )}
-          </section>
-        )}
-      </div>
+              </dl>
+
+              <h3 className="sd-headline-sm mt-5">Applied to</h3>
+              {receipt.documents.length === 0 ? (
+                <p className="sd-body mt-2 text-[var(--color-text-secondary)]">This payment has not been applied to an invoice yet. It is held on your account.</p>
+              ) : (
+                <div className="mt-2 divide-y divide-[var(--color-border)]">
+                  {receipt.documents.map(document => (
+                    <div key={document.commercial_document_id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                      <span>
+                        <span className="font-semibold">{document.document_number ?? `Invoice #${document.commercial_document_id}`}</span>
+                        {document.document_status && <span className="ml-2 text-xs capitalize text-[var(--color-text-secondary)]">{document.document_status}</span>}
+                      </span>
+                      <span className="text-right">
+                        <span className="block font-bold">{receipt.currency} {document.allocated_amount}</span>
+                        {document.document_outstanding !== null && document.document_outstanding !== undefined && (
+                          <span className="text-xs text-[var(--color-text-secondary)]">{receipt.currency} {document.document_outstanding} outstanding</span>
+                        )}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {Number(receipt.unallocated_amount) > 0 && (
+                <p className="sd-hint mt-3">{receipt.currency} {receipt.unallocated_amount} of this payment is not yet applied.</p>
+              )}
+            </motion.section>
+          )}
+        </AnimatePresence>
+      </MotionPage>
     </div>
   );
 }

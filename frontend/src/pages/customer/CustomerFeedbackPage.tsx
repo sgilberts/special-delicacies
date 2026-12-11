@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import { ArrowLeft, MessageSquareHeart, Star } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 
 type FeedbackRow = {
   id: number;
@@ -15,6 +17,7 @@ type FeedbackRow = {
 };
 
 export default function CustomerFeedbackPage() {
+  const reduce = useReducedMotion();
   const [rows, setRows] = useState<FeedbackRow[]>([]);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState("");
@@ -87,15 +90,17 @@ export default function CustomerFeedbackPage() {
         }
       />
 
-      <div className="sd-container grid max-w-4xl gap-6 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-4xl gap-6 py-8 sm:py-10">
         <form onSubmit={submit} className="sd-panel space-y-5">
           <div>
             <h2 className="sd-eyebrow">Your rating</h2>
             <div className="mt-2 flex gap-1.5" role="group" aria-label="Rating">
               {[1, 2, 3, 4, 5].map((value) => (
-                <button
+                <motion.button
                   key={value}
                   type="button"
+                  whileTap={reduce ? undefined : { scale: 0.9 }}
+                  transition={SD_SPRING}
                   aria-label={`${value} star${value === 1 ? "" : "s"}`}
                   aria-pressed={rating === value}
                   onClick={() => setRating(value)}
@@ -106,7 +111,7 @@ export default function CustomerFeedbackPage() {
                   }`}
                 >
                   <Star size={20} fill={value <= rating ? "currentColor" : "none"} aria-hidden="true" />
-                </button>
+                </motion.button>
               ))}
             </div>
           </div>
@@ -161,7 +166,7 @@ export default function CustomerFeedbackPage() {
             </ul>
           )}
         </section>
-      </div>
+      </MotionPage>
     </div>
   );
 }

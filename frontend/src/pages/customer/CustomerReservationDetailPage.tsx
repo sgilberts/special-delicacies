@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, CreditCard, FileText, LoaderCircle, RefreshCw,
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
 import CopyButton from "@/components/ui/CopyButton";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 import { formatTimestamp } from "@/lib/reservationDetail";
 import type { ReservationInvoice, ReservationRecord } from "@/types/reservations";
 
@@ -204,7 +205,7 @@ export default function CustomerReservationDetailPage() {
         }
       />
 
-      <div className="sd-container grid max-w-3xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-3xl gap-5 py-8 sm:py-10">
 
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">
@@ -456,7 +457,7 @@ export default function CustomerReservationDetailPage() {
           )}
         </section>
       )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

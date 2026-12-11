@@ -1,7 +1,7 @@
-﻿import { createContext } from "react";
+import { createContext } from "react";
 
-export type ThemeMode = "light" | "dark" | "system";
-export type ResolvedTheme = "light" | "dark";
+export type ThemeMode = "system" | "light" | "dark" | "high-contrast";
+export type ResolvedTheme = "light" | "dark" | "high-contrast";
 
 export interface ThemeContextValue {
   theme: ThemeMode;

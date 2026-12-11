@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { Clock, Mail, MapPin, Phone, Send } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
 import RestaurantLocationMap from "@/components/public/RestaurantLocationMap";
+import { MotionCard, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import api from "@/lib/api";
 import { getSpiceTileAccent } from "@/lib/hospitality";
 
 export default function ContactPage() {
+  const reduce = useReducedMotion();
   const { content } = useRestaurantContent();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -57,15 +60,17 @@ export default function ContactPage() {
           {infoCards.map(({ icon: Icon, label, value }, idx) => {
             const tile = getSpiceTileAccent(idx);
             return (
-              <div key={label} className="pub-card p-5 flex items-start gap-4">
-                <div className={`h-11 w-11 rounded-xl border flex items-center justify-center shrink-0 ${tile.bg} ${tile.text} ${tile.border}`}>
-                  <Icon size={18} />
+              <MotionCard key={label}>
+                <div className="pub-card pub-card-hover p-5 flex items-start gap-4">
+                  <div className={`h-11 w-11 rounded-xl border flex items-center justify-center shrink-0 ${tile.bg} ${tile.text} ${tile.border}`}>
+                    <Icon size={18} />
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">{label}</p>
+                    <p className="mt-1 text-sm font-bold text-[var(--color-text)]">{value}</p>
+                  </div>
                 </div>
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">{label}</p>
-                  <p className="mt-1 text-sm font-bold text-[var(--color-text)]">{value}</p>
-                </div>
-              </div>
+              </MotionCard>
             );
           })}
         </div>
@@ -94,9 +99,16 @@ export default function ContactPage() {
             <textarea required rows={5} value={message} onChange={(e) => setMessage(e.target.value)} className="pub-input mt-1.5" placeholder="Tell us how we can help..." />
           </label>
 
-          <button type="submit" disabled={submitting} className="btn-accent">
+          <motion.button
+            type="submit"
+            disabled={submitting}
+            whileHover={reduce || submitting ? undefined : { y: -1 }}
+            whileTap={reduce || submitting ? undefined : { scale: 0.97 }}
+            transition={SD_SPRING}
+            className="btn-accent"
+          >
             <Send size={16} /> {submitting ? "Sending..." : "Send Message"}
-          </button>
+          </motion.button>
         </form>
       </div>
 

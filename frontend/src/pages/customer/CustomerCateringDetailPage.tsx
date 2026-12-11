@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { AlertCircle, ArrowLeft, MessageSquare, Send } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import CopyButton from "@/components/ui/CopyButton";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import { verificationGate } from "@/lib/verificationGate";
@@ -193,7 +195,7 @@ export default function CustomerCateringDetailPage() {
         }
       />
 
-      <div className="sd-container grid max-w-3xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-3xl gap-5 py-8 sm:py-10">
 
       {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading catering details…</p>}
 
@@ -219,7 +221,10 @@ export default function CustomerCateringDetailPage() {
           <section className="sd-panel space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--color-border)] pb-4">
               <div>
-                <h2 className="sd-headline-md font-mono tabular-nums">{record.reference}</h2>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="sd-headline-md font-mono tabular-nums">{record.reference}</h2>
+                  <CopyButton value={record.reference} label="Copy" />
+                </div>
                 <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{record.event_name || record.event_type || "Catering request"}</p>
               </div>
               <span className="sd-chip sd-chip--accent">{meta.label}</span>
@@ -353,12 +358,19 @@ export default function CustomerCateringDetailPage() {
           {record.invoice && <DocumentCard title="Invoice" document={record.invoice} />}
 
           {record.invoice?.invoice_payment && record.invoice.id && (
-            <InvoicePaymentPanel
-              invoiceId={record.invoice.id}
-              invoiceNumber={record.invoice.document_number}
-              payment={record.invoice.invoice_payment}
-              onChanged={() => load(true)}
-            />
+            <>
+              {record.invoice.invoice_payment.fully_paid && (
+                <p role="status" className="rounded-[var(--radius-md)] border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
+                  This invoice has been settled in full. Thank you for booking with Special Delicacies.
+                </p>
+              )}
+              <InvoicePaymentPanel
+                invoiceId={record.invoice.id}
+                invoiceNumber={record.invoice.document_number}
+                payment={record.invoice.invoice_payment}
+                onChanged={() => load(true)}
+              />
+            </>
           )}
 
           {record.timeline.length > 0 && (
@@ -376,7 +388,7 @@ export default function CustomerCateringDetailPage() {
           )}
         </>
       )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

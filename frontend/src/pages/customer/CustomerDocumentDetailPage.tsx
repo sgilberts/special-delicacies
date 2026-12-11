@@ -8,6 +8,7 @@ import { useCustomerFinancialRealtime, useCustomerId } from "@/hooks/useCustomer
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 import InvoicePaymentPanel, { type InvoicePayment } from "@/components/customer/InvoicePaymentPanel";
 
 type Line = { id: number; description: string; detail: string | null; unit_of_measure: string; quantity: string; unit_price: string; discount_amount: string; line_subtotal: string; tax_amount: string; line_total: string };
@@ -160,7 +161,7 @@ export default function CustomerDocumentDetailPage() {
         />
       </div>
 
-      <div className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
 
         <section className="commercial-document-print sd-card p-5 text-[var(--color-text)] sm:p-6">
@@ -346,7 +347,7 @@ export default function CustomerDocumentDetailPage() {
             ))}
           </ol>
         </section>
-      </div>
+      </MotionPage>
     </div>
   );
 }

@@ -17,6 +17,7 @@ import api from "@/lib/api";
 import customerApi from "@/lib/customerApi";
 import PasswordInput from "@/components/ui/PasswordInput";
 import AuthShell from "@/components/auth/AuthShell";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 
 type Props = { accountType: "customer" | "staff" };
@@ -134,7 +135,7 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
       brandName={brandName}
       brandLogo={content.restaurant_logo}
     >
-      <div className="relative flex min-h-[calc(100vh-64px)] flex-col items-center px-4 py-8 sm:py-12">
+      <MotionPage className="relative flex min-h-[calc(100vh-64px)] flex-col items-center px-4 py-8 sm:py-12">
         {/* Ambient culinary glows */}
         <span className="auth-glow -left-12 -top-12 h-48 w-48 bg-[var(--color-highlight)] opacity-25" aria-hidden="true" />
         <span className="auth-glow -right-10 top-40 h-44 w-44 bg-[var(--color-primary)] opacity-10" aria-hidden="true" />
@@ -430,7 +431,7 @@ export default function PasswordRecoveryPage({ accountType }: Props) {
             </Link>
           </p>
         </div>
-      </div>
+      </MotionPage>
     </AuthShell>
   );
 }

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, CalendarClock, Check } from "lucide-react";
 import { organisationContractsApi } from "@/lib/contracts";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 interface OrgContract {
   id: number;
@@ -117,7 +118,7 @@ export default function OrganisationContractsPage() {
         }
       />
 
-      <div className="sd-container grid max-w-5xl gap-6 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-5xl gap-6 py-8 sm:py-10">
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
         {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-4 text-sm text-[var(--color-success)]">{notice}</p>}
         {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading your contracts…</p>}
@@ -209,7 +210,7 @@ export default function OrganisationContractsPage() {
             </div>
           </section>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

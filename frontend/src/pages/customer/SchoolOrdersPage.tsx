@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 import {
   formatDate,
   formatMoney,
@@ -86,7 +87,7 @@ export default function SchoolOrdersPage() {
         }
       />
 
-      <div className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
 
         <div className="sd-tabs" role="tablist" aria-label="Order status">
@@ -114,46 +115,47 @@ export default function SchoolOrdersPage() {
 
         <div className="grid gap-3">
           {orders.map((order) => (
-            <Link
-              key={order.id}
-              to={`/account/schools/${organisationId}/orders/${order.reference}`}
-              className="sd-card block p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:p-5"
-            >
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="sd-headline-sm">{order.reference}</p>
-                  <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
-                    {order.weekly_menu ? order.weekly_menu.title : "Weekly meal order"}
-                    {" · "}
-                    {order.service_date_count} service date{order.service_date_count === 1 ? "" : "s"}
+            <MotionCard key={order.id}>
+              <Link
+                to={`/account/schools/${organisationId}/orders/${order.reference}`}
+                className="sd-card block p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:p-5 h-full"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="sd-headline-sm">{order.reference}</p>
+                    <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
+                      {order.weekly_menu ? order.weekly_menu.title : "Weekly meal order"}
+                      {" · "}
+                      {order.service_date_count} service date{order.service_date_count === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className="sd-chip sd-chip--accent">{orderStatusLabels[order.status] ?? order.status}</span>
+                    <span className="sd-chip">{paymentStatusLabels[order.payment_status] ?? order.payment_status}</span>
+                    <span className="sd-chip">{fulfilmentStatusLabels[order.fulfilment_status] ?? order.fulfilment_status}</span>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3 text-sm">
+                  <span className="text-[var(--color-text-secondary)]">
+                    Submitted {formatDate(order.submitted_at ?? order.created_at)}
+                  </span>
+                  <span className="font-bold text-[var(--color-text)]">{formatMoney(order.total)}</span>
+                </div>
+                {order.dietary_summary.safety_critical_count > 0 && (
+                  <p className="mt-1 text-xs font-semibold text-[var(--color-danger)]">
+                    {order.dietary_summary.safety_critical_count} safety-critical dietary instruction
+                    {order.dietary_summary.safety_critical_count === 1 ? "" : "s"}
                   </p>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  <span className="sd-chip sd-chip--accent">{orderStatusLabels[order.status] ?? order.status}</span>
-                  <span className="sd-chip">{paymentStatusLabels[order.payment_status] ?? order.payment_status}</span>
-                  <span className="sd-chip">{fulfilmentStatusLabels[order.fulfilment_status] ?? order.fulfilment_status}</span>
-                </div>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-3 text-sm">
-                <span className="text-[var(--color-text-secondary)]">
-                  Submitted {formatDate(order.submitted_at ?? order.created_at)}
-                </span>
-                <span className="font-bold text-[var(--color-text)]">{formatMoney(order.total)}</span>
-              </div>
-              {order.dietary_summary.safety_critical_count > 0 && (
-                <p className="mt-1 text-xs font-semibold text-[var(--color-danger)]">
-                  {order.dietary_summary.safety_critical_count} safety-critical dietary instruction
-                  {order.dietary_summary.safety_critical_count === 1 ? "" : "s"}
-                </p>
-              )}
-            </Link>
+                )}
+              </Link>
+            </MotionCard>
           ))}
         </div>
 
         {!loading && total > orders.length && (
           <p className="text-center text-xs text-[var(--color-text-secondary)]">Showing {orders.length} of {total} orders.</p>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

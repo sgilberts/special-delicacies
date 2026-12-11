@@ -5,6 +5,9 @@ import api from "@/lib/api";
 import type { TrackingTimelineEvent } from "@/types/tracking";
 import TrackingTimeline from "@/components/customer/TrackingTimeline";
 import PageHeader from "@/components/public/PageHeader";
+import ThemeToggle from "@/components/public/ThemeToggle";
+import CopyButton from "@/components/ui/CopyButton";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 type Request = {
   reference: string;
@@ -20,7 +23,7 @@ type Request = {
   clarification_message: string | null;
   decline_reason: string | null;
   submitted_at: string | null;
-  quotation: { document_number: string; status: string } | null;
+  quotation: { document_number: string; status: string; revision?: number | null } | null;
   invoice: { document_number: string; status: string } | null;
   order: { order_number: string; status: string; payment_status: string } | null;
   items: { description: string; quantity: string }[];
@@ -119,10 +122,15 @@ export default function TrackCateringEnquiryPage() {
         title="Track your catering enquiry"
         subtitle="Your enquiry reference and the phone number you gave us are all we need."
         align="start"
-        actions={<Link to="/catering" className="sd-btn sd-btn--secondary">Start a new enquiry</Link>}
+        actions={(
+          <div className="flex flex-wrap items-center gap-2">
+            <ThemeToggle />
+            <Link to="/catering" className="sd-btn sd-btn--secondary">Start a new enquiry</Link>
+          </div>
+        )}
       />
 
-      <section className="sd-section-tight flex-1">
+      <MotionPage className="sd-section-tight flex-1">
         <div className="sd-container">
           <div className="mx-auto w-full max-w-4xl space-y-5">
             <form onSubmit={submit} className="sd-panel grid gap-3 sm:grid-cols-[1fr_1fr_auto]">
@@ -190,7 +198,10 @@ export default function TrackCateringEnquiryPage() {
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <h2 className="sd-headline-md">{request.event_name}</h2>
-                      <p className="mt-1 font-mono text-xs text-[var(--color-text-secondary)]">{request.reference}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <p className="font-mono text-xs text-[var(--color-text-secondary)]">{request.reference}</p>
+                        <CopyButton value={request.reference} label="Copy" />
+                      </div>
                     </div>
                     <span className="sd-chip sd-chip--accent">{statusLabels[request.status] ?? request.status}</span>
                   </div>
@@ -242,7 +253,7 @@ export default function TrackCateringEnquiryPage() {
                   <h2 className="sd-headline-sm">Documents</h2>
                   <dl className="mt-3 grid gap-3 sm:grid-cols-3">
                     {[
-                      ["Quotation", request.quotation ? `${request.quotation.document_number} · ${request.quotation.status}` : "Not prepared yet"],
+                      ["Quotation", request.quotation ? `${request.quotation.document_number}${request.quotation.revision ? ` (v${request.quotation.revision})` : ""} · ${request.quotation.status}` : "Not prepared yet"],
                       ["Invoice", request.invoice ? `${request.invoice.document_number} · ${request.invoice.status}` : "Not issued yet"],
                       ["Payment", request.order ? request.order.payment_status.replace(/_/g, " ") : request.invoice ? "Awaiting payment" : "Not due yet"],
                     ].map(([label, value]) => (
@@ -281,7 +292,7 @@ export default function TrackCateringEnquiryPage() {
             )}
           </div>
         </div>
-      </section>
+      </MotionPage>
     </div>
   );
 }

@@ -1,16 +1,20 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { motion, useReducedMotion } from "framer-motion";
 import { LogIn, ShieldCheck, Utensils } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import { customerAccount } from "@/lib/customerAccountCache";
 import type { CustomerProfileRecord } from "@/lib/customerProfile";
+import AuthShell from "@/components/auth/AuthShell";
 import PasswordInput from "@/components/ui/PasswordInput";
+import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 
 export default function CustomerLoginPage() {
   const { content } = useRestaurantContent();
   const brandLogo = assetUrl(content.restaurant_logo);
+  const reduce = useReducedMotion();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname || "/account";
@@ -54,72 +58,85 @@ export default function CustomerLoginPage() {
   };
 
   return (
-    <div className="sd-container grid min-h-[72vh] place-items-center py-10 sm:py-16">
-      <div className="w-full max-w-4xl overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-md)] lg:grid lg:grid-cols-[1.05fr_1fr]">
-        <aside className="hidden flex-col justify-between gap-8 bg-[var(--color-primary)] p-10 text-[var(--color-on-primary)] lg:flex">
-          <span className="flex items-center gap-2.5">
-            {brandLogo ? (
-              <img
-                src={brandLogo}
-                alt=""
-                className="h-9 w-9 shrink-0 rounded-xl border border-white/25 bg-white/95 object-contain p-1"
-              />
-            ) : (
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--color-on-primary)_16%,transparent)]">
-                <Utensils size={16} aria-hidden="true" />
-              </span>
-            )}
-            <span className="sd-eyebrow text-[var(--color-on-primary)] opacity-80">{content.restaurant_name}</span>
-          </span>
-          <div>
-            <h2 className="sd-headline-lg">Your table, your orders, your history — all in one place.</h2>
-            <p className="sd-body mt-3 text-[color-mix(in_srgb,var(--color-on-primary)_78%,transparent)]">
-              Sign in to track deliveries, review receipts, manage reservations and keep your organisation meals moving.
-            </p>
-          </div>
-          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color-mix(in_srgb,var(--color-on-primary)_70%,transparent)]">
-            <ShieldCheck size={15} aria-hidden="true" /> Secure customer access
-          </p>
-        </aside>
-
-        <section className="p-6 sm:p-9">
-          <span className="sd-eyebrow">Customer sign in</span>
-          <h1 className="sd-headline-lg mt-2">Welcome back</h1>
-          <p className="sd-body mt-2 text-[var(--color-text-secondary)]">Use your email address or telephone number to continue.</p>
-
-          {error && (
-            <p role="alert" className="mt-4 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">
-              {error}
-            </p>
-          )}
-
-          <form onSubmit={submit} className="mt-6 space-y-4">
-            <label className="sd-field">
-              <span className="sd-field-label">Email or telephone number</span>
-              <input required autoComplete="username" value={identifier} onChange={e => setIdentifier(e.target.value)} className="sd-input" />
-            </label>
-            <label className="sd-field">
-              <span className="sd-field-label">Password</span>
-              <PasswordInput required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className="sd-input" />
-            </label>
-            <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-[var(--color-text)]">
-              <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
-              Remember me on this device
-            </label>
-            <button disabled={busy} className="sd-btn sd-btn--primary sd-btn--block">
-              <LogIn size={16} aria-hidden="true" />
-              {busy ? "Signing in…" : "Sign in"}
-            </button>
-          </form>
-
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm">
-            <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/account/password/forgot">Forgot password?</Link>
-            <span className="text-[var(--color-text-secondary)]">
-              New here? <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/account/register">Create an account</Link>
+    <AuthShell
+      backTo="/"
+      backLabel="Back to home"
+      brandName={content.restaurant_name || "Special Delicacies"}
+      brandLogo={content.restaurant_logo}
+    >
+      <MotionPage className="sd-container grid min-h-[calc(100vh-64px)] place-items-center py-10 sm:py-14">
+        <div className="auth-card w-full max-w-4xl overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-md)] lg:grid lg:grid-cols-[1.05fr_1fr]">
+          <aside className="hidden flex-col justify-between gap-8 bg-[var(--color-primary)] p-10 text-[var(--color-on-primary)] lg:flex">
+            <span className="flex items-center gap-2.5">
+              {brandLogo ? (
+                <img
+                  src={brandLogo}
+                  alt=""
+                  className="h-9 w-9 shrink-0 rounded-xl border border-white/25 bg-white/95 object-contain p-1"
+                />
+              ) : (
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--color-on-primary)_16%,transparent)]">
+                  <Utensils size={16} aria-hidden="true" />
+                </span>
+              )}
+              <span className="sd-eyebrow text-[var(--color-on-primary)] opacity-80">{content.restaurant_name}</span>
             </span>
-          </div>
-        </section>
-      </div>
-    </div>
+            <div>
+              <h2 className="sd-headline-lg">Your table, your orders, your history — all in one place.</h2>
+              <p className="sd-body mt-3 text-[color-mix(in_srgb,var(--color-on-primary)_78%,transparent)]">
+                Sign in to track deliveries, review receipts, manage reservations and keep your organisation meals moving.
+              </p>
+            </div>
+            <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color-mix(in_srgb,var(--color-on-primary)_70%,transparent)]">
+              <ShieldCheck size={15} aria-hidden="true" /> Secure customer access
+            </p>
+          </aside>
+
+          <section className="p-6 sm:p-9">
+            <span className="sd-eyebrow">Customer sign in</span>
+            <h1 className="sd-headline-lg mt-2">Welcome back</h1>
+            <p className="sd-body mt-2 text-[var(--color-text-secondary)]">Use your email address or telephone number to continue.</p>
+
+            {error && (
+              <p role="alert" className="mt-4 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">
+                {error}
+              </p>
+            )}
+
+            <form onSubmit={submit} className="mt-6 space-y-4">
+              <label className="sd-field">
+                <span className="sd-field-label">Email or telephone number</span>
+                <input required autoComplete="username" value={identifier} onChange={e => setIdentifier(e.target.value)} className="sd-input" />
+              </label>
+              <label className="sd-field">
+                <span className="sd-field-label">Password</span>
+                <PasswordInput required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} className="sd-input" />
+              </label>
+              <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm text-[var(--color-text)]">
+                <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} className="h-4 w-4 accent-[var(--color-accent)]" />
+                Remember me on this device
+              </label>
+              <motion.button
+                disabled={busy}
+                whileHover={reduce || busy ? undefined : { y: -1 }}
+                whileTap={reduce || busy ? undefined : { scale: 0.98 }}
+                transition={SD_SPRING}
+                className="sd-btn sd-btn--primary sd-btn--block"
+              >
+                <LogIn size={16} aria-hidden="true" />
+                {busy ? "Signing in…" : "Sign in"}
+              </motion.button>
+            </form>
+
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/account/password/forgot">Forgot password?</Link>
+              <span className="text-[var(--color-text-secondary)]">
+                New here? <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/account/register">Create an account</Link>
+              </span>
+            </div>
+          </section>
+        </div>
+      </MotionPage>
+    </AuthShell>
   );
 }

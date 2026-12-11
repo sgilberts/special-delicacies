@@ -5,6 +5,7 @@ import PageHeader from "@/components/public/PageHeader";
 import customerApi from "@/lib/customerApi";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import CopyButton from "@/components/ui/CopyButton";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 import type { ReservationRecord, ReservationStatus } from "@/types/reservations";
 
 type FilterKey = "all" | "upcoming" | "awaiting_payment" | "confirmed" | "completed" | "closed";
@@ -140,7 +141,7 @@ export default function CustomerReservationsPage() {
         }
       />
 
-      <div className="sd-container grid gap-4 py-8 sm:py-10">
+      <MotionPage className="sd-container grid gap-4 py-8 sm:py-10">
       {error && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
           <span>{error}</span>
@@ -200,7 +201,8 @@ export default function CustomerReservationsPage() {
           {visible.map((record) => {
             const resources = resourcesFor(record);
             return (
-              <article key={record.id} className="sd-card flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
+              <MotionCard key={record.id}>
+                <article className="sd-card flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link to={`/account/reservations/${encodeURIComponent(record.reference)}`} className="sd-headline-sm font-mono text-[var(--color-text)] no-underline hover:text-[var(--color-accent)]">
@@ -250,6 +252,7 @@ export default function CustomerReservationsPage() {
                   Open
                 </Link>
               </article>
+              </MotionCard>
             );
           })}
           {page < lastPage && !search.trim() && (
@@ -265,7 +268,7 @@ export default function CustomerReservationsPage() {
           )}
         </div>
       )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

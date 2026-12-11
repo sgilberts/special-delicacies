@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, Bell, CheckCircle2, Trash2 } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 import { announceNotificationsUpdated, formatNotificationDate, statusTone } from "@/lib/notifications";
 import type { NotificationRecord } from "@/types/notifications";
 
@@ -71,7 +72,8 @@ export default function CustomerNotificationDetailPage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl space-y-5 px-4 py-8 md:py-10">
+    <MotionPage>
+      <main className="mx-auto max-w-3xl space-y-5 px-4 py-8 md:py-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link to="/account/notifications" className="inline-flex items-center gap-2 text-sm font-bold no-underline text-[var(--color-accent)] hover:underline">
           <ArrowLeft className="h-4 w-4" /> Back to notifications
@@ -165,6 +167,7 @@ export default function CustomerNotificationDetailPage() {
           </span>
         </p>
       ) : null}
-    </main>
+      </main>
+    </MotionPage>
   );
 }

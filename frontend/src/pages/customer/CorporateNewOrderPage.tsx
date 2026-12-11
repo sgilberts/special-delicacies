@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { ArrowLeft, Plus, Truck } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 type MenuItem = { id: number; name: string; description: string | null; unit_price: string; available_days: number[]; is_enabled: boolean };
 type Menu = { id: number; title: string; week_start: string; week_end: string; cutoff_passed: boolean; items: MenuItem[] };
@@ -198,7 +199,7 @@ export default function CorporateNewOrderPage() {
         }
       />
 
-      <div className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
 
         {menus.length === 0 ? (
@@ -389,7 +390,7 @@ export default function CorporateNewOrderPage() {
             </button>
           </form>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

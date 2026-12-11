@@ -55,7 +55,7 @@ export default function NotificationBell({ className = "" }: { className?: strin
     <Link
       to="/account/notifications"
       aria-label={unread > 0 ? `Notifications, ${unread} unread` : "Notifications"}
-      className={`relative inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)] ${className}`}
+      className={`relative inline-flex min-h-10 min-w-10 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)] transition-colors ${className}`}
     >
       <Bell size={18} />
       {unread > 0 ? (

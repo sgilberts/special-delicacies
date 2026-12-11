@@ -1,6 +1,7 @@
-﻿import { Routes, Route } from "react-router-dom";
+import { Routes, Route } from "react-router-dom";
 import { lazy, Suspense } from "react";
 import { useLocation } from "react-router-dom";
+import { MotionConfig } from "framer-motion";
 import ChatWidget from "@/components/public/ChatWidget";
 import PublicLayout from "@/components/public/PublicLayout";
 import AppBootGate from "@/components/ui/AppBootGate";
@@ -163,6 +164,7 @@ const AdminCulinaryIntelligencePage = lazy(() => import("@/pages/admin/AdminCuli
 function App() {
   const location = useLocation();
   return (
+    <MotionConfig reducedMotion="user">
     <AppBootGate>
     <Suspense fallback={<RouteTransitionFallback />}>
     <Routes>
@@ -179,10 +181,6 @@ function App() {
         <Route path="track-catering-enquiry" element={<TrackCateringEnquiryPage />} />
         <Route path="reservations" element={<ReservationsPage />} />
         <Route path="reservations/:reference" element={<ReservationStatusPage />} />
-        <Route path="account/login" element={<CustomerLoginPage />} />
-        <Route path="account/register" element={<CustomerRegisterPage />} />
-        <Route path="account/password/forgot" element={<PasswordRecoveryPage accountType="customer" />} />
-        <Route path="account/password/reset" element={<PasswordRecoveryPage accountType="customer" />} />
         <Route path="account" element={<CustomerProtectedRoute><CustomerAccountPage /></CustomerProtectedRoute>} />
         <Route path="account/organisations" element={<CustomerProtectedRoute><OrganisationsPage /></CustomerProtectedRoute>} />
         <Route path="account/organisations/:organisationId" element={<CustomerProtectedRoute><OrganisationDetailPage /></CustomerProtectedRoute>} />
@@ -222,6 +220,12 @@ function App() {
       <Route path="/delivery/confirmation/:orderNumber" element={<DeliveryConfirmationPage />} />
       <Route path="/payment/result" element={<PaymentResultPage />} />
       <Route path="/track-order" element={<OrderTrackingPage />} />
+
+      {/* Customer Authentication (standalone AuthShell layout) */}
+      <Route path="/account/login" element={<CustomerLoginPage />} />
+      <Route path="/account/register" element={<CustomerRegisterPage />} />
+      <Route path="/account/password/forgot" element={<PasswordRecoveryPage accountType="customer" />} />
+      <Route path="/account/password/reset" element={<PasswordRecoveryPage accountType="customer" />} />
 
       {/* Admin Authentication */}
       <Route path="/admin/login" element={<AdminLoginPage />} />
@@ -398,6 +402,7 @@ function App() {
     </Suspense>
     {!location.pathname.startsWith("/admin") && <ChatWidget />}
     </AppBootGate>
+    </MotionConfig>
   );
 }
 

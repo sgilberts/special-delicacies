@@ -28,7 +28,7 @@ export default function AuthShell({
 
   return (
     <div className="auth-shell">
-      <header className="auth-header">
+      <header className="auth-header sd-glass-bar">
         <div className="auth-header__inner">
           <div className="flex min-w-0 items-center gap-2">
             <Link

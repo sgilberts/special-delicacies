@@ -8,6 +8,7 @@ import { formatCedis } from "@/lib/hospitality";
 import type { DeliveryZone } from "@/types/api";
 import PageHeader from "@/components/public/PageHeader";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 
 type SavedAddress = {
   id: number;
@@ -251,7 +252,7 @@ export default function CustomerAddressesPage() {
         }
       />
 
-      <div className="sd-container grid gap-8 py-8 sm:py-10">
+      <MotionPage className="sd-container grid gap-8 py-8 sm:py-10">
         {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
         {displayError && (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">
@@ -269,30 +270,32 @@ export default function CustomerAddressesPage() {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               {addresses.map((address) => (
-                <article key={address.id} className="sd-card flex flex-col gap-2 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
-                      <MapPin size={16} aria-hidden="true" />
-                    </span>
-                    <h3 className="sd-headline-sm">{address.label}</h3>
-                    {address.is_default && <span className="sd-chip sd-chip--accent">Default</span>}
-                    {!address.is_active && <span className="sd-chip">Inactive</span>}
-                  </div>
-                  <p className="sd-label text-[var(--color-text)]">{address.contact_name} · {address.contact_phone}</p>
-                  <p className="sd-body text-[var(--color-text-secondary)]">
-                    {address.address_line}
-                    {address.area ? `, ${address.area}` : ""}, {address.city}
-                    {address.region ? `, ${address.region}` : ""}
-                    {address.zone_name ? ` · ${address.zone_name}` : ""}
-                  </p>
-                  {address.delivery_instructions && <p className="sd-body text-[var(--color-text-secondary)]">Note: {address.delivery_instructions}</p>}
-                  <div className="mt-auto flex flex-wrap gap-2 pt-3">
-                    <button type="button" onClick={() => editAddress(address)} className="sd-btn sd-btn--secondary sd-btn--sm">Edit</button>
-                    {!address.is_default && <button type="button" disabled={busy} onClick={() => void setDefault(address)} className="sd-btn sd-btn--ghost sd-btn--sm">Set default</button>}
-                    <button type="button" disabled={busy} onClick={() => void toggleActive(address)} className="sd-btn sd-btn--ghost sd-btn--sm">{address.is_active ? "Deactivate" : "Activate"}</button>
-                    <button type="button" disabled={busy} onClick={() => void removeAddress(address)} className="sd-btn sd-btn--ghost sd-btn--sm text-[var(--color-danger)]">Delete</button>
-                  </div>
-                </article>
+                <MotionCard key={address.id}>
+                  <article className="sd-card flex flex-col gap-2 p-4 sm:p-5 h-full">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
+                        <MapPin size={16} aria-hidden="true" />
+                      </span>
+                      <h3 className="sd-headline-sm">{address.label}</h3>
+                      {address.is_default && <span className="sd-chip sd-chip--accent">Default</span>}
+                      {!address.is_active && <span className="sd-chip">Inactive</span>}
+                    </div>
+                    <p className="sd-label text-[var(--color-text)]">{address.contact_name} · {address.contact_phone}</p>
+                    <p className="sd-body text-[var(--color-text-secondary)]">
+                      {address.address_line}
+                      {address.area ? `, ${address.area}` : ""}, {address.city}
+                      {address.region ? `, ${address.region}` : ""}
+                      {address.zone_name ? ` · ${address.zone_name}` : ""}
+                    </p>
+                    {address.delivery_instructions && <p className="sd-body text-[var(--color-text-secondary)]">Note: {address.delivery_instructions}</p>}
+                    <div className="mt-auto flex flex-wrap gap-2 pt-3">
+                      <button type="button" onClick={() => editAddress(address)} className="sd-btn sd-btn--secondary sd-btn--sm">Edit</button>
+                      {!address.is_default && <button type="button" disabled={busy} onClick={() => void setDefault(address)} className="sd-btn sd-btn--ghost sd-btn--sm">Set default</button>}
+                      <button type="button" disabled={busy} onClick={() => void toggleActive(address)} className="sd-btn sd-btn--ghost sd-btn--sm">{address.is_active ? "Deactivate" : "Activate"}</button>
+                      <button type="button" disabled={busy} onClick={() => void removeAddress(address)} className="sd-btn sd-btn--ghost sd-btn--sm text-[var(--color-danger)]">Delete</button>
+                    </div>
+                  </article>
+                </MotionCard>
               ))}
             </div>
           )}
@@ -348,7 +351,7 @@ export default function CustomerAddressesPage() {
             </div>
           </form>
         </section>
-      </div>
+      </MotionPage>
     </div>
   );
 }

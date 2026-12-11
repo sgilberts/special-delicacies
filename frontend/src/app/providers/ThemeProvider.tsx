@@ -1,4 +1,4 @@
-﻿import {
+import {
   useCallback,
   useEffect,
   useMemo,
@@ -13,7 +13,7 @@ import {
 
 const STORAGE_KEY = "special-delicacies-theme";
 
-function getSystemTheme(): ResolvedTheme {
+function getSystemTheme(): "light" | "dark" {
   return window.matchMedia("(prefers-color-scheme: dark)").matches
     ? "dark"
     : "light";
@@ -26,7 +26,8 @@ function getInitialTheme(): ThemeMode {
     if (
       storedTheme === "light" ||
       storedTheme === "dark" ||
-      storedTheme === "system"
+      storedTheme === "system" ||
+      storedTheme === "high-contrast"
     ) {
       return storedTheme;
     }
@@ -40,7 +41,7 @@ function getInitialTheme(): ThemeMode {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>(getInitialTheme);
   const [systemTheme, setSystemTheme] =
-    useState<ResolvedTheme>(getSystemTheme);
+    useState<"light" | "dark">(getSystemTheme);
 
   const resolvedTheme: ResolvedTheme =
     theme === "system" ? systemTheme : theme;
@@ -70,9 +71,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.documentElement.dataset.resolvedTheme = resolvedTheme;
-    document.documentElement.style.colorScheme = resolvedTheme;
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    root.dataset.resolvedTheme = resolvedTheme;
+    root.classList.toggle("dark", resolvedTheme === "dark");
+    root.classList.toggle("high-contrast", resolvedTheme === "high-contrast");
+    root.style.colorScheme = resolvedTheme === "light" ? "light" : "dark";
   }, [theme, resolvedTheme]);
 
   const value = useMemo(

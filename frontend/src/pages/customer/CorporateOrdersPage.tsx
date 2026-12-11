@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 
 type Order = {
   reference: string;
@@ -65,7 +66,7 @@ export default function CorporateOrdersPage() {
         }
       />
 
-      <div className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
         <div className="sd-tabs" role="tablist" aria-label="Order status">
           {["", "pending_approval", "approved", "rejected", "cancelled"].map((value) => (
             <button
@@ -89,27 +90,28 @@ export default function CorporateOrdersPage() {
 
         <div className="grid gap-3">
           {orders.map((order) => (
-            <Link
-              key={order.reference}
-              to={`/account/corporate/${organisationId}/orders/${order.reference}`}
-              className="sd-card grid gap-3 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center sm:p-5"
-            >
-              <div className="min-w-0">
-                <p className="font-mono text-xs text-[var(--color-text-secondary)]">{order.reference}</p>
-                <p className="sd-headline-sm mt-1">{order.days.length} service date{order.days.length === 1 ? "" : "s"} · {order.days.reduce((sum, day) => sum + day.items.reduce((inner, item) => inner + item.quantity, 0), 0)} meals</p>
-                <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
-                  {order.days[0]?.service_date ?? ""}{order.days.length > 1 ? ` – ${order.days[order.days.length - 1].service_date}` : ""} · {order.days[0]?.fulfilment_method === "delivery" ? "Delivery" : "Collection"}
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 sm:flex-col sm:items-end sm:gap-1.5">
-                <span className="sd-chip sd-chip--accent">{corporateStatusLabels[order.status] ?? order.status}</span>
-                <span className="text-xs text-[var(--color-text-secondary)]">{paymentStateLabels[order.financials.payment_state] ?? order.financials.payment_state}</span>
-                <span className="sd-label-lg font-bold">{order.currency === "GHS" ? "GH₵" : order.currency} {order.total}</span>
-              </div>
-            </Link>
+            <MotionCard key={order.reference}>
+              <Link
+                to={`/account/corporate/${organisationId}/orders/${order.reference}`}
+                className="sd-card grid gap-3 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center sm:p-5"
+              >
+                <div className="min-w-0">
+                  <p className="font-mono text-xs text-[var(--color-text-secondary)]">{order.reference}</p>
+                  <p className="sd-headline-sm mt-1">{order.days.length} service date{order.days.length === 1 ? "" : "s"} · {order.days.reduce((sum, day) => sum + day.items.reduce((inner, item) => inner + item.quantity, 0), 0)} meals</p>
+                  <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
+                    {order.days[0]?.service_date ?? ""}{order.days.length > 1 ? ` – ${order.days[order.days.length - 1].service_date}` : ""} · {order.days[0]?.fulfilment_method === "delivery" ? "Delivery" : "Collection"}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-3 sm:flex-col sm:items-end sm:gap-1.5">
+                  <span className="sd-chip sd-chip--accent">{corporateStatusLabels[order.status] ?? order.status}</span>
+                  <span className="text-xs text-[var(--color-text-secondary)]">{paymentStateLabels[order.financials.payment_state] ?? order.financials.payment_state}</span>
+                  <span className="sd-label-lg font-bold">{order.currency === "GHS" ? "GH₵" : order.currency} {order.total}</span>
+                </div>
+              </Link>
+            </MotionCard>
           ))}
         </div>
-      </div>
+      </MotionPage>
     </div>
   );
 }

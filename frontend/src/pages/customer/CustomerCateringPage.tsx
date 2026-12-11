@@ -5,6 +5,7 @@ import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import type { CateringRequestRecord } from "@/types/api";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 
 const PAGE_SIZE = 10;
 
@@ -81,7 +82,7 @@ export default function CustomerCateringPage() {
         }
       />
 
-      <div className="sd-container grid gap-4 py-8 sm:py-10">
+      <MotionPage className="sd-container grid gap-4 py-8 sm:py-10">
         {restricted && (
           <p role="status" className="sd-inset p-4 text-sm text-[var(--color-text-secondary)]">
             Verify both your email address and telephone number to see your catering requests and their financial details.{" "}
@@ -144,11 +145,11 @@ export default function CustomerCateringPage() {
               const meta = getOrderStatusMeta(request.status);
               const balance = balanceOf(request);
               return (
-                <Link
-                  key={request.reference}
-                  to={`/account/catering/${encodeURIComponent(request.reference)}`}
-                  className="sd-card block p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:p-5"
-                >
+                <MotionCard key={request.reference}>
+                  <Link
+                    to={`/account/catering/${encodeURIComponent(request.reference)}`}
+                    className="sd-card block p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:p-5 h-full"
+                  >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="sd-headline-sm">
@@ -182,7 +183,8 @@ export default function CustomerCateringPage() {
                       <dd className="font-bold tabular-nums text-[var(--color-text)]">{balance ? money(balance) : "—"}</dd>
                     </div>
                   </dl>
-                </Link>
+                  </Link>
+                </MotionCard>
               );
             })}
 
@@ -211,7 +213,7 @@ export default function CustomerCateringPage() {
             )}
           </div>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

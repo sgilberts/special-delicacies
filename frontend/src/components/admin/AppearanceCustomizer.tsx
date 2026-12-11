@@ -1,15 +1,18 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { Check, Monitor, Moon, Palette, Pipette, RotateCcw, Sun, X } from "lucide-react";
+import { Check, Contrast, Monitor, Moon, Palette, Pipette, RotateCcw, Sun, X } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import { useAccent } from "@/app/providers/useAccent";
 import { useTheme } from "@/app/providers/useTheme";
 import type { ThemeMode } from "@/app/providers/ThemeContext";
 import { normalizeHex, readableInk } from "@/lib/color";
+import { SD_EASE_OUT, useSwipeDismiss } from "@/components/ui/MotionPrimitives";
 
 const THEME_MODES: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
+  { id: "system", label: "System", icon: Monitor },
   { id: "light", label: "Light", icon: Sun },
   { id: "dark", label: "Dark", icon: Moon },
-  { id: "system", label: "System", icon: Monitor },
+  { id: "high-contrast", label: "High Contrast", icon: Contrast },
 ];
 
 const SECTION_LABEL = "text-[10px] font-bold uppercase tracking-widest";
@@ -27,6 +30,8 @@ interface AppearanceCustomizerProps {
 export default function AppearanceCustomizer({ open, onClose }: AppearanceCustomizerProps) {
   const { theme, setTheme } = useTheme();
   const { accent, isDefault, presets, recent, setAccent, rememberColor, reset } = useAccent();
+  const reduce = useReducedMotion();
+  const onDragEnd = useSwipeDismiss("x", onClose);
 
   const [draft, setDraft] = useState(accent);
   const [syncedAccent, setSyncedAccent] = useState(accent);
@@ -103,12 +108,19 @@ export default function AppearanceCustomizer({ open, onClose }: AppearanceCustom
         aria-hidden="true"
       />
 
-      <aside
+      <motion.aside
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="sd-slide-in relative flex h-full w-full max-w-[380px] flex-col border-l shadow-2xl"
+        initial={reduce ? false : { x: "100%" }}
+        animate={{ x: 0 }}
+        transition={reduce ? { duration: 0 } : { duration: 0.24, ease: SD_EASE_OUT }}
+        drag={reduce ? false : "x"}
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={{ left: 0, right: 0.25 }}
+        onDragEnd={onDragEnd}
+        className="relative flex h-full w-full max-w-[380px] flex-col border-l shadow-2xl"
         style={{ background: "var(--color-surface)", borderColor: "var(--color-border)" }}
       >
         {/* Header */}
@@ -148,7 +160,7 @@ export default function AppearanceCustomizer({ open, onClose }: AppearanceCustom
               Appearance
             </h3>
             <div
-              className="mt-2 grid grid-cols-3 gap-1.5 rounded-xl p-1"
+              className="mt-2 grid grid-cols-2 gap-1.5 rounded-xl p-1.5"
               style={{ background: "var(--color-surface-secondary)" }}
               role="group"
               aria-label="Theme mode"
@@ -399,7 +411,7 @@ export default function AppearanceCustomizer({ open, onClose }: AppearanceCustom
             Saved on this device and applied across the workspace.
           </p>
         </div>
-      </aside>
+      </motion.aside>
     </div>,
     document.body,
   );

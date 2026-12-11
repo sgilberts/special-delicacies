@@ -1,8 +1,10 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, UtensilsCrossed, X } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import { calculateBagSummary, formatCedis, resolveDishImage } from "@/lib/hospitality";
 import { useOrderBag } from "@/lib/orderBag";
+import { SD_EASE_OUT, useSwipeDismiss } from "@/components/ui/MotionPrimitives";
 
 interface OrderBagDrawerProps {
   open: boolean;
@@ -21,6 +23,8 @@ export default function OrderBagDrawer({ open, onClose }: OrderBagDrawerProps) {
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const previousPathRef = useRef(pathname);
+  const reduce = useReducedMotion();
+  const onDragEnd = useSwipeDismiss("x", onClose);
 
   const summary = calculateBagSummary(lines.map((line) => ({ price: line.item.price, quantity: line.quantity })));
 
@@ -64,11 +68,18 @@ export default function OrderBagDrawer({ open, onClose }: OrderBagDrawerProps) {
     <div className="fixed inset-0 z-[70] flex justify-end" role="presentation">
       <div className="sd-fade-in absolute inset-0 bg-black/55 backdrop-blur-xs" onClick={onClose} aria-hidden="true" />
 
-      <aside
+      <motion.aside
         role="dialog"
         aria-modal="true"
         aria-label="Your order bag"
-        className="sd-slide-in relative flex h-full w-[min(23.5rem,92vw)] flex-col border-l shadow-2xl"
+        initial={reduce ? false : { x: "100%" }}
+        animate={{ x: 0 }}
+        transition={reduce ? { duration: 0 } : { duration: 0.24, ease: SD_EASE_OUT }}
+        drag={reduce ? false : "x"}
+        dragConstraints={{ left: 0, right: 0 }}
+        dragElastic={{ left: 0, right: 0.25 }}
+        onDragEnd={onDragEnd}
+        className="relative flex h-full w-[min(23.5rem,92vw)] flex-col border-l shadow-2xl"
         style={{
           background: "var(--color-surface)",
           borderColor: "var(--color-border)",
@@ -217,7 +228,7 @@ export default function OrderBagDrawer({ open, onClose }: OrderBagDrawerProps) {
             </div>
           </>
         )}
-      </aside>
+      </motion.aside>
     </div>
   );
 }

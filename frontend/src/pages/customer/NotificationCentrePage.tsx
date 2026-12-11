@@ -6,6 +6,7 @@ import { getCustomerEcho } from "@/lib/customerEcho";
 import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 import {
   announceNotificationsUpdated,
   formatNotificationDate,
@@ -177,6 +178,11 @@ export default function NotificationCentrePage() {
         align="start"
         actions={
           <>
+            {unread > 0 && (
+              <span className="sd-chip sd-chip--accent tabular-nums" aria-live="polite">
+                {unread} unread
+              </span>
+            )}
             <button
               type="button"
               onClick={() => void markAllRead()}
@@ -192,7 +198,7 @@ export default function NotificationCentrePage() {
         }
       />
 
-      <div className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
         {message && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{message}</p>}
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">{error}</p>}
 
@@ -316,7 +322,7 @@ export default function NotificationCentrePage() {
             </div>
           </section>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

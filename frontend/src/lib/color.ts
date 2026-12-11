@@ -132,10 +132,25 @@ export interface AccentTokens {
  */
 export function buildAccentTokens(
   hex: string,
-  mode: "light" | "dark",
+  mode: "light" | "dark" | "high-contrast",
 ): AccentTokens {
   const base = hexToHsl(hex);
   const hue = base.h;
+
+  if (mode === "high-contrast") {
+    const accent = hslToHex({ h: hue, s: clamp(base.s, 72, 100), l: 72 });
+    return {
+      primary: "#FFE17D",
+      primaryHover: "#FFF0B3",
+      accent,
+      accentHover: hslToHex({ h: hue, s: clamp(base.s, 72, 100), l: 80 }),
+      accentBg: toRgba(accent, 0.22),
+      accentBorder: "#FFFFFF",
+      highlight: "#FFE17D",
+      focusRing: "#FFE17D",
+      onAccent: "#050505",
+    };
+  }
 
   if (mode === "light") {
     const accentLightness = clamp(base.l, 36, 54);

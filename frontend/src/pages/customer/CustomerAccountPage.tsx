@@ -24,6 +24,7 @@ import PageHeader from "@/components/public/PageHeader";
 import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import CopyButton from "@/components/ui/CopyButton";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
 import ChangePasswordPanel from "@/components/account/ChangePasswordPanel";
 import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
@@ -219,7 +220,7 @@ export default function CustomerAccountPage() {
         }
       />
 
-      <div className="sd-container grid gap-8 py-8 sm:py-10">
+      <MotionPage className="sd-container grid gap-8 py-8 sm:py-10">
         {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
         {profileState.status === "loading" && !profile && (
           <p role="status" className="sd-panel flex items-center gap-2 text-sm text-[var(--color-text-secondary)]">
@@ -232,17 +233,18 @@ export default function CustomerAccountPage() {
           <h2 className="sd-eyebrow mb-3">Account sections</h2>
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
             {quickLinks.map(({ to, label, icon: Icon }) => (
-              <Link
-                key={to}
-                to={to}
-                className="sd-card group flex min-h-[84px] flex-col justify-between gap-2 p-4 text-sm font-semibold text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)]"
-              >
-                <Icon size={17} className="text-[var(--color-accent)]" aria-hidden="true" />
-                <span className="flex items-center justify-between gap-2">
-                  {label}
-                  <ChevronRight size={14} className="text-[var(--color-text-secondary)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-                </span>
-              </Link>
+              <MotionCard key={to}>
+                <Link
+                  to={to}
+                  className="sd-card group flex min-h-[84px] flex-col justify-between gap-2 p-4 text-sm font-semibold text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] h-full"
+                >
+                  <Icon size={17} className="text-[var(--color-accent)]" aria-hidden="true" />
+                  <span className="flex items-center justify-between gap-2">
+                    {label}
+                    <ChevronRight size={14} className="text-[var(--color-text-secondary)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                  </span>
+                </Link>
+              </MotionCard>
             ))}
           </div>
         </nav>
@@ -365,7 +367,7 @@ export default function CustomerAccountPage() {
             </div>
           )}
         </section>
-      </div>
+      </MotionPage>
     </div>
   );
 }

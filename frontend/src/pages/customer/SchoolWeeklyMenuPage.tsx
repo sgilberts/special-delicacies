@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, UtensilsCrossed } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 type MenuItem = {
   id: number;
@@ -82,7 +83,7 @@ export default function SchoolWeeklyMenuPage() {
         }
       />
 
-      <div className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
         {loading && <p className="text-sm text-[var(--color-text-secondary)]">Loading menus…</p>}
         {!loading && !error && menus.length === 0 && (
@@ -167,7 +168,7 @@ export default function SchoolWeeklyMenuPage() {
             </p>
           </section>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

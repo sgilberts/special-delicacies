@@ -1,38 +1,70 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
   CalendarDays,
+  Check,
   ChefHat,
   Clock,
   Flame,
   MapPin,
+  Plus,
   ShieldCheck,
   Truck,
   UtensilsCrossed,
 } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import HomepageHeroCarousel from "@/components/public/HomepageHeroCarousel";
 import SectionHeading from "@/components/public/SectionHeading";
+import { MotionCard, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import api from "@/lib/api";
+import { useOrderBag } from "@/lib/orderBag";
 import { formatCedis, getSpiceTileAccent, resolveDishImage } from "@/lib/hospitality";
 import type { ApiResponse, MenuCategory, MenuItem } from "@/types/api";
 
 export default function HomePage() {
   const { content } = useRestaurantContent();
-  const [featuredItems, setFeaturedItems] = useState<MenuItem[]>([]);
+  const [categories, setCategories] = useState<MenuCategory[]>([]);
+  const [activeCategoryId, setActiveCategoryId] = useState<number | "all">("all");
+  const [recentlyAddedId, setRecentlyAddedId] = useState<number | null>(null);
+  const { lines, addItem } = useOrderBag();
+  const reduce = useReducedMotion();
 
   useEffect(() => {
     api
       .get<ApiResponse<MenuCategory[]>>("/menu")
       .then((res) => {
-        const categories = res.data?.data ?? [];
-        const all = categories.flatMap((c) => c.available_items ?? []);
-        const featured = all.filter((item) => item.is_featured);
-        setFeaturedItems((featured.length > 0 ? featured : all).slice(0, 6));
+        setCategories(res.data?.data ?? []);
       })
-      .catch(() => setFeaturedItems([]));
+      .catch(() => setCategories([]));
   }, []);
+
+  const qtyByItemId = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const line of lines) map.set(line.item.id, line.quantity);
+    return map;
+  }, [lines]);
+
+  const featuredItems = useMemo(() => {
+    const pool =
+      activeCategoryId === "all"
+        ? categories.flatMap((c) => c.available_items ?? [])
+        : categories.find((c) => c.id === activeCategoryId)?.available_items ?? [];
+    if (activeCategoryId === "all") {
+      const featured = pool.filter((item) => item.is_featured);
+      return (featured.length > 0 ? featured : pool).slice(0, 6);
+    }
+    return pool.slice(0, 6);
+  }, [categories, activeCategoryId]);
+
+  const handleQuickAdd = (item: MenuItem) => {
+    addItem(item, 1);
+    setRecentlyAddedId(item.id);
+    window.setTimeout(() => {
+      setRecentlyAddedId((prev) => (prev === item.id ? null : prev));
+    }, 1200);
+  };
 
   const channels = [
     {
@@ -80,41 +112,42 @@ export default function HomePage() {
             const Icon = ch.icon;
             const tile = getSpiceTileAccent(ch.accentIndex);
             return (
-              <Link
-                key={ch.to}
-                to={ch.to}
-                className="pub-card pub-card-hover group p-6 flex flex-col justify-between no-underline"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-3 mb-4">
-                    <div className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl border ${tile.bg} ${tile.text} ${tile.border}`}>
-                      <Icon size={22} />
+              <MotionCard key={ch.to} className="h-full">
+                <Link
+                  to={ch.to}
+                  className="pub-card pub-card-hover group h-full p-6 flex flex-col justify-between no-underline"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-3 mb-4">
+                      <div className={`inline-flex h-12 w-12 items-center justify-center rounded-2xl border ${tile.bg} ${tile.text} ${tile.border}`}>
+                        <Icon size={22} />
+                      </div>
+                      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--color-text-secondary)]">
+                        {ch.eyebrow}
+                      </span>
                     </div>
-                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--color-text-secondary)]">
-                      {ch.eyebrow}
-                    </span>
+                    <h2 className="font-display text-lg font-extrabold text-[var(--color-text)] group-hover:text-[var(--color-accent)] transition-colors">
+                      {ch.title}
+                    </h2>
+                    <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)]">
+                      {ch.body}
+                    </p>
                   </div>
-                  <h2 className="font-display text-lg font-extrabold text-[var(--color-text)] group-hover:text-[var(--color-accent)] transition-colors">
-                    {ch.title}
-                  </h2>
-                  <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)]">
-                    {ch.body}
-                  </p>
-                </div>
-                <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-[var(--color-accent)]">
-                  {ch.cta} <ArrowRight size={15} className="transition-transform group-hover:translate-x-1" />
-                </span>
-              </Link>
+                  <span className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-[var(--color-accent)]">
+                    {ch.cta} <ArrowRight size={15} className="transition-transform group-hover:translate-x-1" />
+                  </span>
+                </Link>
+              </MotionCard>
             );
           })}
         </div>
       </section>
 
-      {/* Signature Dishes */}
-      {featuredItems.length > 0 && (
+      {/* Signature Dishes & Category Discovery */}
+      {categories.some((c) => (c.available_items ?? []).length > 0) && (
         <section className="border-y border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 py-14 md:py-18">
           <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-9">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
               <SectionHeading
                 eyebrow="Chef's Selection"
                 title="Signature Dishes"
@@ -125,65 +158,112 @@ export default function HomePage() {
               </Link>
             </div>
 
+            {/* Category Quick-Discovery Strip */}
+            <div className="mb-8 flex items-center gap-2 overflow-x-auto no-scrollbar pb-1" role="tablist" aria-label="Dish categories">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeCategoryId === "all"}
+                onClick={() => setActiveCategoryId("all")}
+                className={`shrink-0 min-h-[44px] rounded-full px-4 py-2 text-xs font-bold transition-all ${
+                  activeCategoryId === "all"
+                    ? "text-[var(--color-on-accent)] shadow-sm"
+                    : "border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                }`}
+                style={activeCategoryId === "all" ? { background: "var(--gradient-sunset-spice)" } : undefined}
+              >
+                Featured
+              </button>
+              {categories
+                .filter((cat) => (cat.available_items ?? []).length > 0)
+                .map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeCategoryId === cat.id}
+                    onClick={() => setActiveCategoryId(cat.id)}
+                    className={`shrink-0 min-h-[44px] rounded-full px-4 py-2 text-xs font-bold transition-all ${
+                      activeCategoryId === cat.id
+                        ? "text-[var(--color-on-accent)] shadow-sm"
+                        : "border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                    }`}
+                    style={activeCategoryId === cat.id ? { background: "var(--gradient-sunset-spice)" } : undefined}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
               {featuredItems.map((item) => {
                 const imgSrc = resolveDishImage(item.image_url, item.menu_category_id, item.slug);
+                const inBagQty = qtyByItemId.get(item.id) ?? 0;
+                const justAdded = recentlyAddedId === item.id;
                 return (
-                  <article
-                    key={item.id}
-                    className="pub-card pub-card-hover overflow-hidden flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--color-surface-secondary)]">
-                        <img
-                          src={imgSrc}
-                          alt={item.name}
-                          loading="lazy"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = "/images/hero-jollof.jpg";
+                  <MotionCard key={item.id} className="h-full">
+                    <article className="pub-card pub-card-hover h-full overflow-hidden flex flex-col justify-between">
+                      <div>
+                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--color-surface-secondary)]">
+                          <img
+                            src={imgSrc}
+                            alt={item.name}
+                            loading="lazy"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src = "/images/hero-jollof.jpg";
+                            }}
+                            className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/65 to-transparent" />
+                          <span className="tabular-nums absolute bottom-3 right-3 rounded-full bg-[var(--color-surface)]/95 px-3 py-1 text-xs font-extrabold text-[var(--color-accent)] shadow-md">
+                            {formatCedis(item.price)}
+                          </span>
+                          {item.preparation_time_minutes && (
+                            <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs">
+                              <Clock size={11} /> ~{item.preparation_time_minutes} min
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-5 pb-3">
+                          <h3 className="font-display text-lg font-extrabold text-[var(--color-text)] leading-snug">
+                            {item.name}
+                          </h3>
+                          <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)] line-clamp-2">
+                            {item.description}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="px-5 pb-5 pt-3 flex items-center justify-between gap-2 border-t border-[var(--color-border)]/70">
+                        <div className="flex flex-wrap gap-1.5">
+                          {(item.dietary_tags ?? []).slice(0, 2).map((tag) => (
+                            <span
+                              key={tag}
+                              className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-accent)]"
+                            >
+                              <Flame size={10} /> {tag}
+                            </span>
+                          ))}
+                        </div>
+                        <motion.button
+                          type="button"
+                          whileTap={reduce ? undefined : { scale: 0.94 }}
+                          transition={SD_SPRING}
+                          onClick={() => handleQuickAdd(item)}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold shadow-xs transition-all shrink-0"
+                          style={{
+                            background: justAdded || inBagQty > 0 ? "var(--gradient-sunset-spice)" : "var(--color-surface-secondary)",
+                            color: justAdded || inBagQty > 0 ? "var(--color-on-accent)" : "var(--color-text)",
+                            border: "1px solid var(--color-border)",
                           }}
-                          className="h-full w-full object-cover transition-transform duration-500 hover:scale-105"
-                        />
-                        <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/65 to-transparent" />
-                        <span className="tabular-nums absolute bottom-3 right-3 rounded-full bg-white/95 dark:bg-[#1E1916]/95 px-3 py-1 text-xs font-extrabold text-[var(--color-accent)] shadow-md">
-                          {formatCedis(item.price)}
-                        </span>
-                        {item.preparation_time_minutes && (
-                          <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-xs">
-                            <Clock size={11} /> ~{item.preparation_time_minutes} min
-                          </span>
-                        )}
+                        >
+                          {justAdded ? <Check size={13} /> : <Plus size={13} />}
+                          {justAdded ? "Added" : inBagQty > 0 ? `In Bag (${inBagQty})` : "Add to Bag"}
+                        </motion.button>
                       </div>
-
-                      <div className="p-5 pb-3">
-                        <h3 className="font-display text-lg font-extrabold text-[var(--color-text)] leading-snug">
-                          {item.name}
-                        </h3>
-                        <p className="mt-2 text-sm leading-relaxed text-[var(--color-text-secondary)] line-clamp-2">
-                          {item.description}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="px-5 pb-5 pt-3 flex items-center justify-between gap-2 border-t border-[var(--color-border)]/70">
-                      <div className="flex flex-wrap gap-1.5">
-                        {(item.dietary_tags ?? []).slice(0, 2).map((tag) => (
-                          <span
-                            key={tag}
-                            className="inline-flex items-center gap-1 rounded-full bg-[var(--accent-bg)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--color-accent)]"
-                          >
-                            <Flame size={10} /> {tag}
-                          </span>
-                        ))}
-                      </div>
-                      <Link
-                        to="/delivery"
-                        className="inline-flex items-center gap-1 text-xs font-extrabold text-[var(--color-accent)] hover:underline no-underline shrink-0"
-                      >
-                        Order Dish <ArrowRight size={13} />
-                      </Link>
-                    </div>
-                  </article>
+                    </article>
+                  </MotionCard>
                 );
               })}
             </div>

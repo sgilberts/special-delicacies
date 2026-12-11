@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, Mail } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 export default function CustomerMarketingPage() {
   const [emailOptIn, setEmailOptIn] = useState(true);
@@ -39,7 +40,7 @@ export default function CustomerMarketingPage() {
         }
       />
 
-      <div className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
         <section className="sd-card divide-y divide-[var(--color-border)]">
           <label className="flex cursor-pointer flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
             <div className="flex min-w-0 items-start gap-3">
@@ -78,7 +79,7 @@ export default function CustomerMarketingPage() {
           Order, delivery and receipt notifications are controlled separately in the{" "}
           <Link to="/account/notifications" className="underline">notification centre</Link>.
         </p>
-      </div>
+      </MotionPage>
     </div>
   );
 }

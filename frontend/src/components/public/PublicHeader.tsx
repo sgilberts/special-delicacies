@@ -67,9 +67,8 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
 
   return (
     <header
-      className="sticky top-0 z-40 w-full border-b backdrop-blur-md"
+      className="sd-glass sticky top-0 z-40 w-full border-b"
       style={{
-        background: "color-mix(in srgb, var(--color-surface) 88%, transparent)",
         borderColor: "var(--color-border)",
       }}
     >

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, GraduationCap } from "lucide-react";
 import customerApi, { clearCustomerSession } from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 
 type SchoolAccount = {
   id: number;
@@ -85,7 +86,7 @@ export default function SchoolDashboardPage() {
         }
       />
 
-      <div className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-5xl gap-5 py-8 sm:py-10">
         {error && (
           <div role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">
             <p>{error.message}</p>
@@ -112,7 +113,8 @@ export default function SchoolDashboardPage() {
 
         <div className="grid gap-4 sm:grid-cols-2">
           {schools.map((school) => (
-            <section key={school.id} className="sd-panel flex flex-col gap-4">
+            <MotionCard key={school.id}>
+              <section className="sd-panel flex flex-col gap-4 h-full">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="sd-headline-md">{school.name}</h2>
@@ -132,10 +134,11 @@ export default function SchoolDashboardPage() {
               <Link to={`/account/schools/${school.id}`} className="sd-btn sd-btn--primary mt-auto self-start">
                 Open school account
               </Link>
-            </section>
+              </section>
+            </MotionCard>
           ))}
         </div>
-      </div>
+      </MotionPage>
     </div>
   );
 }

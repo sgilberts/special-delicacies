@@ -6,6 +6,7 @@ import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import { useCustomerFinancialRealtime, useCustomerId } from "@/hooks/useCustomerFinancialRealtime";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 
 type Doc = {
   id: number;
@@ -60,7 +61,7 @@ export default function CustomerDocumentsPage() {
         }
       />
 
-      <div className="sd-container grid gap-4 py-8 sm:py-10">
+      <MotionPage className="sd-container grid gap-4 py-8 sm:py-10">
         <div className="sd-tabs" role="tablist" aria-label="Commercial documents">
           {(["quotation", "invoice"] as const).map((value) => {
             const Icon = value === "quotation" ? FileText : Receipt;
@@ -102,28 +103,29 @@ export default function CustomerDocumentsPage() {
         ) : (
           <div className="grid gap-3">
             {documents.map((document) => (
-              <Link
-                key={document.id}
-                to={`/account/documents/${document.document_type}/${document.id}`}
-                className="sd-card grid gap-2 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center"
-              >
-                <div>
-                  <h2 className="sd-headline-sm font-mono">{document.document_number}</h2>
-                  <p className="sd-body text-[var(--color-text-secondary)]">
-                    {document.organisation?.name ? `${document.organisation.name} · ` : ""}
-                    {document.issue_date ? `Issued ${document.issue_date}` : ""}
-                    {document.expiry_date ? ` · Expires ${document.expiry_date}` : ""}
-                  </p>
-                </div>
-                <div className="flex items-center justify-between gap-4 sm:justify-end">
-                  <span className="sd-chip capitalize">{document.status}</span>
-                  <span className="sd-label-lg font-bold tabular-nums">{document.currency} {document.total}</span>
-                </div>
-              </Link>
+              <MotionCard key={document.id}>
+                <Link
+                  to={`/account/documents/${document.document_type}/${document.id}`}
+                  className="sd-card grid gap-2 p-4 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] sm:grid-cols-[1fr_auto] sm:items-center"
+                >
+                  <div>
+                    <h2 className="sd-headline-sm font-mono">{document.document_number}</h2>
+                    <p className="sd-body text-[var(--color-text-secondary)]">
+                      {document.organisation?.name ? `${document.organisation.name} · ` : ""}
+                      {document.issue_date ? `Issued ${document.issue_date}` : ""}
+                      {document.expiry_date ? ` · Expires ${document.expiry_date}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 sm:justify-end">
+                    <span className="sd-chip capitalize">{document.status}</span>
+                    <span className="sd-label-lg font-bold tabular-nums">{document.currency} {document.total}</span>
+                  </div>
+                </Link>
+              </MotionCard>
             ))}
           </div>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }

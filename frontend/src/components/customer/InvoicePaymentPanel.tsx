@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import customerApi from "@/lib/customerApi";
+import { SD_EASE_OUT } from "@/components/ui/MotionPrimitives";
 
 export type InvoiceReceipt = {
   transaction_reference: string;
@@ -53,6 +55,7 @@ export default function InvoicePaymentPanel({
   onChanged: () => Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const reduce = useReducedMotion();
   const [method, setMethod] = useState<Method>("online");
   const [amount, setAmount] = useState(payment.outstanding_amount);
   const [busy, setBusy] = useState(false);
@@ -190,16 +193,29 @@ export default function InvoicePaymentPanel({
 
       {notice && <p role="status" className="mt-3 rounded-lg bg-[var(--color-success)]/10 p-3 text-sm">{notice}</p>}
 
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-4 sm:items-center" role="presentation" onClick={() => !busy && setOpen(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="invoice-payment-title"
-            className="w-full max-w-lg rounded-2xl border bg-[var(--color-surface)] p-5 text-[var(--color-text)] shadow-xl"
-            style={{ borderColor: "var(--color-border)" }}
-            onClick={(event) => event.stopPropagation()}
+      <AnimatePresence>
+        {open && (
+          <motion.div
+            initial={reduce ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reduce ? undefined : { opacity: 0 }}
+            transition={{ duration: reduce ? 0 : 0.16 }}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 backdrop-blur-xs p-4 sm:items-center"
+            role="presentation"
+            onClick={() => !busy && setOpen(false)}
           >
+            <motion.div
+              initial={reduce ? false : { opacity: 0, y: 16, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={reduce ? undefined : { opacity: 0, y: 16, scale: 0.98 }}
+              transition={{ duration: reduce ? 0 : 0.2, ease: SD_EASE_OUT }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="invoice-payment-title"
+              className="w-full max-w-lg rounded-2xl border bg-[var(--color-surface)] p-5 text-[var(--color-text)] shadow-xl"
+              style={{ borderColor: "var(--color-border)" }}
+              onClick={(event) => event.stopPropagation()}
+            >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 id="invoice-payment-title" className="text-lg font-black">Pay invoice {invoiceNumber}</h3>
@@ -282,9 +298,10 @@ export default function InvoicePaymentPanel({
                 Cancel
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

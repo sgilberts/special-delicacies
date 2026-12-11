@@ -16,10 +16,24 @@ import { useTheme } from "@/app/providers/useTheme";
 import { useAccent } from "@/app/providers/useAccent";
 import { buildAccentTokens } from "@/lib/color";
 
-type Tone = "light" | "dark";
+type Tone = "light" | "dark" | "high-contrast";
 
 function palette(resolved: Tone, accentHex: string) {
   const tokens = buildAccentTokens(accentHex, resolved);
+  if (resolved === "high-contrast") {
+    return {
+      accent: tokens.accent,
+      success: "#5EEAD4",
+      warning: "#FFE17D",
+      danger: "#FCA5A5",
+      gold: "#FFE17D",
+      info: "#93C5FD",
+      grid: "rgba(255,255,255,0.35)",
+      text: "#FFFFFF",
+      surface: "#0E0E0E",
+      border: "#FFFFFF",
+    };
+  }
   return resolved === "dark"
     ? {
         accent: tokens.accent,
@@ -27,6 +41,7 @@ function palette(resolved: Tone, accentHex: string) {
         warning: "#fbbf24",
         danger: "#f87171",
         gold: tokens.highlight,
+        info: "#6b8fa8",
         grid: "rgba(255,255,255,0.10)",
         text: "#b5a99e",
         surface: "#1e1916",
@@ -38,6 +53,7 @@ function palette(resolved: Tone, accentHex: string) {
         warning: "#d97706",
         danger: "#dc2626",
         gold: tokens.highlight,
+        info: "#6b8fa8",
         grid: "rgba(27,20,16,0.08)",
         text: "#685b51",
         surface: "#ffffff",
@@ -113,7 +129,7 @@ export function SalesTrendChart({ data, showRevenue }: { data: TrendPoint[]; sho
   );
 }
 
-const SLICE_COLORS = (colors: ReturnType<typeof palette>) => [colors.accent, colors.success, colors.warning, colors.gold, colors.danger, "#6b8fa8"];
+const SLICE_COLORS = (colors: ReturnType<typeof palette>) => [colors.accent, colors.success, colors.warning, colors.gold, colors.danger, colors.info];
 
 export function CompositionDonut({ data }: { data: SlicePoint[] }) {
   const { resolvedTheme } = useTheme();
@@ -140,7 +156,7 @@ export function CompositionDonut({ data }: { data: SlicePoint[] }) {
         borderWidth={0}
         enableArcLinkLabels={false}
         arcLabelsSkipAngle={18}
-        arcLabelsTextColor={resolvedTheme === "dark" ? "#1b1410" : "#ffffff"}
+        arcLabelsTextColor={resolvedTheme === "light" ? "#ffffff" : "#050505"}
         theme={{
           text: { fill: colors.text, fontSize: 11 },
           tooltip: { container: { background: colors.surface, color: colors.text, border: `1px solid ${colors.border}`, borderRadius: 10 } },

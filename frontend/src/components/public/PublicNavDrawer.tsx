@@ -1,9 +1,11 @@
 import { useEffect, useRef } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
 import { ChevronRight, PackageSearch, ShoppingBag, UserRound, X } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import ThemeToggle from "./ThemeToggle";
 import { publicNavLinks } from "./publicNavLinks";
 import { getSpiceTileAccent } from "@/lib/hospitality";
+import { SD_EASE_OUT, useSwipeDismiss } from "@/components/ui/MotionPrimitives";
 
 interface PublicNavDrawerProps {
   open: boolean;
@@ -18,6 +20,8 @@ export default function PublicNavDrawer({ open, onClose }: PublicNavDrawerProps)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const { pathname } = useLocation();
+  const reduce = useReducedMotion();
+  const onDragEnd = useSwipeDismiss("y", onClose);
 
   const previousPathRef = useRef(pathname);
   useEffect(() => {
@@ -58,11 +62,18 @@ export default function PublicNavDrawer({ open, onClose }: PublicNavDrawerProps)
         onClick={onClose}
         aria-hidden="true"
       />
-      <div
+      <motion.div
         role="dialog"
         aria-modal="true"
         aria-label="Site navigation"
-        className="sd-sheet-up sm:sd-slide-in relative flex max-h-[88vh] sm:max-h-none w-full sm:w-[min(22rem,88vw)] sm:h-full flex-col rounded-t-3xl sm:rounded-none border-t sm:border-t-0 sm:border-l shadow-2xl"
+        initial={reduce ? false : { y: 36, opacity: 0.85 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={reduce ? { duration: 0 } : { duration: 0.24, ease: SD_EASE_OUT }}
+        drag={reduce ? false : "y"}
+        dragConstraints={{ top: 0, bottom: 0 }}
+        dragElastic={{ top: 0, bottom: 0.25 }}
+        onDragEnd={onDragEnd}
+        className="relative flex max-h-[88vh] sm:max-h-none w-full sm:w-[min(22rem,88vw)] sm:h-full flex-col rounded-t-3xl sm:rounded-none border-t sm:border-t-0 sm:border-l shadow-2xl"
         style={{
           background: "var(--color-surface)",
           borderColor: "var(--color-border)",
@@ -165,7 +176,7 @@ export default function PublicNavDrawer({ open, onClose }: PublicNavDrawerProps)
           </Link>
           <ThemeToggle />
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

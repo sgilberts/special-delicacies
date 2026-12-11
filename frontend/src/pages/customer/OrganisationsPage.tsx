@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowLeft, Building2, Check, GraduationCap } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 
 type OrganisationSummary = { id: number; reference: string; name: string; type: string; status: string; role: string; membership_status: string };
 const organisationTypeLabels: Record<string, string> = { corporate: "Corporate", school: "School" };
@@ -67,7 +68,7 @@ export default function OrganisationsPage() {
         }
       />
 
-      <div className="sd-container grid gap-8 py-8 sm:py-10">
+      <MotionPage className="sd-container grid gap-8 py-8 sm:py-10">
         {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">{error}</p>}
 
@@ -80,20 +81,22 @@ export default function OrganisationsPage() {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2">
               {organisations.map(org => (
-                <Link key={org.id} to={org.type === "school" ? `/account/schools/${org.id}` : `/account/organisations/${org.id}`} className="sd-card p-5 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)]">
-                  <span className="flex items-start justify-between gap-3">
-                    <span className="sd-headline-sm">{org.name}</span>
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
-                      {org.type === "school" ? <GraduationCap size={17} aria-hidden="true" /> : <Building2 size={17} aria-hidden="true" />}
+                <MotionCard key={org.id}>
+                  <Link to={org.type === "school" ? `/account/schools/${org.id}` : `/account/organisations/${org.id}`} className="sd-card block p-5 text-[var(--color-text)] no-underline transition-colors hover:border-[var(--color-accent)] h-full">
+                    <span className="flex items-start justify-between gap-3">
+                      <span className="sd-headline-sm">{org.name}</span>
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
+                        {org.type === "school" ? <GraduationCap size={17} aria-hidden="true" /> : <Building2 size={17} aria-hidden="true" />}
+                      </span>
                     </span>
-                  </span>
-                  <span className="mt-2 flex flex-wrap gap-1.5">
-                    <span className="sd-chip">{organisationTypeLabels[org.type] ?? org.type}</span>
-                    <span className="sd-chip">{org.role}</span>
-                    <span className="sd-chip">{org.status}</span>
-                  </span>
-                  <span className="mt-2 block font-mono text-[11px] text-[var(--color-text-secondary)]">{org.reference}</span>
-                </Link>
+                    <span className="mt-2 flex flex-wrap gap-1.5">
+                      <span className="sd-chip">{organisationTypeLabels[org.type] ?? org.type}</span>
+                      <span className="sd-chip">{org.role}</span>
+                      <span className="sd-chip">{org.status}</span>
+                    </span>
+                    <span className="mt-2 block font-mono text-[11px] text-[var(--color-text-secondary)]">{org.reference}</span>
+                  </Link>
+                </MotionCard>
               ))}
             </div>
           )}
@@ -145,7 +148,7 @@ export default function OrganisationsPage() {
             <button className="sd-btn sd-btn--primary sm:col-span-2 sm:justify-self-start">Create organisation</button>
           </form>
         </section>
-      </div>
+      </MotionPage>
     </div>
   );
 }

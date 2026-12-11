@@ -3,6 +3,8 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, ShieldAlert } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import CopyButton from "@/components/ui/CopyButton";
+import { MotionPage } from "@/components/ui/MotionPrimitives";
 import OrderDietaryInstructions from "@/components/school/OrderDietaryInstructions";
 import {
   actionLabel,
@@ -114,6 +116,7 @@ export default function SchoolOrderDetailPage() {
         align="start"
         actions={
           <>
+            <CopyButton value={order.reference} label="Copy" />
             <span className="sd-chip sd-chip--accent self-center px-3 py-1.5">{orderStatusLabels[order.status] ?? order.status}</span>
             <Link to={`/account/schools/${organisationId}/orders`} className="sd-btn sd-btn--ghost sd-btn--sm">
               <ArrowLeft size={15} aria-hidden="true" /> Meal orders
@@ -122,7 +125,7 @@ export default function SchoolOrderDetailPage() {
         }
       />
 
-      <div className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
+      <MotionPage className="sd-container grid max-w-4xl gap-5 py-8 sm:py-10">
         {notice && <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-success)_12%,transparent)] p-3 text-sm text-[var(--color-success)]">{notice}</p>}
         {error && <p role="alert" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-4 text-sm text-[var(--color-danger)]">{error}</p>}
 
@@ -335,7 +338,7 @@ export default function SchoolOrderDetailPage() {
             </ol>
           </section>
         )}
-      </div>
+      </MotionPage>
     </div>
   );
 }
