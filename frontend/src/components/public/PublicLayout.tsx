@@ -1,5 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
+import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import PublicHeader from "./PublicHeader";
 import PublicFooter from "./PublicFooter";
 import MobileBottomNav from "./MobileBottomNav";
@@ -9,6 +10,14 @@ import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 export default function PublicLayout() {
   const { pathname } = useLocation();
+  const { content } = useRestaurantContent();
+
+  // The storefront tab is the restaurant's configured name — the cached one
+  // immediately, then the confirmed name once /content answers.
+  useEffect(() => {
+    document.title = content.restaurant_name || "Special Delicacies";
+  }, [content.restaurant_name]);
+
   // One drawer shared by the header button and the bottom bar's "More" action,
   // so both controls open the same navigation and neither can be decorative.
   const [navOpen, setNavOpen] = useState(false);

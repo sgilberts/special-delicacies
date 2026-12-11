@@ -12,7 +12,11 @@
           var raw = window.localStorage.getItem("sd.branding.v1");
           if (!raw) return;
           var brand = JSON.parse(raw);
-          if (!brand || !brand.favicon) return;
+          if (!brand) return;
+          // The tab carries the restaurant's own name from the first paint,
+          // instead of the shipped default until the content request answers.
+          if (brand.name) document.title = String(brand.name);
+          if (!brand.favicon) return;
           var link = document.getElementById("app-favicon");
           if (!link) return;
           link.href = brand.favicon;
