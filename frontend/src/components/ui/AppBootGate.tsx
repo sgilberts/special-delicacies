@@ -80,7 +80,10 @@ export default function AppBootGate({ children }: { children: ReactNode }) {
 
   if (!gating) return <>{children}</>;
 
-  if (content.page_loader_enabled === false) {
+  // With the branded loader switched off the first paint stays plain, but a
+  // boot that stalls must never leave an empty document: after the slow
+  // threshold the loader (and its retry) takes over.
+  if (content.page_loader_enabled === false && !slow) {
     return <div className="min-h-screen bg-[var(--color-background)]" role="status" aria-label="Loading" />;
   }
 

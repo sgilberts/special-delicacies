@@ -11,9 +11,11 @@ import { AuthProvider } from "@/app/providers/AuthContext";
 import { CustomerAccountProvider } from "@/app/providers/CustomerAccountProvider";
 import { ConfirmProvider } from "@/components/ui/ConfirmDialog";
 import { ToastProvider } from "@/components/ui/Toast";
+import AppErrorBoundary from "@/components/ui/AppErrorBoundary";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <AppErrorBoundary>
     <BrowserRouter>
       <ThemeProvider>
         <AccentProvider>
@@ -30,5 +32,6 @@ createRoot(document.getElementById("root")!).render(
         </AccentProvider>
       </ThemeProvider>
     </BrowserRouter>
+    </AppErrorBoundary>
   </StrictMode>,
 );
