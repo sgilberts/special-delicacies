@@ -64,9 +64,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else {
         await logout();
       }
-    } catch {
-      // If 401 or network error while token is invalid, clear session
-      await logout();
+    } catch (error) {
+      const status = (error as { response?: { status?: number } })?.response?.status;
+      // Only a rejected session ends the session. A network blip or a 5xx while
+      // the API is restarting must not sign the user out on a reload: the token
+      // is still valid, so keep the cached profile and let the next call retry.
+      if (status === 401 || status === 403) {
+        await logout();
+      }
     } finally {
       setLoading(false);
     }
