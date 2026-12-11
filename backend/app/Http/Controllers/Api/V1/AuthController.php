@@ -7,10 +7,10 @@ use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
 use App\Models\ChatAgentPresence;
 use App\Services\ApiTokenSession;
+use App\Services\CompatiblePasswordHasher;
 use App\Services\GhanaPhoneNumber;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use Symfony\Component\HttpFoundation\Response;
 
 class AuthController extends Controller
@@ -31,7 +31,7 @@ class AuthController extends Controller
             ], Response::HTTP_UNPROCESSABLE_ENTITY);
         }
 
-        if (! Hash::check($credentials['password'], $user->password)) {
+        if (! app(CompatiblePasswordHasher::class)->checkAndRehash($user, $credentials['password'])) {
             return response()->json([
                 'success' => false,
                 'message' => 'Incorrect password. Please try again.',
@@ -129,7 +129,7 @@ class AuthController extends Controller
             'profile_photo' => ['sometimes', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
         ]);
 
-        if (isset($validated['new_password']) && ! Hash::check($validated['current_password'] ?? '', $user->password)) {
+        if (isset($validated['new_password']) && ! app(CompatiblePasswordHasher::class)->checkAndRehash($user, $validated['current_password'] ?? '')) {
             return response()->json(['success' => false, 'message' => 'The current password is incorrect.', 'errors' => ['current_password' => ['The current password is incorrect.']]], 422);
         }
 

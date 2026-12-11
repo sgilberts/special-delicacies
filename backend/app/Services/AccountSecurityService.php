@@ -63,7 +63,7 @@ class AccountSecurityService
         $verified = DB::transaction(function () use ($account, $channel, $challengeId, $code, $request): bool {
             $challenge = $this->lockedChallenge($challengeId);
             $this->assertChallenge($challenge, $account, 'verification', $channel);
-            if (! Hash::check($code, $challenge->secret_hash)) {
+            if (! app(CompatiblePasswordHasher::class)->check($code, $challenge->secret_hash)) {
                 $this->failedAttempt($challenge);
                 $this->event($account, 'verification_code_rejected', $channel, $request);
                 return false;
@@ -191,7 +191,7 @@ class AccountSecurityService
             $challenge = $this->lockedChallenge($challengeId);
             $account = $this->accountFromChallenge($challenge, $accountType);
             $this->assertChallenge($challenge, $account, 'password_recovery', 'email');
-            if (! Hash::check($token, $challenge->secret_hash)) {
+            if (! app(CompatiblePasswordHasher::class)->check($token, $challenge->secret_hash)) {
                 $this->failedAttempt($challenge);
                 $this->event($account, 'password_recovery_token_rejected', 'email', $request);
                 return false;
@@ -212,7 +212,7 @@ class AccountSecurityService
             $challenge = $this->lockedChallenge($challengeId);
             $account = $this->accountFromChallenge($challenge, $accountType);
             $this->assertChallenge($challenge, $account, 'password_recovery', 'email');
-            if ($challenge->otp_hash === null || ! Hash::check($code, $challenge->otp_hash)) {
+            if ($challenge->otp_hash === null || ! app(CompatiblePasswordHasher::class)->check($code, $challenge->otp_hash)) {
                 $this->failedAttempt($challenge);
                 $this->event($account, 'password_recovery_code_rejected', 'email', $request);
                 return false;
@@ -239,7 +239,7 @@ class AccountSecurityService
             $challenge = $this->lockedChallenge($challengeId);
             $account = $this->accountFromChallenge($challenge, $accountType);
             $this->assertChallenge($challenge, $account, 'password_recovery', 'phone');
-            if (! Hash::check($code, $challenge->secret_hash)) {
+            if (! app(CompatiblePasswordHasher::class)->check($code, $challenge->secret_hash)) {
                 $this->failedAttempt($challenge);
                 $this->event($account, 'password_recovery_code_rejected', 'phone', $request);
                 return false;

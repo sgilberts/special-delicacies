@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use App\Services\ApiTokenSession;
+use App\Services\CompatiblePasswordHasher;
 use App\Services\CustomerAccountBroadcaster;
 use App\Services\GhanaPhoneNumber;
 use App\Services\OrganisationOrderService;
@@ -105,7 +106,7 @@ class CustomerController extends Controller
         $customer = $email !== ''
             ? Customer::where('email', $email)->first()
             : Customer::where('phone', $phone)->first();
-        if (! $customer || ! Hash::check($validator->validated()['password'], $customer->password)) {
+        if (! $customer || ! app(CompatiblePasswordHasher::class)->checkAndRehash($customer, $validator->validated()['password'])) {
             return response()->json(['success' => false, 'message' => 'Invalid credentials. Check your email or telephone number and password.'], 422);
         }
         if (! $customer->is_active) {
@@ -273,7 +274,7 @@ class CustomerController extends Controller
             return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
         }
         $values = $validator->validated();
-        if (! Hash::check($values['current_password'], $customer->password)) {
+        if (! app(CompatiblePasswordHasher::class)->checkAndRehash($customer, $values['current_password'])) {
             return response()->json([
                 'success' => false,
                 'message' => 'The current password is incorrect.',
