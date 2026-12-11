@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import api from "@/lib/api";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 
 type WeeklyMenuItem = { id: number; name: string; unit_price: string; available_days: number[]; is_enabled: boolean; description: string | null };
 type Menu = {
@@ -21,6 +22,7 @@ const statusStyles: Record<string, string> = {
 const emptyItem = (): ItemRow => ({ menu_item_id: "", name: "", unit_price: "", available_days: [1, 2, 3, 4, 5], is_enabled: true });
 
 export default function AdminWeeklyMenusPage() {
+  const confirm = useConfirm();
   const [menus, setMenus] = useState<Menu[]>([]);
   const [options, setOptions] = useState<Options>({ categories: [], menu_items: [], organisations: [] });
   const [loading, setLoading] = useState(true);
@@ -144,6 +146,12 @@ export default function AdminWeeklyMenusPage() {
 
   async function action(menu: Menu, verb: "publish" | "unpublish" | "archive" | "delete") {
     setError(""); setNotice("");
+    if (verb === "delete" && !await confirm({
+      title: "Delete weekly menu?",
+      message: `Delete “${menu.title}”? This permanently removes the draft weekly menu.`,
+      confirmLabel: "Delete menu",
+      tone: "danger",
+    })) return;
     try {
       if (verb === "delete") await api.delete(`/admin/weekly-menus/${menu.id}`);
       else await api.post(`/admin/weekly-menus/${menu.id}/${verb}`);

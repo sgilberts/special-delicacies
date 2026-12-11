@@ -24,6 +24,7 @@ import PageHeader from "@/components/public/PageHeader";
 import { useCustomerAccount } from "@/app/providers/useCustomerAccount";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import CopyButton from "@/components/ui/CopyButton";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
 import ChangePasswordPanel from "@/components/account/ChangePasswordPanel";
@@ -57,6 +58,7 @@ const NO_PORTALS: PortalAccess = { corporate: false, school: false };
 
 export default function CustomerAccountPage() {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const fileInput = useRef<HTMLInputElement>(null);
   const account = useCustomerAccount();
   const profileState = useCustomerDataset<CustomerProfile>("profile");
@@ -152,6 +154,12 @@ export default function CustomerAccountPage() {
   };
 
   const removeAvatar = async () => {
+    if (!await confirm({
+      title: "Remove profile photo?",
+      message: "Your profile photo will be deleted from this account.",
+      confirmLabel: "Remove photo",
+      tone: "danger",
+    })) return;
     setAvatarBusy(true);
     setAvatarError("");
     setAvatarNotice("");
@@ -169,6 +177,12 @@ export default function CustomerAccountPage() {
   };
 
   const logout = async () => {
+    if (!await confirm({
+      title: "Sign out?",
+      message: "You will need to sign in again to view your account.",
+      confirmLabel: "Sign out",
+      tone: "danger",
+    })) return;
     try {
       await customerApi.post("/customer/logout");
     } catch {

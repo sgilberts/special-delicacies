@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { ChefHat, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
@@ -8,6 +8,8 @@ import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import api from "@/lib/api";
 import { formatCedis } from "@/lib/hospitality";
 import CopyButton from "@/components/ui/CopyButton";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { customerToken } from "@/lib/customerProfile";
 import type { ApiResponse, DeliveryZone, MenuCategory, MenuItem } from "@/types/api";
 
 interface CateringOptionsPayload {
@@ -28,6 +30,8 @@ interface CateringLine {
 export default function CateringRequestPage() {
   const { content } = useRestaurantContent();
   const reduce = useReducedMotion();
+  const navigate = useNavigate();
+  const confirm = useConfirm();
   const [eventTypes, setEventTypes] = useState<string[]>([]);
   const [serviceStyles, setServiceStyles] = useState<string[]>([]);
   const [minLeadDays, setMinLeadDays] = useState(0);
@@ -94,8 +98,22 @@ export default function CateringRequestPage() {
     });
   };
 
+  async function ensureSignedIn(): Promise<boolean> {
+    if (customerToken()) return true;
+    const createAccount = await confirm({
+      title: "Sign in to request catering",
+      message: "Create a free account or sign in to submit a catering enquiry and follow its progress.",
+      confirmLabel: "Create account",
+    });
+    if (createAccount) navigate("/account/register");
+    return false;
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
+
+    if (!await ensureSignedIn()) return;
+
     setSubmitting(true);
     setError("");
     try {
@@ -331,6 +349,11 @@ export default function CateringRequestPage() {
 
               <motion.button
                 type="submit"
+                onClick={(event) => {
+                  if (customerToken()) return;
+                  event.preventDefault();
+                  void ensureSignedIn();
+                }}
                 disabled={submitting}
                 whileHover={reduce || submitting ? undefined : { y: -1 }}
                 whileTap={reduce || submitting ? undefined : { scale: 0.98 }}

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Link } from "react-router-dom";
 import { Copy, ExternalLink, Pencil, Plus, QrCode, Trash2, X } from "lucide-react";
 import api from "@/lib/api";
@@ -331,9 +332,25 @@ export default function AdminTablesPage() {
         </div>
       )}
 
-      {deleting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-table-title">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xl">
+      <AnimatePresence>
+        {deleting && (
+          <motion.div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-table-title"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+          >
+            <motion.div
+              className="w-full max-w-md rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xl"
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            >
             <h2 id="delete-table-title" className="font-display text-lg font-extrabold text-[var(--color-text)]">Delete table {deleting.table_number}?</h2>
             <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
               A table with orders, QR history or reservation allocations cannot be deleted. The server will explain why; deactivate it instead so history stays intact.
@@ -345,9 +362,10 @@ export default function AdminTablesPage() {
               <button type="button" onClick={() => setDeleting(null)} className={buttonSecondary}>Cancel</button>
               <button type="button" onClick={() => void confirmDelete()} disabled={busy} className={buttonDanger}>{busy ? "Deleting…" : "Delete table"}</button>
             </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {qr && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="table-qr-title">

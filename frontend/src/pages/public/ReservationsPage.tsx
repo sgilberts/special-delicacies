@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   CalendarDays, CheckCircle2, Clock, Copy, ImageOff, LayoutGrid, Radio, Search, Store, Users, X,
@@ -9,6 +9,8 @@ import { MotionPage, SD_EASE_OUT } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { useReservationAvailabilityChannel } from "@/hooks/useReservationAvailabilityChannel";
 import CopyButton from "@/components/ui/CopyButton";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { customerToken } from "@/lib/customerProfile";
 import SelectionGrid, { type SelectableResource } from "@/components/public/reservation/SelectionGrid";
 import VenueCalendar, { VenueDayPeriods, type VenueDayResult, type VenueDateStatus } from "@/components/public/reservation/VenueCalendar";
 import api from "@/lib/api";
@@ -142,6 +144,8 @@ function statusBadge(status: string): string {
 export default function ReservationsPage() {
   const { content } = useRestaurantContent();
   const reduce = useReducedMotion();
+  const navigate = useNavigate();
+  const confirm = useConfirm();
   const [config, setConfig] = useState<ReservationConfigResponse | null>(null);
   const [configError, setConfigError] = useState("");
   const [tab, setTab] = useState<Tab>("table");
@@ -404,9 +408,22 @@ export default function ReservationsPage() {
     setPreview(null);
   }
 
+  async function ensureSignedIn(): Promise<boolean> {
+    if (customerToken()) return true;
+    const createAccount = await confirm({
+      title: "Sign in to reserve",
+      message: "Create a free account or sign in to make a reservation and keep track of your bookings.",
+      confirmLabel: "Create account",
+    });
+    if (createAccount) navigate("/account/register");
+    return false;
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError("");
+
+    if (!await ensureSignedIn()) return;
 
     if (tab !== "whole_venue" && selectionCount === 0) {
       setError(tab === "table" ? "Select at least one table." : "Select at least one seating area.");
@@ -716,6 +733,11 @@ export default function ReservationsPage() {
 
             <button
               type="submit"
+              onClick={(event) => {
+                if (customerToken()) return;
+                event.preventDefault();
+                void ensureSignedIn();
+              }}
               disabled={submitting || capacityExceeded || venueExceeded || (tab === "whole_venue" && venueCapacity === 0)}
               className="btn-accent w-full sm:w-auto disabled:cursor-not-allowed disabled:opacity-50"
             >

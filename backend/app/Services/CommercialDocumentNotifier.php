@@ -38,8 +38,9 @@ class CommercialDocumentNotifier
             return false;
         }
 
+        $brandName = app(MailBranding::class)->data()['name'];
         $label = self::LABELS[$document->document_type] ?? 'Document';
-        $subject = sprintf('Special Delicacies — %s %s', $label, $document->document_number);
+        $subject = sprintf('%s — %s %s', $brandName, $label, $document->document_number);
         $body = implode("\n", array_filter([
             'Hello '.($document->customer?->name ?? 'there').',',
             '',
@@ -51,7 +52,7 @@ class CommercialDocumentNotifier
             '',
             'You can view, print and accept it from your account under Quotations and invoices.',
             '',
-            'Special Delicacies',
+            $brandName,
         ]));
 
         try {

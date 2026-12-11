@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle, X } from "lucide-react";
 
 interface ConfirmOptions {
@@ -41,6 +42,7 @@ export function usePrompt() {
 }
 
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
+  const reduce = useReducedMotion();
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt | null>(null);
   const [promptValue, setPromptValue] = useState("");
@@ -72,16 +74,29 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
     <ConfirmContext.Provider value={confirm}>
       <PromptContext.Provider value={prompt}>
         {children}
-        {(pending || pendingPrompt) && (
-          <div className="sd-overlay z-[100]" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && (pendingPrompt ? closePrompt(null) : close(false))}>
-            <section
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="confirm-title"
-              aria-describedby="confirm-message"
-              className="sd-sheet max-w-md"
-              onClick={(event) => event.stopPropagation()}
+        <AnimatePresence>
+          {(pending || pendingPrompt) && (
+            <motion.div
+              className="sd-overlay z-[100]"
+              role="presentation"
+              initial={reduce ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduce ? 0 : 0.18 }}
+              onMouseDown={(event) => event.target === event.currentTarget && (pendingPrompt ? closePrompt(null) : close(false))}
             >
+              <motion.section
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="confirm-title"
+                aria-describedby="confirm-message"
+                className="sd-sheet max-w-md"
+                initial={reduce ? false : { opacity: 0, y: 24, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={reduce ? { opacity: 0 } : { opacity: 0, y: 16, scale: 0.98 }}
+                transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 32 }}
+                onClick={(event) => event.stopPropagation()}
+              >
               <div className="sd-sheet__handle" aria-hidden="true" />
               <div className="sd-sheet__header">
                 <h2 id="confirm-title" className="sd-headline-sm flex-1">{title}</h2>
@@ -116,9 +131,10 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
                   className={`sd-btn ${tone === "danger" ? "sd-btn--danger" : "sd-btn--primary"}`}
                 >{confirmLabel || "Confirm"}</button>
               </div>
-            </section>
-          </div>
-        )}
+              </motion.section>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </PromptContext.Provider>
     </ConfirmContext.Provider>
   );

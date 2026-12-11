@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Pencil, Plus, Search, Trash2, Users } from "lucide-react";
 import api from "@/lib/api";
 import { assetUrl } from "@/lib/assetUrl";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import {
   EmptyState, ErrorBanner, LoadingState, Modal, PageHeader, Panel, StatCard, StatusPill,
   TableShell, Td, Th, buttonDanger, buttonPrimary, buttonSecondary, inputClass,
@@ -35,6 +36,7 @@ const EMPTY_FORM: FormState = {
 const PAGE_SIZE = 8;
 
 export default function AdminSeatingAreasPage() {
+  const confirm = useConfirm();
   const [areas, setAreas] = useState<SeatingAreaRecord[]>([]);
   const [stats, setStats] = useState<SeatingAreaStats>({ total: 0, active: 0, inactive: 0 });
   const [loading, setLoading] = useState(true);
@@ -218,6 +220,12 @@ export default function AdminSeatingAreasPage() {
 
   async function removeImage(imageId: number) {
     if (!editing) return;
+    if (!await confirm({
+      title: "Remove image?",
+      message: "This image will be deleted from the seating area gallery.",
+      confirmLabel: "Remove image",
+      tone: "danger",
+    })) return;
     setImageBusy(true);
     try {
       const res = await api.delete<{ data: SeatingAreaRecord }>(`/admin/seating-areas/${editing.id}/images/${imageId}`);

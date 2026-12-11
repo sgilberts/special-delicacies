@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Users } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { MotionPage } from "@/components/ui/MotionPrimitives";
 
 type Organisation = { id: number; reference: string; name: string; type: "corporate" | "school"; description: string | null; business_email: string | null; business_phone: string | null; address: string | null; status: "active" | "suspended"; role: "owner" | "administrator" | "manager" | "member" };
@@ -11,6 +12,7 @@ type OrganisationInvitation = { id: number; customer: { id: number; name: string
 type OrganisationOrder = { id: number; order_number: string; order_type: string; status: string; payment_status: string; total: string; created_at: string; items: { item_name: string; quantity: number }[] };
 
 export default function OrganisationDetailPage() {
+  const confirm = useConfirm();
   const { organisationId } = useParams();
   const [organisation, setOrganisation] = useState<Organisation | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
@@ -93,6 +95,12 @@ export default function OrganisationDetailPage() {
 
   async function cancelInvitation(invitationId: number) {
     if (!organisationId) return;
+    if (!await confirm({
+      title: "Cancel invitation?",
+      message: "The pending invitation will be withdrawn and the person will no longer be able to accept it.",
+      confirmLabel: "Cancel invitation",
+      tone: "danger",
+    })) return;
     setError(""); setNotice("");
     try { await customerApi.delete(`/customer/organisations/${organisationId}/invitations/${invitationId}`); setNotice("Invitation cancelled."); await refresh(); }
     catch { setError("Invitation is no longer pending."); await refresh(); }

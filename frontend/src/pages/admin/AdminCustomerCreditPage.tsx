@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import echo from "@/lib/echo";
 import { useAuth } from "@/app/providers/useAuth";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import StaffDepositPanel from "@/components/admin/StaffDepositPanel";
 import { globalLoadErrorVisible, httpStatusOf, sectionFailureState, showsEmptyState, type SectionLoadState } from "@/lib/sectionLoad";
 
@@ -33,6 +34,7 @@ function SectionNotice({ state, empty, onRetry }: { state: SectionLoadState; emp
 
 export default function AdminCustomerCreditPage() {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const isSuperAdmin = user?.roles?.includes("super-admin") ?? false;
   const permissions = user?.permissions ?? [];
   const canViewDeposits = isSuperAdmin || permissions.includes("financials.deposits.view") || permissions.includes("financials.deposits.manage");
@@ -123,7 +125,11 @@ export default function AdminCustomerCreditPage() {
   }, [refreshCreditCollections]);
 
   async function mutate(path: string, payload: Record<string, unknown>, confirmation: string) {
-    if (!window.confirm(confirmation)) return;
+    if (!await confirm({
+      title: "Confirm operation",
+      message: confirmation,
+      confirmLabel: "Confirm",
+    })) return;
     setBusy(true); setError(""); setMessage("");
     try {
       const response = await api.post<{ data?: { entry_type?: string; amount?: string; currency?: string; payer?: { name: string }; payment_unallocated_before?: string; payment_unallocated_after?: string; credit_balance_before?: string; credit_balance_after?: string; invoice_outstanding_before?: string; invoice_outstanding_after?: string } }>(path, payload);

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import api from "@/lib/api";
 import type { MenuCategory, MenuItem } from "@/types/api";
@@ -263,9 +264,25 @@ export default function AdminMenuItemsPage() {
         />
       )}
 
-      {deleting && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-labelledby="delete-menu-item-title">
-          <div className="w-full max-w-md rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xl">
+      <AnimatePresence>
+        {deleting && (
+          <motion.div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-menu-item-title"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+          >
+            <motion.div
+              className="w-full max-w-md rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xl"
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ type: "spring", stiffness: 420, damping: 32 }}
+            >
             <h2 id="delete-menu-item-title" className="font-display text-lg font-extrabold text-[var(--color-text)]">Delete {deleting.name}?</h2>
             <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
               This permanently removes the dish from the live menu. If it appears in historical orders, recipes or weekly menus, the server will block the delete and ask you to mark it unavailable instead.
@@ -279,9 +296,10 @@ export default function AdminMenuItemsPage() {
                 {deletingBusy ? "Deleting…" : "Delete item"}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

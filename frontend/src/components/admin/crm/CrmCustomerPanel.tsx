@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, History, Loader2, Plus, RefreshCw, StickyNote, Tag, X } from "lucide-react";
 import api from "@/lib/api";
+import { useConfirm } from "@/components/ui/ConfirmDialog";
 import type { CrmCategory, CrmHistoryMeta, CrmHistoryRow, CrmNote, CrmProfile } from "@/types/crm";
 import { categoryTone, formatCrmDate, formatCrmDateTime, formatMoney, formatPoints } from "@/lib/crm";
 
@@ -36,6 +37,7 @@ export default function CrmCustomerPanel({
   onClose,
   onChanged,
 }: CrmCustomerPanelProps) {
+  const confirm = useConfirm();
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [payload, setPayload] = useState<ProfilePayload | null>(null);
   const [history, setHistory] = useState<CrmHistoryRow[]>([]);
@@ -103,6 +105,12 @@ export default function CrmCustomerPanel({
   };
 
   const remove = async (slug: string) => {
+    if (!await confirm({
+      title: "Remove category?",
+      message: "This customer will no longer hold this category. At least one category must remain.",
+      confirmLabel: "Remove category",
+      tone: "danger",
+    })) return;
     setBusy(true);
     setError("");
     try {

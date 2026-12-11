@@ -8,6 +8,7 @@ use App\Services\AuditService;
 use App\Services\Communication\CommunicationDeliveryLogger;
 use App\Services\Communication\CommunicationSettings;
 use App\Services\GhanaPhoneNumber;
+use App\Services\MailBranding;
 use App\Services\UnavailableSmsOtpDelivery;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -168,11 +169,12 @@ class AdminCommunicationSettingsController extends Controller
         }
 
         try {
+            $brandName = app(MailBranding::class)->data()['name'];
             Mail::raw(
-                "This is a test message from Special Delicacies.\n\n"
+                "This is a test message from {$brandName}.\n\n"
                 ."If you received it, email delivery is working.\n"
                 ."Sent at ".now()->toIso8601String().'.',
-                fn ($message) => $message->to($values['email'])->subject('Special Delicacies — SMTP test'),
+                fn ($message) => $message->to($values['email'])->subject($brandName.' — SMTP test'),
             );
             $this->deliveries->record('email', 'smtp', 'test', $values['email'], 'accepted');
 
