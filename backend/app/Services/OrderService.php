@@ -454,11 +454,18 @@ class OrderService
         if ($newStatus === Order::STATUS_CANCELLED) {
             app(PaymentTransactionService::class)->cancelPending($updated);
         }
-        event(new OrderTrackingUpdated($updated));
+        // Realtime delivery is best-effort: the status change is already
+        // committed, so an unreachable broadcast server must never turn a
+        // successful kitchen/waiter operation into an error response.
+        try {
+            event(new OrderTrackingUpdated($updated));
 
-        // Publish the committed status change to authorised operational
-        // screens only after the transaction has succeeded.
-        event(new \App\Events\OrderStatusUpdated($updated, $previousStatus, $note, $user?->id, $user?->name));
+            // Publish the committed status change to authorised operational
+            // screens only after the transaction has succeeded.
+            event(new \App\Events\OrderStatusUpdated($updated, $previousStatus, $note, $user?->id, $user?->name));
+        } catch (\Throwable $e) {
+            report($e);
+        }
 
         // Phase 18: describe the committed status change to the customer. A
         // delivery problem never rolls back or blocks the operational change.
