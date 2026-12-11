@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, CheckCircle2, ExternalLink, Globe2, RotateCcw, Save, Settings2, Wifi } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ExternalLink, Globe2, RotateCcw, Save, Settings2, Wifi, Wrench } from "lucide-react";
 import api from "@/lib/api";
 import { clearApiBaseUrlOverride, getApiBaseUrl, hasApiBaseUrlOverride, setApiBaseUrlOverride } from "@/lib/apiBaseUrl";
 
@@ -11,12 +11,21 @@ const links = [
   { href: "https://sd-api.ihosteller.com/", label: "Backend host", description: "Laravel API host status", external: true },
 ];
 
+const artisanActions = [
+  { key: "optimize-clear", label: "Optimize clear", command: "php artisan optimize:clear", confirmation: "CLEAR CACHES", detail: "Clears Laravel's cached configuration, routes, events and compiled views." },
+  { key: "storage-link", label: "Create storage link", command: "php artisan storage:link", confirmation: "CREATE STORAGE LINK", detail: "Creates the public/storage symlink so uploaded files can be served." },
+  { key: "migrate", label: "Migrate all tables", command: "php artisan migrate --force", confirmation: "RUN MIGRATIONS", detail: "Runs pending forward migrations. It does not roll back or drop existing tables." },
+  { key: "seed", label: "Run all seeders", command: "php artisan db:seed --force", confirmation: "RUN ALL SEEDERS", detail: "Runs DatabaseSeeder, including role/settings and initial staff seeders. Missing starter accounts may be created with random passwords." },
+] as const;
+
 export default function DeploymentSettingsPage() {
   const [baseUrl, setBaseUrl] = useState(getApiBaseUrl());
   const [activeUrl, setActiveUrl] = useState(getApiBaseUrl());
   const [usingOverride, setUsingOverride] = useState(hasApiBaseUrlOverride());
   const [status, setStatus] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [runningAction, setRunningAction] = useState<string | null>(null);
+  const [commandResult, setCommandResult] = useState<{ kind: "success" | "error"; title: string; output: string } | null>(null);
 
   async function saveAndCheck() {
     try {
@@ -49,6 +58,37 @@ export default function DeploymentSettingsPage() {
     setActiveUrl(next);
     setUsingOverride(false);
     setStatus(null);
+  }
+
+  async function runArtisanAction(action: (typeof artisanActions)[number]) {
+    const typedConfirmation = window.prompt(
+      `This runs ${action.command} on the backend. Type ${action.confirmation} to continue.`,
+    );
+    if (typedConfirmation !== action.confirmation) return;
+
+    setRunningAction(action.key);
+    setCommandResult(null);
+    try {
+      const response = await api.post<{
+        success: boolean;
+        message: string;
+        data?: { command: string; output: string };
+      }>(`/admin/deployment-actions/${action.key}`, { confirmation: typedConfirmation });
+      setCommandResult({
+        kind: "success",
+        title: response.data.message,
+        output: response.data.data?.output ?? "Command completed.",
+      });
+    } catch (error) {
+      const response = (error as { response?: { data?: { message?: string; data?: { output?: string } } } }).response;
+      setCommandResult({
+        kind: "error",
+        title: response?.data?.message ?? "Could not run the command. Sign in with a super administrator account and check backend access.",
+        output: response?.data?.data?.output ?? "",
+      });
+    } finally {
+      setRunningAction(null);
+    }
   }
 
   return (
@@ -115,6 +155,41 @@ export default function DeploymentSettingsPage() {
             </a>
           ))}
         </div>
+      </section>
+
+      <section className="sd-panel mb-6 p-5 sm:p-7">
+        <div className="mb-2 flex items-center gap-3">
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[var(--accent-bg)] text-[var(--color-accent)]"><Wrench size={19} /></span>
+          <div>
+            <h2 className="text-lg font-bold">Backend Artisan actions</h2>
+            <p className="text-sm text-[var(--color-text-secondary)]">Runs commands on the API server. Sign in as a super administrator first.</p>
+          </div>
+        </div>
+        <p className="mb-5 text-xs leading-5 text-[var(--color-text-secondary)]">Each action requires typing its confirmation phrase. Migrations only apply pending migrations; seeders may create starter users if they do not already exist.</p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {artisanActions.map((action) => (
+            <article key={action.key} className="rounded-xl border border-[var(--color-border)] p-4">
+              <h3 className="font-semibold">{action.label}</h3>
+              <code className="mt-1 block break-all text-xs text-[var(--color-accent)]">{action.command}</code>
+              <p className="mt-2 min-h-10 text-xs leading-5 text-[var(--color-text-secondary)]">{action.detail}</p>
+              <button
+                type="button"
+                onClick={() => void runArtisanAction(action)}
+                disabled={runningAction !== null}
+                className="sd-btn sd-btn--secondary mt-3 min-h-10 disabled:opacity-60"
+              >
+                {runningAction === action.key ? <Wifi size={15} className="animate-pulse" /> : <Wrench size={15} />}
+                {runningAction === action.key ? "Running…" : `Run ${action.label}`}
+              </button>
+            </article>
+          ))}
+        </div>
+        {commandResult && (
+          <div role="status" className={`mt-5 rounded-xl border p-4 ${commandResult.kind === "success" ? "border-emerald-500/30 bg-emerald-500/10" : "border-rose-500/30 bg-rose-500/10"}`}>
+            <p className="text-sm font-semibold">{commandResult.title}</p>
+            {commandResult.output && <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-5">{commandResult.output}</pre>}
+          </div>
+        )}
       </section>
 
       <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 sm:p-7">

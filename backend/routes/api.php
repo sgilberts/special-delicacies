@@ -97,6 +97,7 @@ use App\Http\Controllers\Api\V1\Admin\InvoicePaymentController;
 use App\Http\Controllers\Api\V1\Admin\RefundController;
 use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
 use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentActionController;
 use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringController;
 use App\Http\Controllers\Api\V1\Admin\CorporateOrganisationController as AdminCorporateOrganisationController;
 use App\Http\Controllers\Api\V1\Admin\CorporateOrderController as AdminCorporateOrderController;
@@ -422,6 +423,10 @@ Route::prefix('v1')->group(function () {
 
     // Authenticated & Role/Permission Protected Endpoints
     Route::middleware(['auth:sanctum', EnsureStaffAccount::class])->group(function () {
+        Route::post('/admin/deployment-actions/{action}', [DeploymentActionController::class, 'run'])
+            ->where('action', 'optimize-clear|storage-link|migrate|seed')
+            ->middleware('throttle:3,1');
+
         Route::post('/auth/verification/email/request', [AccountVerificationController::class, 'requestStaffEmail'])->middleware('throttle:5,1');
         Route::post('/auth/verification/email/verify', [AccountVerificationController::class, 'verifyStaffEmail'])->middleware('throttle:10,1');
         Route::post('/auth/verification/phone/request', [AccountVerificationController::class, 'requestStaffPhone'])->middleware('throttle:5,1');
