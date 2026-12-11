@@ -1,16 +1,16 @@
 import axios from "axios";
 import { installPrefetch } from "@/lib/prefetch";
-
-const rawBase = import.meta.env.VITE_API_BASE_URL;
-const baseURL = rawBase && !rawBase.includes("example.com") ? rawBase : "/api/v1";
+import { getApiBaseUrl, subscribeApiBaseUrl } from "@/lib/apiBaseUrl";
 
 const customerApi = axios.create({
-  baseURL,
+  baseURL: getApiBaseUrl(),
   withCredentials: true,
   headers: {
     Accept: "application/json",
   },
 });
+
+subscribeApiBaseUrl((baseURL) => { customerApi.defaults.baseURL = baseURL; });
 
 customerApi.interceptors.request.use((config) => {
   const token =

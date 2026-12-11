@@ -1,20 +1,23 @@
 import Echo from 'laravel-echo';
 import Pusher from 'pusher-js';
 import { resolveRealtimeConfig } from './realtimeConfig';
+import { getApiBaseUrl } from '@/lib/apiBaseUrl';
 
 // Required by pusher-js to be on window
 (window as unknown as { Pusher: typeof Pusher }).Pusher = Pusher;
 
 export type Realtime = Echo<'reverb'>;
 
-const config = resolveRealtimeConfig({
+function getRealtimeConfig() {
+  return resolveRealtimeConfig({
   broadcaster: import.meta.env.VITE_BROADCAST_DRIVER as string,
   pusherKey: import.meta.env.VITE_PUSHER_APP_KEY as string,
   reverbKey: import.meta.env.VITE_REVERB_APP_KEY as string,
-  apiBaseUrl: import.meta.env.VITE_API_BASE_URL as string,
+  apiBaseUrl: getApiBaseUrl(),
   reverbHost: import.meta.env.VITE_REVERB_HOST as string,
   currentHost: window.location.hostname,
-});
+  });
+}
 
 // VITE_BROADCAST_DRIVER=none (or no key) disables realtime for deployments
 // without a broadcast server. Pages then use their polling fallbacks instead of
@@ -47,6 +50,7 @@ function createDisabledEcho() {
  * builds its own connection through this factory.
  */
 export function createRealtime(getToken: () => string): Realtime {
+  const config = getRealtimeConfig();
   const channelAuthorization = {
     endpoint: config.authEndpoint,
     transport: 'ajax' as const,

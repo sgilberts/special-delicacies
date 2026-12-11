@@ -177,6 +177,9 @@ export default function AdminLoginPage() {
             </Link>
             <span className="text-[11px] text-[var(--color-text-secondary)]">Role-gated console</span>
           </div>
+          <p className="mt-4 text-center text-xs text-[var(--color-text-secondary)]">
+            Connection problem? <Link to="/deployment-settings" className="font-semibold text-[var(--color-accent)] no-underline">Open deployment settings</Link>
+          </p>
         </div>
       </div>
       </MotionPage>

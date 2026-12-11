@@ -1,16 +1,16 @@
 import axios from "axios";
 import { installPrefetch } from "@/lib/prefetch";
-
-const rawBase = import.meta.env.VITE_API_BASE_URL;
-const baseURL = rawBase && !rawBase.includes("example.com") ? rawBase : "/api/v1";
+import { getApiBaseUrl, subscribeApiBaseUrl } from "@/lib/apiBaseUrl";
 
 const api = axios.create({
-  baseURL,
+  baseURL: getApiBaseUrl(),
   withCredentials: true,
   headers: {
     Accept: "application/json",
   },
 });
+
+subscribeApiBaseUrl((baseURL) => { api.defaults.baseURL = baseURL; });
 
 // The branded loader hands its prepared reads to the destination page.
 const { prefetch } = installPrefetch(api, () =>

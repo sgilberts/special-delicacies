@@ -1,10 +1,11 @@
+import { getApiOrigin } from "@/lib/apiBaseUrl";
+
 /** Resolve uploaded paths against the API host instead of the current web host. */
 export function assetUrl(path?: string | null): string | null {
   if (!path) return null;
   const trimmed = path.trim();
   if (!trimmed) return null;
-  const apiBase = import.meta.env.VITE_API_BASE_URL as string | undefined;
-  const apiOrigin = apiBase ? new URL(apiBase, window.location.origin).origin : window.location.origin;
+  const apiOrigin = getApiOrigin();
 
   if (/^(data:|blob:)/i.test(trimmed)) return trimmed;
 

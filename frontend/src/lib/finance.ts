@@ -1,4 +1,5 @@
 import api from "@/lib/api";
+import { getApiBaseUrl } from "@/lib/apiBaseUrl";
 
 /**
  * Phase 25 — financial management API client.
@@ -256,7 +257,7 @@ export const financeApi = {
 
 /** Build an authenticated CSV download URL for the current API base. */
 function exportUrl(path: string, params: Record<string, unknown>): string {
-  const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+  const base = getApiBaseUrl().replace(/\/$/, "");
   const query = new URLSearchParams();
   Object.entries(params).forEach(([key, value]) => {
     if (value !== undefined && value !== null && value !== "") query.set(key, String(value));

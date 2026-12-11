@@ -134,6 +134,9 @@ export default function CustomerLoginPage() {
                 New here? <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/account/register">Create an account</Link>
               </span>
             </div>
+            <p className="mt-4 text-center text-xs text-[var(--color-text-secondary)]">
+              Connection problem? <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/deployment-settings">Open deployment settings</Link>
+            </p>
           </section>
         </div>
       </MotionPage>
