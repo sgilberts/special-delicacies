@@ -100,8 +100,10 @@ export interface MenuCategory {
   name: string;
   slug: string;
   description?: string | null;
-  display_order: number;
+  sort_order?: number;
+  display_order?: number;
   is_active: boolean;
+  items_count?: number;
   available_items?: MenuItem[];
   items?: MenuItem[];
 }
