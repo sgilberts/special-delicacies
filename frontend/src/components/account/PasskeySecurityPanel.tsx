@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Fingerprint, KeyRound, LoaderCircle, Pencil, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
 import { errorMessage, formatSecurityMoment, normalizeAuthenticatorCode } from "@/lib/twoFactor";
 import {
+  buildPasskeyReauthentication,
+  passkeyFieldErrors,
+  type PasskeyReauthenticationErrors,
+} from "@/lib/passkeyReauthentication";
+import {
   createPasskeyCredential,
   passkeyBase,
   passkeyClient,
@@ -44,6 +49,7 @@ export default function PasskeySecurityPanel({ accountType }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<PasskeyReauthenticationErrors>({});
 
   const load = useCallback(async () => {
     try {
@@ -68,6 +74,7 @@ export default function PasskeySecurityPanel({ accountType }: Props) {
     setCode("");
     setRemoving(null);
     setError("");
+    setFieldErrors({});
   };
 
   const active = passkeys.filter((passkey) => passkey.status === "active");
@@ -105,18 +112,33 @@ export default function PasskeySecurityPanel({ accountType }: Props) {
   };
 
   const rename = async (passkey: PasskeyDevice) => {
+    if (busy) return;
+
+    const { errors, payload } = buildPasskeyReauthentication({ password, code }, secondFactorRequired);
+    if (payload === null) {
+      setFieldErrors(errors);
+      setError("");
+      setNotice("");
+      return;
+    }
+
     setBusy(true);
     setError("");
     setNotice("");
+    setFieldErrors({});
 
     try {
-      await client.patch(`${base}/${passkey.id}`, { label: renameValue.trim() || null });
+      await client.patch(`${base}/${passkey.id}`, { label: renameValue.trim() || null, ...payload });
       setRenaming(null);
       setRenameValue("");
+      setPassword("");
+      setCode("");
       setNotice("Passkey renamed.");
       await load();
     } catch (cause) {
-      setError(errorMessage(cause, "We could not rename that passkey."));
+      const fields = passkeyFieldErrors(cause);
+      setFieldErrors(fields);
+      setError(fields.password || fields.code ? "" : errorMessage(cause, "We could not rename that passkey."));
     } finally {
       setBusy(false);
     }
@@ -239,7 +261,15 @@ export default function PasskeySecurityPanel({ accountType }: Props) {
                   <div className="flex shrink-0 gap-1.5">
                     <button
                       type="button"
-                      onClick={() => { setRenaming(passkey.id); setRenameValue(passkey.label); setError(""); }}
+                      onClick={() => {
+                        setRenaming(passkey.id);
+                        setRenameValue(passkey.label);
+                        setPassword("");
+                        setCode("");
+                        setFieldErrors({});
+                        setError("");
+                        setNotice("");
+                      }}
                       className="sd-btn sd-btn--ghost sd-btn--sm"
                       aria-label={`Rename ${passkey.label}`}
                     >
@@ -258,11 +288,11 @@ export default function PasskeySecurityPanel({ accountType }: Props) {
               </div>
 
               {renaming === passkey.id && (
-                <form
-                  className="mt-3 flex flex-wrap items-end gap-2"
-                  onSubmit={(event) => { event.preventDefault(); void rename(passkey); }}
-                >
-                  <label className="sd-field min-w-40 flex-1">
+                <form className="mt-3 space-y-2" onSubmit={(event) => { event.preventDefault(); void rename(passkey); }}>
+                  <p className="text-sm text-[var(--color-text-secondary)]">
+                    Confirm your identity to rename this passkey. Renaming changes the label only — the passkey keeps working.
+                  </p>
+                  <label className="sd-field">
                     <span className="sd-field-label">Device name</span>
                     <input
                       value={renameValue}
@@ -272,8 +302,48 @@ export default function PasskeySecurityPanel({ accountType }: Props) {
                       placeholder="My Android Phone"
                     />
                   </label>
-                  <button type="submit" disabled={busy} className="sd-btn sd-btn--primary sd-btn--sm">Save</button>
-                  <button type="button" onClick={() => setRenaming(null)} className="sd-btn sd-btn--ghost sd-btn--sm">Cancel</button>
+                  <label className="sd-field">
+                    <span className="sd-field-label">Current password</span>
+                    <input
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                      className="sd-input"
+                    />
+                    {fieldErrors.password && (
+                      <p className="mt-1 text-xs text-[var(--color-danger)]">{fieldErrors.password}</p>
+                    )}
+                  </label>
+                  {secondFactorRequired && (
+                    <label className="sd-field">
+                      <span className="sd-field-label">Authenticator code</span>
+                      <input
+                        value={code}
+                        onChange={(event) => setCode(normalizeAuthenticatorCode(event.target.value))}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        placeholder="000000"
+                        className="sd-input w-40 text-center tracking-[0.3em]"
+                      />
+                      {fieldErrors.code && (
+                        <p className="mt-1 text-xs text-[var(--color-danger)]">{fieldErrors.code}</p>
+                      )}
+                    </label>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <button type="submit" disabled={busy} className="sd-btn sd-btn--primary sd-btn--sm">
+                      {busy ? "Saving…" : "Save name"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setRenaming(null); setPassword(""); setCode(""); setFieldErrors({}); }}
+                      className="sd-btn sd-btn--ghost sd-btn--sm"
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </form>
               )}
 

@@ -6,6 +6,11 @@
 **Frontend:** React 19 + TypeScript + Tailwind CSS v4
 **Status:** Implemented, automated-test verified and browser-checked (customer **and** staff, including the Super Administrator). Final acceptance classification in §17: **CONDITIONALLY READY** — hardware biometric acceptance remains outstanding. **Not merged. Not deployed. No real biometric hardware was used.**
 
+> **Remediation pass (§18):** the rename re-authentication defect (F1) is **fixed, enforced in the
+> backend and covered by regression tests**; the customer rename flow was re-verified in the
+> browser. The final classification after remediation is in §18.20: **CONDITIONALLY READY** —
+> genuine biometric hardware acceptance is still outstanding and has not been waived.
+
 ---
 
 ## 1. Baseline and preservation
@@ -626,3 +631,340 @@ one operational note (F3) are also outstanding.
 To move to **READY FOR OWNER ACCEPTANCE**: perform §17.5 on real devices (register, sign out,
 sign in with the passkey, confirm the session contract, revoke, confirm rejection), record the
 device/OS/browser for each, and decide F1.
+
+---
+
+# 18. Final security remediation and acceptance pass
+
+This section covers the remediation of finding **F1** (rename did not require re-authentication),
+its regression coverage, the acceptance work that could be completed in this environment, and the
+updated classification. The passkey system itself was not rebuilt, the WebAuthn library was not
+replaced, no authentication policy was changed, and nothing was merged or deployed.
+
+## 18.1 State found at the start of this pass
+
+| Item | Actual state (verified, not assumed) |
+| --- | --- |
+| Branch | `passwordless-biometric-auth` |
+| HEAD at start | `31b0904` — *Finalize and document biometric authentication and passkey implementation* |
+| Working tree at start | **Clean.** The prior pass's work (two test files and this report) had already been committed in `31b0904`; there were no uncommitted or stashed changes to preserve |
+| Passkey implementation present | Yes — service layer, routes, both controllers, customer/staff panels, migrations |
+| Prior results present | Yes — §17 (staff/Super Administrator/customer browser acceptance, 1451 tests / 8818 assertions) |
+
+No reset, clean, stash, history rewrite, force-push or branch switch was performed. No file was
+overwritten; the two existing tests that encoded the old rename behaviour were **strengthened**, not
+deleted, weakened or skipped.
+
+## 18.2 The original renaming defect
+
+**F1 — renaming a passkey succeeded with no proof of identity.** A signed-in session could change
+the device label of any credential it owned with a single `PATCH`, without the password and without
+the staff authenticator code. Registration (`POST .../options`) and revocation (`DELETE`) both
+required re-authentication; rename did not.
+
+## 18.3 Root cause
+
+The requirement lived in one place only — `App\Services\WebAuthn\PasskeyService`:
+
+| Operation | Re-authentication before this pass |
+| --- | --- |
+| `beginRegistration()` | `$this->reauthenticate($account, $request)` |
+| `revoke()` | `$this->reauthenticate($account, $request)` |
+| `revokeAll()` | `$this->reauthenticate($account, $request)` |
+| **`rename()`** | **none** — it went straight to `ownedCredential()` and saved the label |
+
+`PasskeySettingsController::update()` simply forwarded the label, so the gap was in the service
+(the single authority for credential mutations), not only in the interface. Fixing the form alone
+would have left the API open.
+
+## 18.4 Backend enforcement added
+
+`PasskeyService::rename()` now performs the existing re-authentication **first**:
+
+```php
+public function rename(Model $account, string $publicId, ?string $label, Request $request): WebAuthnCredential
+{
+    // A label change is still a credential-management action: it needs the
+    // same password (+ second factor when enrolled) proof as revocation, and
+    // it is verified against the session's own account, never a submitted id.
+    $this->reauthenticate($account, $request);
+
+    $credential = $this->ownedCredential($account, $publicId);
+    ...
+}
+```
+
+Properties of the enforcement:
+
+| Requirement | How it is met |
+| --- | --- |
+| Customer rename requires customer re-authentication | `reauthenticate()` checks the **session account's** own password hash (`CompatiblePasswordHasher`) |
+| Staff rename requires password **and** the existing second factor | `hasEnabledTwoFactor()` → TOTP (or recovery code) through the existing `TwoFactorService`; the mandatory staff MFA policy is untouched |
+| Super Administrator keeps every requirement | Super Administrator is a staff account; no role bypass exists in the path |
+| Backend-validated, not frontend-only | The service throws `ValidationException` (`422`) before any write; a direct API call cannot bypass it |
+| Missing/incorrect password rejected | `password` is `required`; a wrong hash yields `password` → *"The password you entered is incorrect."* |
+| Invalid or missing TOTP rejected for staff | Missing → `code` → *"Enter the current code from your authenticator app to continue."*; invalid → `code` → *"That authenticator or recovery code is not valid."* |
+| Bound to the authenticated account | The account is `$request->user()`; the password/TOTP are checked against that account only |
+| Bound to the requested operation | The proof is verified inline for the request that performs the change; no session-wide re-authentication window exists to inherit, expire or replay |
+| Only the owner's credential is affected | `ownedCredential()` scopes by `$account->passkeys()` and returns `404` for anything else — even after a valid proof by the other account |
+| Public key, ownership and sign-in ability preserved | Only `label` is written; `credential_record`, `authenticatable_*`, `signature_counter` and `revoked_at` are untouched |
+| Recorded in the existing audit stream | `webauthn_credential_renamed` with `{credential, label}`, plus `webauthn_reauthentication_succeeded` / `..._failed` from the shared helper |
+| No second password system | The existing `reauthenticate()` and `TwoFactorService` are reused unchanged |
+| No MFA weakening | `staff_passkey_satisfies_mfa` / `customer_passkey_satisfies_mfa` and the mandatory staff enrollment are untouched |
+
+One small addition, to satisfy the duplicate-request requirement: an identical repeat of the same
+label is a **no-op** — it still requires the proof, but writes no label change and no second audit
+event.
+
+## 18.5 Frontend changes
+
+`frontend/src/components/account/PasskeySecurityPanel.tsx` (the single panel used by the customer
+account page and the staff/Super Administrator profile page):
+
+- The rename form now explains the requirement: *"Confirm your identity to rename this passkey.
+  Renaming changes the label only — the passkey keeps working."*
+- It collects **Current password** and, when the account has a second factor
+  (`second_factor_required` from the API, staff default), **Authenticator code**.
+- Field-level validation messages appear under the field that failed, for both client-side rules and
+  the server's `422` (`passkeyFieldErrors()` maps `password` / `code` / `recovery_code`).
+- A duplicate submit is impossible: the handler returns early while busy and the button is disabled
+  ("Saving…").
+- Success (`Passkey renamed.`) and failure messages are shown in the existing notice/alert styles.
+- No new design tokens: `sd-field`, `sd-input`, `sd-btn`, `--color-danger` are reused, so Light, Dark
+  and System themes and the responsive layout are unchanged.
+
+New pure module `frontend/src/lib/passkeyReauthentication.ts` holds the shared field rules
+(`buildPasskeyReauthentication`, `passkeyFieldErrors`) so the form and the unit tests share one
+implementation. No secret or authenticator code is logged anywhere.
+
+## 18.6 Regression tests added
+
+**Backend** — `backend/tests/Feature/PasskeyManagementTest.php` (12 new tests; the two existing
+rename tests were strengthened to send the proof):
+
+| # | Test |
+| --- | --- |
+| 1 | `test_renaming_without_re_authentication_is_rejected` (422 `password`, label unchanged, no rename event) |
+| 2 | `test_a_passkey_can_be_renamed_after_re_authentication` (was `test_a_passkey_can_be_renamed`, now with the password) |
+| 3 | `test_renaming_with_an_incorrect_password_is_rejected` |
+| 4 | `test_staff_renaming_requires_the_existing_second_factor` (missing **and** invalid code) |
+| 5 | `test_staff_renaming_with_password_and_code_succeeds` |
+| 6 | `test_a_super_administrator_rename_still_requires_the_second_factor` |
+| 7 | `test_re_authentication_is_bound_to_the_request_and_is_not_carried_over` |
+| 8 | `test_a_staff_member_cannot_rename_another_staff_members_credential` (404) |
+| 9 | `test_staff_credentials_cannot_be_renamed_through_the_customer_endpoints` (404) |
+| 10 | `test_customer_credentials_cannot_be_renamed_through_the_staff_endpoints` (403 / 404) |
+| 11 | `test_a_renamed_passkey_keeps_its_identity_and_still_authenticates` (record identical, sign-in succeeds) |
+| 12 | `test_renaming_is_written_to_the_existing_security_stream` + `test_a_repeated_identical_rename_is_idempotent_and_writes_one_event` |
+
+The existing cross-account test (`test_another_account_cannot_see_or_revoke_the_credential`) now also
+proves its own identity before the rename attempt, so the `404` is an ownership result rather than an
+earlier validation stop.
+
+**Frontend** — `frontend/tests/passkeys.test.mjs` (new `npm run test:passkeys`, 6 tests): password
+required, customer payload, staff code required, code normalisation, both fields reported at once,
+server rejection mapped back to its field.
+
+## 18.7 Customer acceptance
+
+Environment: the running preview stack (nginx → Laravel API + Vite dev server), MySQL 8.4.11 inside
+the compose project, mobile viewport 686 px (the viewport in use).
+
+| Step | Result |
+| --- | --- |
+| Dedicated disposable customer | Created through the application's own model/service (`preview.rename.fixture@example.test`) |
+| Sign in through the real customer login page | **PASS** — `/account/login` → `/account` |
+| Open the passkey panel | **PASS** — panel listed one credential ("Preview Phone") |
+| Re-authentication required for rename | **PASS** — the form asked for the current password (no authenticator field: this customer has no second factor, as designed) |
+| Empty submit | **PASS** — *"Enter your current password."* shown under the field, no request sent |
+| Wrong password | **PASS** — `PATCH` → **422**, *"The password you entered is incorrect."* shown inside the rename form, label unchanged |
+| Correct password | **PASS** — `PATCH` → **200**, *"Passkey renamed."*, label persisted as *"Renamed Preview Phone"*, `credential_record` (public key) unchanged, credential not revoked |
+| Audit trail | **PASS** — exactly **1** `webauthn_credential_renamed`, 1 `webauthn_reauthentication_failed`, 2 `webauthn_reauthentication_succeeded` for the fixture |
+| Register a passkey with a real authenticator in the browser | **NOT VERIFIED** — the preview browser exposes no platform authenticator or virtual authenticator; the fixture credential was created through the application's registration service so the **rename UI** could be exercised |
+| Revoke, then confirm the revoked credential cannot authenticate | **Automated-test verified this run** (`test_a_single_passkey_can_be_revoked_and_no_longer_authenticates`, `test_every_passkey_can_be_revoked_at_once`); not repeated in the browser this pass |
+
+All fixtures were deleted afterwards: the customer row, its credential, challenges, security events
+and tokens are gone (`remaining_customers=0`). This is a browser verification of the **rename**
+flow only; it is not presented as a browser passkey-registration test.
+
+## 18.8 Staff acceptance
+
+| Check | Status |
+| --- | --- |
+| Staff rename without re-authentication rejected | Automated-test verified (422 `password`) |
+| Staff rename with password but no authenticator code rejected | Automated-test verified (422 `code`) |
+| Staff rename with an invalid code rejected | Automated-test verified (422 `code`) |
+| Staff rename with password + valid code succeeds | Automated-test verified (200, label persisted) |
+| Staff passkey panel, rename and revocation in the browser | Verified in the previous pass (§17.2); not re-run in the browser this pass — this pass changed only the rename form's fields and the service guard |
+| Mandatory staff TOTP on passkey sign-in | Unchanged and still covered (`test_a_staff_member_signs_in_with_a_passkey_and_then_completes_the_existing_second_factor`) |
+
+## 18.9 Super Administrator acceptance
+
+| Check | Status |
+| --- | --- |
+| Super Administrator rename still requires the second factor | Automated-test verified (`test_a_super_administrator_rename_still_requires_the_second_factor`) |
+| Super Administrator passkey sign-in is not weaker than the staff policy | Unchanged and still covered (`test_a_super_administrator_passkey_login_is_not_weaker_than_the_staff_policy`) |
+| Super Administrator browser acceptance | Verified in the previous pass (§17.3); not re-run this pass |
+
+## 18.10 Genuine hardware biometric acceptance — NOT VERIFIED
+
+No physical authenticator of any kind is attached to this environment: no Android or iOS device, no
+Windows or macOS machine with a platform authenticator, no USB/NFC security key, and the automation
+browser exposes no virtual authenticator. Therefore **no platform was tested**:
+
+| Platform | Required test | Result |
+| --- | --- | --- |
+| Android (Chrome, fingerprint / face) | register, native prompt, local auth, sign out, passkey sign-in, session, logout, revoke | **NOT VERIFIED** |
+| iPhone / iPad (Safari, Face ID / Touch ID) | same | **NOT VERIFIED** |
+| Windows (Windows Hello) | same | **NOT VERIFIED** |
+| macOS (Safari / Touch ID) | same | **NOT VERIFIED** |
+| External security key (USB/NFC) | registration and authentication | **NOT VERIFIED** |
+
+No device model, OS version, browser version, authenticator type, registration or authentication
+result can be recorded, because no ceremony was performed on real hardware. No biometric success is
+claimed anywhere in this report: the software authenticator used by the test suite proves
+cryptographic correctness only, and a native browser prompt (which this environment cannot show)
+would still not be proof of a biometric.
+
+## 18.11 Security regression — results
+
+| Suite / area | Result |
+| --- | --- |
+| `tests/Feature/PasskeyManagementTest.php` + `tests/Feature/PasskeyAuthenticationTest.php` | **48 tests, 326 assertions, 0 failures** |
+| Full backend suite (`vendor/bin/phpunit`) | **1463 tests, 8904 assertions, 0 failures, 8 skipped** (2 min 18.7 s) |
+| Password login, staff TOTP, recovery codes, Remember Me, session expiry, guard separation | All covered by the full suite above and passing |
+| Cross-account ownership, unauthorized credential operations | Covered by the new tests (8, 9, 10) and the existing cross-account tests |
+| Revoked credential rejected | Covered (`test_a_single_passkey_can_be_revoked_and_no_longer_authenticates`) |
+| Re-authentication cannot be bypassed through a direct API call | Covered — the guard is in the service, and tests 1/4/7 call the endpoint directly |
+| No private keys or biometric data stored | Unchanged — only the public credential record and metadata are stored |
+
+## 18.12 Updated backend test counts
+
+| Metric | Baseline (§17.14) | After this pass |
+| --- | --- | --- |
+| Tests | 1451 | **1463** (+12) |
+| Assertions | 8818 | **8904** (+86) |
+| Failures | 0 | **0** |
+| Skipped | 8 (pre-existing) | **8 (the same pre-existing skips)** |
+
+The suite runs on in-memory SQLite. MySQL 8.4.11 was exercised only through the running application
+(the browser acceptance above), not by PHPUnit.
+
+## 18.13 Frontend tests, TypeScript, lint and build
+
+| Command | Result |
+| --- | --- |
+| `npm run test:passkeys` | **6 tests, 6 pass, 0 fail** |
+| `npm run test:twofactor` | **5 tests, 5 pass, 0 fail** |
+| `npx tsc -b` | **exit 0** |
+| `npm run lint` (`oxlint`) | **0 errors, 191 warnings** — the same pre-existing advisories as §17.14; the changed files add no warning (`oxlint` on the panel + new module: 1 pre-existing warning, 0 errors) |
+| `npm run build` (`tsc -b` + Vite + postbuild) | **Pass** — built in 1.28 s, SPA `.htaccess` written |
+
+## 18.14 The 2FA enrollment anomaly (F2) — status
+
+**Reconfirmed, not fixed** (out of this task's authorization).
+
+- **Location:** `frontend/src/components/auth/TwoFactorEnrollmentPanel.tsx` — `useEffect(() => { void
+  provision(); }, [provision])` has no "already started" guard, so React StrictMode's double-invoked
+  effect in a development build issues **two** `POST /auth/2fa/enrollment/provision` calls per mount.
+- **Backend behaviour (probe, in-memory SQLite):** `TwoFactorService::beginEnrollment()` generates a
+  **new random secret on every call** and overwrites the stored one. Two calls produced two different
+  secrets with the **second** stored (`{"first_differs_from_second":true,"stored_equals_second":true,
+  "stored_equals_first":false}`). Whichever response the component renders last is not necessarily the
+  secret stored last, which is how a displayed setup key can differ from the server's — the same
+  symptom §17.15/F2 reported.
+- **Production vs development:** StrictMode double-invokes effects only in development builds, so the
+  double provisioning is a development/preview artifact. The rotating-secret behaviour itself is
+  environment-independent.
+- **Existing staff MFA enrollment:** affected only in the development/preview flow (a spurious
+  *"Two-factor authentication is already enabled"* banner and, in the race, a mismatched key).
+  Enforcement itself is intact: an unenrolled staff account still cannot reach the console.
+- **Not changed.** Fixing it means changing the existing 2FA enrollment component/flow (for example a
+  start-once guard, or reusing a pending secret instead of rotating it). That is outside the
+  authorized scope and needs separate authorization.
+
+## 18.15 Remaining limitations
+
+1. Genuine biometric hardware acceptance has not been performed on any platform (§18.10).
+2. A full passkey ceremony cannot be driven in this preview browser (no authenticator, virtual or
+   physical); registration was verified by automated tests and by the service layer, not by a browser
+   ceremony.
+3. The customer browser acceptance above covers the rename flow; it does not repeat passkey
+   registration, sign-in and revocation in the browser (those were verified in the previous pass for
+   staff and are automated-test verified for customers).
+4. Consumed `webauthn_challenges` rows are still not pruned (F3, operational only).
+
+## 18.16 Outstanding risks
+
+- **F6 (new, pre-existing 2FA behaviour, reported only):** `TwoFactorService::verifyTotp()` passes
+  `last_used_counter` (stored as `1` — a boolean-ish return from the library) as the library's
+  "older timestamp", so a code accepted once is **accepted again within its validity window**. A probe
+  confirmed `first=true second=true` for the same code, and the passkey rename endpoint accepted a
+  replayed code in an early version of the new test. This is not a passkey defect: it is the existing
+  shared TOTP verifier used by login and by passkey re-authentication. It does not allow a
+  re-authentication bypass (a password is still required, and a proof from an earlier request is not
+  carried over), but it does mean a code is not single-use. **Not changed** — it is the existing 2FA
+  architecture and needs separate authorization.
+- F2 above (development-only enrollment flow).
+- Lost-device recovery still depends on the unchanged password + TOTP / recovery-code path.
+- Synced passkeys cannot be located or verified by the server, and the application cannot know which
+  biometric a device used (it never claims one).
+
+## 18.17 Git state for this pass
+
+- Branch: `passwordless-biometric-auth`.
+- HEAD at the start of the pass: `31b0904` (clean tree). This pass adds one commit on top of it.
+- Files changed by this pass:
+  - `backend/app/Services/WebAuthn/PasskeyService.php` (rename enforcement + idempotent repeat)
+  - `backend/tests/Feature/PasskeyManagementTest.php` (12 new tests, 2 strengthened)
+  - `frontend/src/components/account/PasskeySecurityPanel.tsx` (rename form)
+  - `frontend/src/lib/passkeyReauthentication.ts` (new, pure field rules)
+  - `frontend/tests/passkeys.test.mjs` (new)
+  - `frontend/package.json` (`test:passkeys` script)
+  - this report
+- No reset, clean, stash, rebase, amend, force-push or branch switch. No merge into `main`.
+
+## 18.18 Database safety
+
+- Automated tests ran with `RefreshDatabase` on **in-memory SQLite** (`DB_DATABASE=:memory:`);
+  `Tests\TestCase` refuses to run against any protected database name, including
+  `special_delicacies_db` and `erm_db`, and refuses any non-disposable MySQL database.
+- The browser acceptance wrote only through the running application to the **sandbox compose MySQL
+  instance** (the isolated preview environment). No host, ServBay, staging or production MySQL was
+  contacted, and no migration, seed or `migrate:fresh` was run against any database.
+- Every fixture created for the browser checks was deleted at the end of the pass (customer,
+  credential, challenges, security events, tokens, staff account) and the absence was verified
+  (`remaining_customers=0`, `preview_rows_left=0`).
+
+## 18.19 No merge, push or deployment
+
+- No merge into `main`, no pull request, no deployment, no production change, no history rewrite.
+- The platform commits the working branch automatically at the end of a turn; that is the only
+  publication of these changes and it stays on `passwordless-biometric-auth`.
+
+## 18.20 Evidence classification
+
+| Status | Items |
+| --- | --- |
+| **Implemented** | Backend rename guard, idempotent repeat, frontend rename form with field-level errors, pure helper module, regression tests, this report |
+| **Automated-test verified** | Every rename re-authentication case (1–17 of the task list, including Super Administrator, cross-account, cross-guard, audit event, idempotency), revoked-credential rejection, passkey registration/authentication suites, full backend suite, frontend unit tests |
+| **API verified** | Rename `422`/`200` responses with and without the proof, audit rows written |
+| **Browser verified** | Customer rename: re-authentication fields, client-side field error, `422` mapped to the password field, successful rename with persisted label and intact public key (desktop-width layout, mobile 686 px viewport in use) |
+| **Genuine hardware verified** | Nothing — no platform tested |
+| **Not verified** | Android, iOS, Windows Hello, macOS Touch ID, external security keys; browser passkey registration/sign-in ceremony in this environment; staff/Super Administrator rename in the browser this pass (verified in §17.2/§17.3) |
+
+## 18.21 Classification
+
+### CONDITIONALLY READY
+
+The rename re-authentication defect is fixed at the backend service (the single authority for
+credential mutations), covered by 12 focused regression tests and 6 frontend tests, and re-verified
+in the browser for a customer. Staff and Super Administrator MFA requirements are unchanged and
+covered. The full backend suite (1463 tests, 8904 assertions) and the frontend type-check, lint and
+production build pass.
+
+It is **not** READY FOR OWNER ACCEPTANCE because genuine biometric hardware acceptance (§18.10) has
+no supporting evidence on any platform and the owner has not waived it. Two non-blocking items remain
+open: F2 (development-only 2FA enrollment flow) and F6 (pre-existing TOTP replay window in the shared
+verifier) — both reported, neither changed without authorization. To move to READY: perform §18.10 on
+real devices and record the device/OS/browser for each, and decide on F2 and F6.

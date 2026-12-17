@@ -322,9 +322,22 @@ class PasskeyService
 
     public function rename(Model $account, string $publicId, ?string $label, Request $request): WebAuthnCredential
     {
+        // A label change is still a credential-management action: it needs the
+        // same password (+ second factor when enrolled) proof as revocation, and
+        // it is verified against the session's own account, never a submitted id.
+        $this->reauthenticate($account, $request);
+
         $credential = $this->ownedCredential($account, $publicId);
 
-        $credential->forceFill(['label' => $label !== null && trim($label) !== '' ? trim($label) : null])->save();
+        $label = $label !== null && trim($label) !== '' ? trim($label) : null;
+
+        // A repeated identical request (double submit) changes nothing and must
+        // not write a second audit event.
+        if ($credential->label === $label) {
+            return $credential;
+        }
+
+        $credential->forceFill(['label' => $label])->save();
 
         $this->record($account, 'webauthn_credential_renamed', $request, metadata: [
             'credential' => $credential->public_id,
