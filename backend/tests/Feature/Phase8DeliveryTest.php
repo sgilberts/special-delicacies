@@ -553,9 +553,14 @@ class Phase8DeliveryTest extends TestCase
 
     public function test_delivery_staff_cannot_steal_assigned_order(): void
     {
+        // Created before Event::fake(): the suite's staff enrollment listener is
+        // registered on the real event dispatcher, so an account created after
+        // the fake would stay unenrolled and hit the mandatory two-factor gate
+        // (403) instead of the order-ownership rule this test asserts (422).
+        $otherDeliveryStaff = $this->createUserWithRole('delivery-staff', 'other-delivery@test.com');
+
         Event::fake();
         $order = $this->createDeliveryOrderWithStatus('ready');
-        $otherDeliveryStaff = $this->createUserWithRole('delivery-staff', 'other-delivery@test.com');
 
         // Assign to first delivery staff
         $order->update(['delivery_staff_id' => $this->deliveryStaff->id]);

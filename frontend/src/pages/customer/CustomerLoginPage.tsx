@@ -29,15 +29,13 @@ export default function CustomerLoginPage() {
   const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null);
 
   const completeSignIn = (token: string | null, customer: unknown) => {
+    const store = remember ? localStorage : sessionStorage;
     if (token) {
-      if (remember) {
-        localStorage.setItem("special_delicacies_customer_token", token);
-        localStorage.setItem("special_delicacies_customer", JSON.stringify(customer));
-      } else {
-        sessionStorage.setItem("special_delicacies_customer_token", token);
-        sessionStorage.setItem("special_delicacies_customer", JSON.stringify(customer));
-      }
+      store.setItem("special_delicacies_customer_token", token);
     }
+    // A remembered sign-in arrives as an HttpOnly cookie instead of a bearer
+    // token, so the account record is what marks the session for the route guard.
+    store.setItem("special_delicacies_customer", JSON.stringify(customer));
     // Seed the account from the login response and start the progressive
     // account load. Navigation does not wait for the non-critical datasets.
     customerAccount.seedLogin(customer as CustomerProfileRecord);
