@@ -33,6 +33,8 @@ class EnsureStaffTwoFactorEnrolled
             'api/v1/auth/two-factor',
             'api/v1/auth/two-factor/*',
             'api/v1/auth/security/*',
+            'api/v1/auth/passkeys',
+            'api/v1/auth/passkeys/*',
             'api/v1/auth/verification/*',
         ];
 

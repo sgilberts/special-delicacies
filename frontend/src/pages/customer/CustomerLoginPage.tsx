@@ -7,6 +7,7 @@ import { customerAccount } from "@/lib/customerAccountCache";
 import type { CustomerProfileRecord } from "@/lib/customerProfile";
 import AuthShell from "@/components/auth/AuthShell";
 import TwoFactorChallengeForm from "@/components/auth/TwoFactorChallengeForm";
+import PasskeyLoginButton from "@/components/auth/PasskeyLoginButton";
 import PasswordInput from "@/components/ui/PasswordInput";
 import type { TwoFactorChallenge } from "@/lib/twoFactor";
 import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
@@ -168,6 +169,16 @@ export default function CustomerLoginPage() {
                 {busy ? "Signing in…" : "Sign in"}
               </motion.button>
             </form>
+
+            <PasskeyLoginButton
+              accountType="customer"
+              identifier={identifier}
+              remember={remember}
+              disabled={busy}
+              onAuthenticated={(data) => completeSignIn(data.token ?? null, data.customer)}
+              onSecondFactor={(nextChallenge) => { setChallenge(nextChallenge); setError(""); }}
+              onError={setError}
+            />
 
             <div className="mt-5 flex flex-wrap items-center justify-between gap-3 text-sm">
               <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/account/password/forgot">Forgot password?</Link>

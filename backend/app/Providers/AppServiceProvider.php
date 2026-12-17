@@ -85,6 +85,21 @@ class AppServiceProvider extends ServiceProvider
                 });
         });
 
+        // Passkey ceremonies are limited per pending challenge and IP. A
+        // ceremony is single use, so this only bounds repeated attempts.
+        RateLimiter::for('passkey', function (Request $request) {
+            $challenge = (string) ($request->input('challenge_id') ?? '');
+
+            return Limit::perMinute(10)
+                ->by($challenge.'|'.$request->ip())
+                ->response(function () {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Too many passkey attempts. Please wait a minute before trying again.',
+                    ], 429);
+                });
+        });
+
         RateLimiter::for('password-recovery', function (Request $request) {
             $identifier = strtolower((string) ($request->input('email') ?? $request->input('phone') ?? ''));
 

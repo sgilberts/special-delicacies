@@ -28,6 +28,8 @@ use App\Http\Controllers\Api\V1\Admin\AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\AdminRolePermissionController;
 use App\Http\Controllers\Api\V1\Admin\AdminStaffController;
 use App\Http\Controllers\Api\V1\Admin\AdminStaffSecurityController;
+use App\Http\Controllers\Api\V1\Passkey\PasskeyLoginController;
+use App\Http\Controllers\Api\V1\Passkey\PasskeySettingsController;
 use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorLoginController;
 use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorSettingsController;
 use App\Http\Controllers\Api\V1\Admin\AdminTableQrController;
@@ -170,6 +172,12 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/2fa/verify', [TwoFactorLoginController::class, 'verifyStaff'])->middleware('throttle:two-factor');
     Route::post('/customers/login/two-factor', [TwoFactorLoginController::class, 'verifyCustomer'])->middleware('throttle:two-factor');
 
+    // Passkeys (FIDO2/WebAuthn). The options endpoint issues a single-use
+    // challenge; only an assertion verified on the backend can issue a session.
+    // No identifier is required for a discoverable passkey.
+    Route::post('/auth/passkeys/authentication/options', [PasskeyLoginController::class, 'options'])->middleware('throttle:passkey');
+    Route::post('/auth/passkeys/authentication/verify', [PasskeyLoginController::class, 'verify'])->middleware('throttle:passkey');
+
     // Authenticated user endpoint (Preserved from Phase 1)
     Route::get('/user', function (Request $request) {
         return $request->user();
@@ -217,6 +225,13 @@ Route::prefix('v1')->group(function () {
         Route::get('/security/two-factor/devices', [TwoFactorSettingsController::class, 'devices']);
         Route::delete('/security/two-factor/devices/{device}', [TwoFactorSettingsController::class, 'revokeDevice'])->whereNumber('device')->middleware('throttle:20,1');
         Route::get('/security/events', [TwoFactorSettingsController::class, 'events']);
+        // Passkey management (customer self-service).
+        Route::get('/security/passkeys', [PasskeySettingsController::class, 'index']);
+        Route::post('/security/passkeys/options', [PasskeySettingsController::class, 'options'])->middleware('throttle:6,1');
+        Route::post('/security/passkeys', [PasskeySettingsController::class, 'store'])->middleware('throttle:10,1');
+        Route::patch('/security/passkeys/{passkey}', [PasskeySettingsController::class, 'update'])->middleware('throttle:20,1');
+        Route::delete('/security/passkeys/{passkey}', [PasskeySettingsController::class, 'destroy'])->middleware('throttle:10,1');
+        Route::delete('/security/passkeys', [PasskeySettingsController::class, 'destroyAll'])->middleware('throttle:6,1');
         Route::get('/profile', [CustomerController::class, 'profile']);
         Route::patch('/profile', [CustomerController::class, 'updateProfile']);
         // Customer-only password policy (minimum 10, confirmed) and avatar media.
@@ -468,6 +483,15 @@ Route::prefix('v1')->group(function () {
         Route::get('/auth/two-factor/devices', [TwoFactorSettingsController::class, 'devices']);
         Route::delete('/auth/two-factor/devices/{device}', [TwoFactorSettingsController::class, 'revokeDevice'])->whereNumber('device')->middleware('throttle:20,1');
         Route::get('/auth/security/events', [TwoFactorSettingsController::class, 'events']);
+
+        // Passkey management (staff self-service). Registration and revocation
+        // require the account password plus the existing second factor.
+        Route::get('/auth/passkeys', [PasskeySettingsController::class, 'index']);
+        Route::post('/auth/passkeys/options', [PasskeySettingsController::class, 'options'])->middleware('throttle:6,1');
+        Route::post('/auth/passkeys', [PasskeySettingsController::class, 'store'])->middleware('throttle:10,1');
+        Route::patch('/auth/passkeys/{passkey}', [PasskeySettingsController::class, 'update'])->middleware('throttle:20,1');
+        Route::delete('/auth/passkeys/{passkey}', [PasskeySettingsController::class, 'destroy'])->middleware('throttle:10,1');
+        Route::delete('/auth/passkeys', [PasskeySettingsController::class, 'destroyAll'])->middleware('throttle:6,1');
 
         // Staff notification centre. Every endpoint is scoped to the signed-in
         // recipient by the controller; a staff member can never read or delete

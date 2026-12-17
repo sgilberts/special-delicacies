@@ -27,6 +27,7 @@ import CopyButton from "@/components/ui/CopyButton";
 import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
 import TwoFactorSecurityPanel from "@/components/account/TwoFactorSecurityPanel";
+import PasskeySecurityPanel from "@/components/account/PasskeySecurityPanel";
 import ChangePasswordPanel from "@/components/account/ChangePasswordPanel";
 import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
 import CustomerAvatar from "@/components/customer/CustomerAvatar";
@@ -322,6 +323,9 @@ export default function CustomerAccountPage() {
             onVerified={() => { void profileState.refresh(); }}
           />
           <TwoFactorSecurityPanel accountType="customer" />
+          <div className="lg:col-span-2">
+            <PasskeySecurityPanel accountType="customer" />
+          </div>
         </div>
 
         <div>

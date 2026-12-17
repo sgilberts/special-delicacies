@@ -3,6 +3,7 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
 import TwoFactorSecurityPanel from "@/components/account/TwoFactorSecurityPanel";
+import PasskeySecurityPanel from "@/components/account/PasskeySecurityPanel";
 import { Field, PageHeader, Panel, buttonPrimary, inputClass } from "@/components/inventory/InventoryUi";
 
 export default function AdminProfilePage() {
@@ -61,6 +62,10 @@ export default function AdminProfilePage() {
         />
 
         <TwoFactorSecurityPanel accountType="staff" />
+
+        <div className="lg:col-span-2">
+          <PasskeySecurityPanel accountType="staff" />
+        </div>
       </div>
     </div>
   );

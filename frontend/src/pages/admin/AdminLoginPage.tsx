@@ -10,6 +10,7 @@ import type { ApiResponse, AuthUser } from "@/types/api";
 import type { TwoFactorChallenge } from "@/lib/twoFactor";
 import AuthShell from "@/components/auth/AuthShell";
 import PasswordInput from "@/components/ui/PasswordInput";
+import PasskeyLoginButton from "@/components/auth/PasskeyLoginButton";
 import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 
 export default function AdminLoginPage() {
@@ -179,6 +180,29 @@ export default function AdminLoginPage() {
               {busy ? "Signing in..." : "Sign In to Console"}
             </motion.button>
           </form>
+
+          <PasskeyLoginButton
+            accountType="staff"
+            identifier={email}
+            disabled={busy}
+            onAuthenticated={(data) => {
+              if (!data.user) {
+                setError("Unexpected login response.");
+                return;
+              }
+              login(data.token ?? null, data.user as AuthUser);
+              navigate(from, { replace: true });
+            }}
+            onSecondFactor={(challenge, data) => {
+              navigate("/admin/2fa", {
+                state: {
+                  mode: data.two_factor_enrollment_required ? "enrollment" : "challenge",
+                  challenge,
+                },
+              });
+            }}
+            onError={setError}
+          />
 
           <div className="mt-5 flex items-center justify-between">
             <Link
