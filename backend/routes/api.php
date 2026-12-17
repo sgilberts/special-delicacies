@@ -494,14 +494,14 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum', EnsureStaffAccount::class, \App\Http\Middleware\EnsureStaffTwoFactorEnrolled::class])->group(function () {
         Route::post('/admin/deployment-actions/{action}', [DeploymentActionController::class, 'run'])
             ->where('action', 'optimize-clear|storage-link|migrate|migrate-plain|seed')
-            ->middleware('throttle:3,1');
+            ->middleware('throttle:deployment-actions');
 
         // Backend hosting URLs (APP_URL, CORS and Sanctum domains) shown on the
         // deployment control panel.
         Route::get('/admin/deployment-settings', [DeploymentSettingsController::class, 'show'])
-            ->middleware('throttle:30,1');
+            ->middleware('throttle:deployment-settings');
         Route::put('/admin/deployment-settings', [DeploymentSettingsController::class, 'update'])
-            ->middleware('throttle:10,1');
+            ->middleware('throttle:deployment-settings');
 
         Route::post('/auth/verification/email/request', [AccountVerificationController::class, 'requestStaffEmail'])->middleware('throttle:5,1');
         Route::post('/auth/verification/email/verify', [AccountVerificationController::class, 'verifyStaffEmail'])->middleware('throttle:10,1');
