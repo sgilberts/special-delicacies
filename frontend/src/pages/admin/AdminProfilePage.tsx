@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router-dom";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
@@ -28,7 +29,15 @@ export default function AdminProfilePage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="My Profile" subtitle="Manage your staff display details and contact verification status." />
+      <PageHeader
+        title="My Profile"
+        subtitle="Manage your staff display details and contact verification status."
+        actions={
+          <Link to="/admin/profile/security" className="sd-btn sd-btn--secondary sd-btn--sm">
+            Login &amp; security
+          </Link>
+        }
+      />
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel>
           <h2 className="font-display text-lg font-bold text-[var(--color-text)]">Staff Account</h2>

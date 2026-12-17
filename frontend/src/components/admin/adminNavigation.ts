@@ -372,6 +372,17 @@ export function getNavSections(user: AuthUser | null | undefined): NavSection[] 
   if (isSuperAdmin || userPermissions.includes("audit.view")) {
     systemItems.push({ label: "Audit Trail", to: "/admin/audit-logs", icon: History });
   }
+  // Security monitoring is granted per role, never by default. The entry appears
+  // for any of its view permissions; the page then shows only the tabs the
+  // viewer may actually open.
+  if (allowed([
+    "security.login_activity.view",
+    "security.alerts.view",
+    "security.active_sessions.view",
+    "security.devices.view",
+  ])) {
+    systemItems.push({ label: "Security Monitoring", to: "/admin/security", icon: ShieldCheck });
+  }
   if (systemItems.length > 0) sections.push({ heading: "System Administration", items: systemItems });
 
   return sections;

@@ -121,14 +121,29 @@ export default function LoginDevicesPanel({ accountType }: Props) {
       setSessions(sessionsResponse.data.data.sessions ?? []);
       setAlerts(alertsResponse.data.data.alerts ?? []);
       if (twoFactorResponse) setSecondFactorRequired(Boolean(twoFactorResponse.data.data?.enabled));
-    } catch {
+    } catch (cause) {
+      // An expired or revoked session must not leave stale device data on
+      // screen: drop the local session and send the account back to sign-in.
+      if ((cause as { response?: { status?: number } })?.response?.status === 401) {
+        signOutLocally();
+        navigate(loginPath, { replace: true });
+        return;
+      }
       setError("We could not load your login devices. Refresh the page to try again.");
     } finally {
       setLoading(false);
     }
-  }, [accountType, base, client]);
+  }, [accountType, base, client, loginPath, navigate]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Reconcile after the tab was in the background: a socket that dropped while
+  // the device slept would otherwise leave this list out of date.
+  useEffect(() => {
+    const onFocus = () => { void load(); };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [load]);
 
   useLoginSecurityRealtime(accountType, () => {
     void load();
