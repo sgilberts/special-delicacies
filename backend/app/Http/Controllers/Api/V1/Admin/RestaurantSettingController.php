@@ -82,6 +82,25 @@ class RestaurantSettingController extends Controller
                         : null;
                 }
 
+                // Solid fills use the accent colour; gradient fills use the
+                // administrator's own colour ramp (at least two stops).
+                if ($key === 'theme_color_mode') {
+                    $mode = strtolower(trim((string) $val));
+                    $val = in_array($mode, ['solid', 'gradient'], true) ? $mode : 'solid';
+                }
+
+                if ($key === 'theme_gradient_colors') {
+                    $colors = [];
+                    foreach (explode(',', (string) $val) as $candidate) {
+                        $candidate = trim($candidate);
+                        if (preg_match('/^#?([0-9a-f]{3}|[0-9a-f]{6})$/i', $candidate) === 1) {
+                            $colors[] = '#'.strtolower(ltrim($candidate, '#'));
+                        }
+                    }
+
+                    $val = count($colors) >= 2 ? implode(',', array_slice($colors, 0, 6)) : null;
+                }
+
                 RestaurantSetting::setValue($key, $val, $grp);
                 $newValues[$key] = $val;
             }

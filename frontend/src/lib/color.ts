@@ -104,6 +104,41 @@ export function readableInk(hex: string): string {
   return relativeLuminance(hex) > 0.42 ? "#191512" : "#ffffff";
 }
 
+export type BrandColorMode = "solid" | "gradient";
+
+/**
+ * Builds the CSS gradient the brand surfaces (primary buttons, chips, the
+ * bottom nav and the loader) paint with. The administrator's own stops are used
+ * verbatim — no extra colour is invented between them.
+ *
+ * Returns null when there are fewer than two usable stops, so callers can fall
+ * back to the shipped default.
+ */
+export function buildGradientCss(colors: string[], angle = "135deg"): string | null {
+  const stops = colors
+    .map((color) => normalizeHex(color))
+    .filter((color): color is string => Boolean(color));
+
+  if (stops.length < 2) return null;
+
+  const last = stops.length - 1;
+
+  return `linear-gradient(${angle}, ${stops
+    .map((color, index) => `${color} ${Math.round((index / last) * 100)}%`)
+    .join(", ")})`;
+}
+
+/** Readable ink for a gradient surface, judged on its middle stop. */
+export function gradientInk(colors: string[]): string {
+  const stops = colors
+    .map((color) => normalizeHex(color))
+    .filter((color): color is string => Boolean(color));
+
+  if (stops.length === 0) return "#ffffff";
+
+  return readableInk(stops[Math.floor((stops.length - 1) / 2)]);
+}
+
 function toRgba(hex: string, alpha: number): string {
   const value = normalizeHex(hex) ?? "#000000";
   const r = parseInt(value.slice(1, 3), 16);

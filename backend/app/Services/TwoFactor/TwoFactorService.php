@@ -83,20 +83,29 @@ class TwoFactorService
             throw ValidationException::withMessages(['two_factor' => ['Two-factor authentication is already enabled for this account.']]);
         }
 
-        $secret = $this->engine->generateSecretKey(32);
+        $setting = $this->setting($account);
 
-        $setting = $this->setting($account) ?? new TwoFactorSetting([
-            'authenticatable_type' => $account->getMorphClass(),
-            'authenticatable_id' => $account->getKey(),
-        ]);
-        $setting->forceFill([
-            'secret' => $secret,
-            'confirmed_at' => null,
-            'last_used_at' => null,
-            'last_used_counter' => null,
-        ])->save();
+        // A pending enrollment is reused: the panel can be mounted again while
+        // the account holder is already scanning the QR code, and replacing the
+        // secret there would silently invalidate the code their app shows.
+        if ($setting !== null && ! $setting->isConfirmed() && $setting->secret !== null) {
+            $secret = $setting->secret;
+        } else {
+            $secret = $this->engine->generateSecretKey(32);
 
-        $this->record($account, 'two_factor_enrollment_started', $request);
+            $setting = $setting ?? new TwoFactorSetting([
+                'authenticatable_type' => $account->getMorphClass(),
+                'authenticatable_id' => $account->getKey(),
+            ]);
+            $setting->forceFill([
+                'secret' => $secret,
+                'confirmed_at' => null,
+                'last_used_at' => null,
+                'last_used_counter' => null,
+            ])->save();
+
+            $this->record($account, 'two_factor_enrollment_started', $request);
+        }
 
         $holder = $this->accountLabel($account);
         $url = $this->engine->getQRCodeUrl(
