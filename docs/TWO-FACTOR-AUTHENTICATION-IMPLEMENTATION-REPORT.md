@@ -3,7 +3,7 @@
 **Project:** Special Delicacies
 **Branch:** `finish-2fa-implementation` (HEAD `a7f3155a76`)
 **Report date:** 2026-12-17
-**Classification:** **CONDITIONALLY READY** — see §21.
+**Classification:** **CONDITIONALLY READY** — see §22.
 
 This report distinguishes three kinds of evidence throughout:
 
@@ -458,23 +458,195 @@ Administrator is intact and **unenrolled**.
    observed. What was verified: the server session survives a real reload (profile 200), the
    guard accepts the remembered session in-page, and sign-out revokes it (401). **Manual check
    requested:** sign in with “Remember me”, reload the page, confirm the portal stays open.
+   *(Re-tested in §22: the cookie session survives a genuine full document load; the harness
+   storage reset is confirmed as the cause of the screen bounce.)*
 2. **Trusted-device behaviour is covered by automated tests only**, not by a browser flow in
    this session.
 3. **Security-alert e-mail is not delivered in the preview** (`MAIL_MAILER=log`); the mailer
    path is covered by tests but no message was actually sent.
-4. **The compose correction is pending environment validation** (§18); until it publishes, a
-   fresh environment build would start the API without `--no-reload`.
+4. **The compose correction is now in the stored shared revision** (§18, §22.6): the revision
+   carries `--no-reload`, validation is idle with no recorded failure, and the running API uses
+   the corrected command.
 5. The 8 skipped tests are pre-existing skips in the suite, not 2FA tests.
 6. The seeded Super Administrator will be forced through enrolment on its next sign-in — by
    design, but worth expecting during the owner's own walkthrough.
 
 ---
 
+## 22. Final acceptance — Remember Me reload and shared environment validation
+
+This section records the two outstanding verification items. **No source file changed in this
+session**; the only repository change is this report.
+
+### 22.1 Final branch and HEAD
+
+| Item | Value |
+| --- | --- |
+| Branch | `finish-2fa-implementation` |
+| HEAD | `0dee69011b` (report commit on top of the implementation baseline `a7f3155`) |
+| Working tree | clean before and after the verification |
+| Source changes this session | none |
+
+The established remembered-session null-token contract, the 2FA gates and all unrelated
+authentication, payment, financial, customer and staff functionality were left untouched.
+
+### 22.2 Remember Me browser reload result — **session survives, UI render not automatically observed**
+
+**Persistent browser context used.** The managed preview browser kept one browser context across
+the sign-in and the following page load: cookies survived that load (proved below), so the context
+is persistent. Browser *storage* is not: the harness replays the owner's own pane storage before
+every fresh load and clears what the page wrote. That was measured directly, not assumed — a
+plain marker written to `localStorage` and `sessionStorage` was gone after the next full load.
+
+**Steps actually driven through the UI (customer, 2FA enrolled):**
+
+1. `/account/login`, credentials entered, **Remember me left checked** (`checked === true`).
+2. Password accepted → authenticator challenge rendered.
+3. Current TOTP code entered → "Verify and sign in" → landed on `/account`, heading
+   "Welcome, QA Remember TwoFactor".
+4. Storage after a remembered sign-in: customer account record in `localStorage`, **no bearer
+   token in either `localStorage` or `sessionStorage`** — the null-token contract holds.
+5. **Cookie-based API call with no `Authorization` header at all**
+   (`GET /api/v1/customer/profile`, `credentials: include`): **HTTP 200** with the correct
+   customer record.
+6. A **genuine full document load** (navigation entry type `navigate`, not an SPA transition)
+   was then performed in the same context.
+7. After that full load the same cookie-only call returned **HTTP 200** and the correct customer —
+   **the remembered session survives a real page load / browser restart**.
+
+**What could not be observed unaltered.** Because the harness clears page storage on every load,
+the portal's stored account record was gone after the reload, so the route guard redirected
+`/account` to `/account/login` even though the cookie session was still valid. This is a harness
+artefact, not application behaviour: a real browser preserves `localStorage`. To separate the two,
+the record the app itself writes at sign-in was rebuilt from the live cookie session and the
+protected routes were re-opened: `/account` rendered with "Sign out" and the account data, and
+`/account/addresses` rendered "Saved Addresses" — all data fetched with the cookie alone. That is
+a **reconstructed** post-reload state and is reported as such; the UI staying signed in after a
+reload without intervention remains **not automatically verified** and is listed in §22.11.
+
+### 22.3 Non-remembered session (Remember me unchecked)
+
+| Check | Result |
+| --- | --- |
+| Checkbox unchecked before submit | `checked === false` |
+| Authenticator challenge still mandatory | challenge rendered, login paused |
+| Landed on `/account` | yes |
+| Bearer token | present in `sessionStorage` only |
+| `localStorage` customer token / account | absent / absent |
+| `GET /customer/profile` with the bearer | 200 |
+| `GET /customer/profile` **without** the bearer, cookies included | **401** — nothing persistent was issued, so the session was not converted into a remembered one |
+
+### 22.4 Logout and session invalidation
+
+Driven with the application's own **Sign out** control (not an API call):
+
+| Check | Result |
+| --- | --- |
+| Redirect after sign out | `/account/login` |
+| Page storage cleared | yes (token and account record) |
+| `GET /customer/profile` with cookies, no bearer | **401** |
+| Old bearer token reused after sign out | **401** (revoked) |
+| Remembered session after sign out (cookie) | **401** |
+
+### 22.5 Security regression checks (browser + automated)
+
+| Check | Result | Kind |
+| --- | --- | --- |
+| Second factor mandatory for an enrolled customer | challenge shown, no session before the code | Browser |
+| Invalid password rejected | **422** | Browser |
+| Rate limiting enforced | **429 "Too Many Attempts."** observed, then the window expired before retry | Browser |
+| Customer session refused at a staff endpoint (`/auth/me`) | **403** | Browser |
+| Expired session / challenge / trusted device rejected | covered by `TwoFactorStaffTest`, `TwoFactorCustomerTest`, `RememberMeAuthenticationTest` | Automated |
+| Customer and staff authentication remain separate | customer bearer → staff endpoint 403; staff suites pass | Browser + Automated |
+| Remembered-session null-token contract unchanged | no token returned or stored for remembered sign-in; cookie authenticates | Browser + Automated |
+
+Rate limits were respected throughout: the 429 was waited out rather than bypassed.
+
+### 22.6 Shared environment configuration validation
+
+| Check | Result |
+| --- | --- |
+| Stored shared revision | `fa19b2e…`; its `api` service command contains `--no-reload` |
+| Validation state | **idle**, last recorded validation failure: **none** |
+| Runtime config file in this sandbox | same corrected command |
+| Effective API command (PID 1) | `php artisan serve --host=0.0.0.0 --port=8000 --no-reload` |
+| Child server process | `php -S 0.0.0.0:8000 …/resources/server.php` (inherits the container environment) |
+| Container environment | `DB_CONNECTION=mysql`, `DB_HOST=mysql`, `DB_DATABASE=special_delicacies_preview` |
+| Artisan database identity | driver `mysql`, database `special_delicacies_preview`, `select database()` → `special_delicacies_preview` |
+| SQLite fallback | **none observed** — no SQLite connection in the API process or its logs |
+| API health | `GET /api/v1/health` → **200**; container healthy, `restart: on-failure` |
+| Frontend ↔ API | browser sign-in, profile, 2FA, sign-out all completed against the API origin |
+| Credentials in logs | `special_delicacies_dev`, `special_delicacies_root`, `APP_KEY` value: **0 occurrences** in the api, web, reverb and queue logs |
+
+### 22.7 Final regression results (no source changes)
+
+Only the tests that cover the touched behaviour were run:
+
+| Suite | Command scope | Result |
+| --- | --- | --- |
+| Backend | `RememberMeAuthenticationTest`, `TwoFactorCustomerTest`, `TwoFactorStaffTest`, `CustomerProfileSecurityTest`, `LoginErrorMessageTest` | **46 passed, 314 assertions, 0 failures** |
+| Frontend | `test:twofactor`, `test:account`, `test:prefetch` | **21 passed** (5 + 11 + 5), 0 failures |
+
+The full 1,400-test backend suite and the frontend build/typecheck/lint were not re-run, because
+no source file changed since they passed at `a7f3155`/`0dee690`.
+
+### 22.8 QA data used and removed
+
+One browser-acceptance customer was created in `special_delicacies_preview` only
+(`qa.remember.2fa@example.test`, customer id 2, 2FA enrolled with a session-owned secret). After
+the checks it was removed with its dependent rows: 10 `account_security_events`, its personal
+access tokens and 2FA setting, and 4 leftover challenges. Verified afterwards: customer 0 rows,
+tokens 0, settings 0, challenges 0. The audit-trail foreign key correctly blocked a bare delete,
+so the account's own rows were deleted explicitly inside the isolated preview database. No
+protected database was touched, and the seeded Super Administrator was not reset.
+
+### 22.9 Evidence classification
+
+| Kind | What it covers here |
+| --- | --- |
+| Automated | 46 backend + 21 frontend tests above |
+| Browser | remembered and non-remembered sign-in, full-document reload, protected pages, sign-out, 422/429/403/401 responses |
+| Environment | stored revision, effective command, database identity, health, log scan |
+| Manual owner verification | the portal staying signed in on screen immediately after a browser refresh (§22.11 item 1) |
+
+### 22.10 Effective API server command and active database
+
+```
+php artisan serve --host=0.0.0.0 --port=8000 --no-reload
+  └─ php -S 0.0.0.0:8000 /app/backend/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php
+```
+
+Active database: **`mysql` / `special_delicacies_preview`** (container host `mysql:3306`), no
+SQLite fallback.
+
+### 22.11 Remaining limitations
+
+1. **The portal's on-screen restoration after a browser refresh is not automatically verified.**
+   The session itself survives (cookie 200 after a genuine full load), but the harness clears page
+   storage before each load, so the reload could only be observed with the app's own stored record
+   rebuilt. Owner check: sign in with "Remember me", refresh the page, confirm the portal stays open.
+2. **A customer whose `localStorage` is cleared (private mode, manual clear) but whose remember
+   cookie is valid lands on `/account/login`** and must sign in again. Not a security gap — no
+   data is exposed — but worth knowing; the guard trusts the stored record, not the cookie alone.
+3. Trusted-device behaviour and expired-session rejection rest on automated tests, not a browser flow.
+4. Security-alert e-mail is not delivered in the preview (`MAIL_MAILER=log`).
+5. The 8 skipped tests are pre-existing skips in the suite, not 2FA tests.
+
+---
+
 ## Classification
 
-**CONDITIONALLY READY.** The full backend suite (1400 tests, 8507 assertions), the frontend
-type check, production build, lint and 95 unit tests all pass at this commit, and browser
-acceptance covers customer, staff and Super Administrator flows with captures. The blocking-free
-caveats are documented above: the refresh-time UI check needs a manual pass, trusted-device
-behaviour rests on automated tests, and the compose correction awaits environment validation.
-No known defect remains in the implemented flows.
+**CONDITIONALLY READY.** The two outstanding items are closed: the remembered customer session
+survives a genuine full page load and authenticates the API by cookie alone with no bearer token
+issued, sign-out invalidates it, the non-remembered session stays session-scoped, and the shared
+environment revision containing `php artisan serve --no-reload` is in place with the API running on
+`mysql/special_delicacies_preview`, healthy, and free of credential leakage in logs. Targeted
+regression tests pass (46 backend, 21 frontend). The implementation is sound; the one remaining
+gap is a browser-verification limitation rather than a defect — the preview harness clears page
+storage on every load, so the portal's on-screen state immediately after a refresh could not be
+observed without rebuilding the app's own stored record (§22.11). Owner acceptance therefore needs
+that single manual refresh check.
+
+Previously established and unchanged at this commit: 1,400 backend tests / 8,507 assertions,
+95 frontend tests, type check, production build and lint, plus browser acceptance for customer,
+staff and Super Administrator flows.
