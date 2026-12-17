@@ -113,7 +113,16 @@ export default function DeploymentSettingsPage() {
     const typedConfirmation = window.prompt(
       `This runs ${action.command} on the backend. Type ${action.confirmation} to continue.`,
     );
-    if (typedConfirmation !== action.confirmation) return;
+    if (typedConfirmation === null) return;
+    const confirmation = typedConfirmation.trim();
+    if (confirmation !== action.confirmation) {
+      setCommandResult({
+        kind: "error",
+        title: "Nothing was run.",
+        output: `Type ${action.confirmation} exactly, in capitals, to confirm ${action.label}.`,
+      });
+      return;
+    }
 
     setRunningAction(action.key);
     setCommandResult(null);
@@ -122,17 +131,21 @@ export default function DeploymentSettingsPage() {
         success: boolean;
         message: string;
         data?: { command: string; output: string };
-      }>(`/admin/deployment-actions/${action.key}`, { confirmation: typedConfirmation });
+      }>(`/admin/deployment-actions/${action.key}`, { confirmation });
       setCommandResult({
         kind: "success",
         title: response.data.message,
         output: response.data.data?.output ?? "Command completed.",
       });
     } catch (error) {
-      const response = (error as { response?: { data?: { message?: string; data?: { output?: string } } } }).response;
+      const response = (error as { response?: { status?: number; data?: { message?: string; data?: { output?: string } } } }).response;
       setCommandResult({
         kind: "error",
-        title: response?.data?.message ?? "Could not run the command. Sign in with a super administrator account and check backend access.",
+        title:
+          response?.data?.message ??
+          (response?.status === 429
+            ? "That action was run too many times. Wait a minute and try again."
+            : "Could not run the command. Sign in with a super administrator account and check backend access."),
         output: response?.data?.data?.output ?? "",
       });
     } finally {

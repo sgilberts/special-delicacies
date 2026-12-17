@@ -100,6 +100,37 @@ class AppServiceProvider extends ServiceProvider
                 });
         });
 
+        // Deployment control panel. A plain numeric `throttle:N,M` is keyed only
+        // by the signed-in user, so every throttled admin request shares one
+        // counter: loading the panel (or any other admin call) used to consume
+        // the action budget and block every Artisan button with "Too Many
+        // Attempts.". Each action now has its own per-user budget.
+        RateLimiter::for('deployment-actions', function (Request $request) {
+            $user = $request->user();
+
+            return Limit::perMinute(10)
+                ->by('deployment-action:'.($user?->getAuthIdentifier() ?? $request->ip()).'|'.$request->route('action'))
+                ->response(function () {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'That deployment action was run too many times. Wait a minute and try again.',
+                    ], 429);
+                });
+        });
+
+        RateLimiter::for('deployment-settings', function (Request $request) {
+            $user = $request->user();
+
+            return Limit::perMinute(30)
+                ->by('deployment-settings:'.($user?->getAuthIdentifier() ?? $request->ip()))
+                ->response(function () {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Too many deployment settings requests. Wait a minute and try again.',
+                    ], 429);
+                });
+        });
+
         RateLimiter::for('password-recovery', function (Request $request) {
             $identifier = strtolower((string) ($request->input('email') ?? $request->input('phone') ?? ''));
 
