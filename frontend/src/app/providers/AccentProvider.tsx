@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTheme } from "./useTheme";
-import { AccentContext } from "./AccentContext";
+import { AccentContext, type BrandTheme } from "./AccentContext";
 import { ACCENT_PRESETS, DEFAULT_ACCENT } from "@/lib/accentPalette";
-import { buildAccentTokens, normalizeHex } from "@/lib/color";
+import { buildAccentTokens, buildGradientCss, gradientInk, normalizeHex, type BrandColorMode } from "@/lib/color";
 
 const STORAGE_KEY = "special-delicacies-accent";
 const RECENT_KEY = "special-delicacies-accent-recent";
@@ -59,8 +59,7 @@ function readRecent(): string[] {
 export function AccentProvider({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useTheme();
   const [accent, setAccentState] = useState<string>(readStoredAccent);
-  const [brandAccent, setBrandAccentState] = useState<string>(DEFAULT_ACCENT);
-  const [brandAccentConfigured, setBrandAccentConfigured] = useState(false);
+  const [brandTheme, setBrandThemeState] = useState<BrandTheme>({ accent: null, mode: null, colors: [] });
   const [recent, setRecent] = useState<string[]>(readRecent);
 
   const setAccent = useCallback((next: string) => {
@@ -76,10 +75,19 @@ export function AccentProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const setBrandAccent = useCallback((next: string | null | undefined) => {
-    const normalized = normalizeHex(next ?? "");
-    setBrandAccentState(normalized ?? DEFAULT_ACCENT);
-    setBrandAccentConfigured(Boolean(normalized));
+  const setBrandTheme = useCallback((next: BrandTheme) => {
+    const accent = normalizeHex(next.accent ?? "");
+    const colors = (next.colors ?? [])
+      .map((color) => normalizeHex(color))
+      .filter((color): color is string => Boolean(color));
+    const mode: BrandColorMode | null =
+      next.mode === "gradient" || next.mode === "solid" ? next.mode : null;
+
+    setBrandThemeState((previous) =>
+      previous.accent === accent && previous.mode === mode && previous.colors.join() === colors.join()
+        ? previous
+        : { accent, mode, colors },
+    );
   }, []);
 
   const rememberColor = useCallback((next: string) => {
@@ -105,36 +113,58 @@ export function AccentProvider({ children }: { children: ReactNode }) {
 
   const reset = useCallback(() => setAccent(DEFAULT_ACCENT), [setAccent]);
 
+  const brandAccent = brandTheme.accent ?? DEFAULT_ACCENT;
+  const brandAccentConfigured = brandTheme.accent !== null;
   const hasPersonalAccent = accent !== DEFAULT_ACCENT;
   // The restaurant's saved brand default is shared by the storefront and all
   // staff portals, so it takes priority over a previously cached local accent.
   const effectiveAccent = brandAccentConfigured ? brandAccent : accent;
 
-  // Recompute whenever the effective accent or the resolved light/dark mode changes.
+  // Recompute whenever the effective accent, the resolved light/dark mode or
+  // the administrator's fill style changes.
   useEffect(() => {
     const root = document.documentElement;
 
     if (effectiveAccent === DEFAULT_ACCENT) {
       APPLIED_PROPERTIES.forEach((property) => root.style.removeProperty(property));
-      return;
+    } else {
+      const tokens = buildAccentTokens(effectiveAccent, resolvedTheme);
+
+      root.style.setProperty("--color-primary", tokens.primary);
+      root.style.setProperty("--color-primary-hover", tokens.primaryHover);
+      root.style.setProperty("--color-accent", tokens.accent);
+      root.style.setProperty("--color-accent-hover", tokens.accentHover);
+      root.style.setProperty("--color-highlight", tokens.highlight);
+      root.style.setProperty("--color-focus-ring", tokens.focusRing);
+      root.style.setProperty("--color-on-accent", tokens.onAccent);
+      root.style.setProperty("--brand-copper", tokens.accent);
+      root.style.setProperty("--brand-gold", tokens.highlight);
+      root.style.setProperty("--accent", tokens.accent);
+      root.style.setProperty("--accent-bg", tokens.accentBg);
+      root.style.setProperty("--accent-border", tokens.accentBorder);
+      root.style.setProperty("--sd-accent", tokens.accent);
     }
 
-    const tokens = buildAccentTokens(effectiveAccent, resolvedTheme);
+    // Brand fills: a gradient uses the administrator's own stops, a solid fill
+    // repeats the accent so no second colour is invented for the buttons.
+    const gradient =
+      brandTheme.mode === "gradient" && brandTheme.colors.length >= 2
+        ? buildGradientCss(brandTheme.colors)
+        : brandTheme.mode === "solid"
+          ? buildGradientCss([effectiveAccent, effectiveAccent])
+          : null;
 
-    root.style.setProperty("--color-primary", tokens.primary);
-    root.style.setProperty("--color-primary-hover", tokens.primaryHover);
-    root.style.setProperty("--color-accent", tokens.accent);
-    root.style.setProperty("--color-accent-hover", tokens.accentHover);
-    root.style.setProperty("--color-highlight", tokens.highlight);
-    root.style.setProperty("--color-focus-ring", tokens.focusRing);
-    root.style.setProperty("--color-on-accent", tokens.onAccent);
-    root.style.setProperty("--brand-copper", tokens.accent);
-    root.style.setProperty("--brand-gold", tokens.highlight);
-    root.style.setProperty("--accent", tokens.accent);
-    root.style.setProperty("--accent-bg", tokens.accentBg);
-    root.style.setProperty("--accent-border", tokens.accentBorder);
-    root.style.setProperty("--sd-accent", tokens.accent);
-  }, [effectiveAccent, resolvedTheme]);
+    if (gradient) {
+      root.style.setProperty("--gradient-sunset-spice", gradient);
+      root.style.setProperty("--sd-sunset", gradient);
+      if (brandTheme.mode === "gradient") {
+        root.style.setProperty("--color-on-accent", gradientInk(brandTheme.colors));
+      }
+    } else {
+      root.style.removeProperty("--gradient-sunset-spice");
+      root.style.removeProperty("--sd-sunset");
+    }
+  }, [effectiveAccent, resolvedTheme, brandTheme]);
 
   // Keep tabs open side by side in agreement.
   useEffect(() => {
@@ -155,11 +185,11 @@ export function AccentProvider({ children }: { children: ReactNode }) {
       presets: ACCENT_PRESETS,
       recent,
       setAccent,
-      setBrandAccent,
+      setBrandTheme,
       rememberColor,
       reset,
     }),
-    [effectiveAccent, hasPersonalAccent, brandAccent, recent, setAccent, setBrandAccent, rememberColor, reset],
+    [effectiveAccent, hasPersonalAccent, brandAccent, recent, setAccent, setBrandTheme, rememberColor, reset],
   );
 
   return <AccentContext.Provider value={value}>{children}</AccentContext.Provider>;

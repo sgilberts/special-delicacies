@@ -1,12 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle, AlertCircle, Palette, Save, Sparkles, Eye, Mail } from "lucide-react";
+import { CheckCircle, AlertCircle, Palette, Plus, Save, Sparkles, Eye, Mail, Trash2 } from "lucide-react";
 import api, { cachedGet } from "@/lib/api";
 import type { ApiResponse } from "@/types/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { ACCENT_PRESETS, DEFAULT_ACCENT } from "@/lib/accentPalette";
-import { normalizeHex, readableInk } from "@/lib/color";
+import {
+  buildAccentTokens,
+  buildGradientCss,
+  normalizeHex,
+  readableInk,
+  type BrandColorMode,
+} from "@/lib/color";
 import BrandedLoader from "@/components/ui/BrandedLoader";
 
 interface SettingItem {
@@ -35,6 +41,8 @@ export default function BrandingAppearancePanel() {
 
   const [loaderEnabled, setLoaderEnabled] = useState(true);
   const [accent, setAccent] = useState(DEFAULT_ACCENT);
+  const [colorMode, setColorMode] = useState<BrandColorMode>("solid");
+  const [gradientColors, setGradientColors] = useState<string[]>([DEFAULT_ACCENT, "#d8aa65"]);
   const [city, setCity] = useState("");
   const [country, setCountry] = useState("");
   const [loading, setLoading] = useState(true);
@@ -70,7 +78,20 @@ export default function BrandingAppearancePanel() {
         map[setting.key] = setting.value;
       });
       setLoaderEnabled(map.page_loader_enabled !== "false");
-      setAccent(normalizeHex(map.theme_accent_color ?? "") ?? DEFAULT_ACCENT);
+
+      const storedAccent = normalizeHex(map.theme_accent_color ?? "") ?? DEFAULT_ACCENT;
+      const storedColors = (map.theme_gradient_colors ?? "")
+        .split(",")
+        .map((color) => normalizeHex(color))
+        .filter((color): color is string => Boolean(color));
+
+      setAccent(storedAccent);
+      setColorMode(map.theme_color_mode === "gradient" ? "gradient" : "solid");
+      setGradientColors(
+        storedColors.length >= 2
+          ? storedColors
+          : [storedAccent, buildAccentTokens(storedAccent, "light").highlight],
+      );
       setCity(map.restaurant_city ?? "");
       setCountry(map.restaurant_country ?? "");
     } catch {
@@ -93,6 +114,8 @@ export default function BrandingAppearancePanel() {
         settings: [
           { key: "page_loader_enabled", value: loaderEnabled ? "true" : "false", group: "branding" },
           { key: "theme_accent_color", value: normalizeHex(accent) ?? DEFAULT_ACCENT, group: "branding" },
+          { key: "theme_color_mode", value: colorMode, group: "branding" },
+          { key: "theme_gradient_colors", value: gradientColors.join(","), group: "branding" },
           { key: "restaurant_city", value: city.trim(), group: "general" },
           { key: "restaurant_country", value: country.trim(), group: "general" },
         ],
@@ -113,6 +136,35 @@ export default function BrandingAppearancePanel() {
   if (!canView) return null;
 
   const accentHex = normalizeHex(accent) ?? DEFAULT_ACCENT;
+  const gradientPreview = buildGradientCss(gradientColors);
+
+  const applyAccent = (hex: string) => {
+    const normalized = normalizeHex(hex);
+    if (!normalized) return;
+    setAccent(normalized);
+    // In gradient mode the main colour is the first stop, so both stay in sync.
+    if (colorMode === "gradient") {
+      setGradientColors((previous) => [normalized, ...previous.slice(1)]);
+    }
+  };
+
+  const updateGradientColor = (index: number, hex: string) => {
+    const normalized = normalizeHex(hex);
+    if (!normalized) return;
+    setGradientColors((previous) => previous.map((color, i) => (i === index ? normalized : color)));
+  };
+
+  const addGradientColor = () => {
+    setGradientColors((previous) =>
+      previous.length >= 6 ? previous : [...previous, previous[previous.length - 1]],
+    );
+  };
+
+  const removeGradientColor = (index: number) => {
+    setGradientColors((previous) =>
+      previous.length <= 2 ? previous : previous.filter((_, i) => i !== index),
+    );
+  };
 
   return (
     <div className="space-y-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
@@ -245,7 +297,7 @@ export default function BrandingAppearancePanel() {
                     key={preset.id}
                     type="button"
                     disabled={!canManage}
-                    onClick={() => setAccent(preset.hex)}
+                    onClick={() => applyAccent(preset.hex)}
                     title={preset.name}
                     aria-label={preset.name}
                     aria-pressed={active}
@@ -267,13 +319,103 @@ export default function BrandingAppearancePanel() {
                   type="color"
                   value={accentHex}
                   disabled={!canManage}
-                  onChange={(event) => setAccent(event.target.value)}
+                  onChange={(event) => applyAccent(event.target.value)}
                   className="h-8 w-10 cursor-pointer rounded-md border border-[var(--color-border)] bg-transparent"
                   aria-label="Default brand colour"
                 />
                 <span className="font-mono text-[11px] uppercase">{accentHex}</span>
               </label>
             </div>
+
+            {/* Solid or gradient fill */}
+            <div className="mt-4">
+              <p className="text-[11px] font-semibold text-[var(--color-text-secondary)]">Fill style</p>
+              <div
+                className="mt-1 grid max-w-[260px] grid-cols-2 gap-1 rounded-xl p-1"
+                style={{ background: "var(--color-surface-secondary)" }}
+                role="group"
+                aria-label="Brand fill style"
+              >
+                {(["solid", "gradient"] as const).map((mode) => {
+                  const active = colorMode === mode;
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      disabled={!canManage}
+                      onClick={() => setColorMode(mode)}
+                      aria-pressed={active}
+                      className="rounded-lg px-3 py-1.5 text-xs font-bold capitalize transition-colors disabled:opacity-50"
+                      style={
+                        active
+                          ? { background: "var(--color-surface)", color: "var(--color-accent)", boxShadow: "var(--shadow-sm)" }
+                          : { color: "var(--color-text-secondary)" }
+                      }
+                    >
+                      {mode}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-[11px] text-[var(--color-text-secondary)]">
+                {colorMode === "solid"
+                  ? "Buttons, chips and navigation use the main colour as a flat fill."
+                  : "Buttons, chips and navigation use your own colour ramp — no extra colour is added."}
+              </p>
+            </div>
+
+            {/* Gradient stops */}
+            {colorMode === "gradient" ? (
+              <div className="mt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-semibold text-[var(--color-text-secondary)]">
+                    Gradient colours ({gradientColors.length}/6)
+                  </p>
+                  <button
+                    type="button"
+                    disabled={!canManage || gradientColors.length >= 6}
+                    onClick={addGradientColor}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-semibold text-[var(--color-text)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] disabled:opacity-50"
+                  >
+                    <Plus size={12} aria-hidden="true" /> Add colour
+                  </button>
+                </div>
+
+                <div className="mt-2 space-y-1.5">
+                  {gradientColors.map((color, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <span className="w-14 text-[11px] font-semibold text-[var(--color-text-secondary)]">
+                        {index === 0 ? "Start" : index === gradientColors.length - 1 ? "End" : `Stop ${index + 1}`}
+                      </span>
+                      <input
+                        type="color"
+                        value={color}
+                        disabled={!canManage}
+                        onChange={(event) => updateGradientColor(index, event.target.value)}
+                        className="h-8 w-10 cursor-pointer rounded-md border border-[var(--color-border)] bg-transparent"
+                        aria-label={`Gradient colour ${index + 1}`}
+                      />
+                      <span className="font-mono text-[11px] uppercase text-[var(--color-text-secondary)]">{color}</span>
+                      <button
+                        type="button"
+                        disabled={!canManage || gradientColors.length <= 2}
+                        onClick={() => removeGradientColor(index)}
+                        className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-lg text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-danger)] disabled:opacity-30"
+                        aria-label={`Remove gradient colour ${index + 1}`}
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <div
+                  className="mt-2 h-9 rounded-xl border border-[var(--color-border)]"
+                  style={gradientPreview ? { backgroundImage: gradientPreview } : undefined}
+                  aria-hidden="true"
+                />
+              </div>
+            ) : null}
           </div>
 
           {/* Culinary locality */}

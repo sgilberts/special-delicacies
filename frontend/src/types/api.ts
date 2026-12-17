@@ -66,6 +66,10 @@ export interface PublicContentResponse {
   location_directions_url?: string | null;
   /** Administrator-configured default brand accent, applied when the visitor has not chosen one. */
   theme_accent?: string | null;
+  /** `solid` fills with the accent, `gradient` paints the configured ramp. */
+  theme_color_mode?: "solid" | "gradient" | null;
+  /** Administrator-configured gradient stops, in order (two or more when set). */
+  theme_gradient?: string[] | null;
   /** Administrator switch for the branded bootstrap loader. */
   page_loader_enabled?: boolean;
   /** Stable fingerprint of the configured brand; versions the logo and favicon URLs. */

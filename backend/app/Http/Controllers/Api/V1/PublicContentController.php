@@ -74,6 +74,8 @@ class PublicContentController extends Controller
             // every authenticated surface read them from this one payload, so a
             // saved change reaches visitors without a second theme system.
             'theme_accent' => $this->accent((string) ($settings['theme_accent_color'] ?? '')),
+            'theme_color_mode' => $this->colorMode((string) ($settings['theme_color_mode'] ?? '')),
+            'theme_gradient' => $this->gradient((string) ($settings['theme_gradient_colors'] ?? '')),
             'page_loader_enabled' => filter_var($settings['page_loader_enabled'] ?? true, FILTER_VALIDATE_BOOLEAN),
             'restaurant_city' => $settings['restaurant_city'] ?? null,
             'restaurant_country' => $settings['restaurant_country'] ?? null,
@@ -110,6 +112,28 @@ class PublicContentController extends Controller
         }
 
         return '#'.strtolower(ltrim($value, '#'));
+    }
+
+    /** `solid` or `gradient`; anything else leaves the shipped default in place. */
+    private function colorMode(string $value): ?string
+    {
+        $value = strtolower(trim($value));
+
+        return in_array($value, ['solid', 'gradient'], true) ? $value : null;
+    }
+
+    /** @return list<string> the administrator's gradient stops, in order */
+    private function gradient(string $value): array
+    {
+        $colors = [];
+        foreach (explode(',', $value) as $candidate) {
+            $color = $this->accent($candidate);
+            if ($color !== null) {
+                $colors[] = $color;
+            }
+        }
+
+        return count($colors) >= 2 ? $colors : [];
     }
 
     private function publicImageUrl(string $imageUrl): ?string

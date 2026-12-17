@@ -10,11 +10,15 @@ import { useRestaurantContent } from "@/hooks/useRestaurantContent";
  */
 export default function BrandThemeBridge() {
   const { content } = useRestaurantContent();
-  const { setBrandAccent } = useAccent();
+  const { setBrandTheme } = useAccent();
 
   useEffect(() => {
-    setBrandAccent(content.theme_accent ?? null);
-  }, [content.theme_accent, setBrandAccent]);
+    setBrandTheme({
+      accent: content.theme_accent ?? null,
+      mode: content.theme_color_mode ?? null,
+      colors: content.theme_gradient ?? [],
+    });
+  }, [content.theme_accent, content.theme_color_mode, content.theme_gradient, setBrandTheme]);
 
   return null;
 }
