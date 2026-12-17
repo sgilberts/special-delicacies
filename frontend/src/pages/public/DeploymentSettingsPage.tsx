@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, ExternalLink, Globe2, RotateCcw, Save, Settings2, Wifi, Wrench } from "lucide-react";
 import api from "@/lib/api";
+import ArtisanActionDialog from "@/components/admin/deployment/ArtisanActionDialog";
 import { clearApiBaseUrlOverride, getApiBaseUrl, hasApiBaseUrlOverride, setApiBaseUrlOverride } from "@/lib/apiBaseUrl";
 
 const links = [
@@ -35,6 +36,7 @@ export default function DeploymentSettingsPage() {
   const [checking, setChecking] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [commandResult, setCommandResult] = useState<{ kind: "success" | "error"; title: string; output: string } | null>(null);
+  const [pendingAction, setPendingAction] = useState<(typeof artisanActions)[number] | null>(null);
   const [hosting, setHosting] = useState<HostingSettings>(hostingDefaults);
   const [savingHosting, setSavingHosting] = useState(false);
   const [hostingStatus, setHostingStatus] = useState<{ kind: "success" | "error"; message: string } | null>(null);
@@ -109,21 +111,12 @@ export default function DeploymentSettingsPage() {
     setStatus(null);
   }
 
-  async function runArtisanAction(action: (typeof artisanActions)[number]) {
-    const typedConfirmation = window.prompt(
-      `This runs ${action.command} on the backend. Type ${action.confirmation} to continue.`,
-    );
-    if (typedConfirmation === null) return;
-    const confirmation = typedConfirmation.trim();
-    if (confirmation !== action.confirmation) {
-      setCommandResult({
-        kind: "error",
-        title: "Nothing was run.",
-        output: `Type ${action.confirmation} exactly, in capitals, to confirm ${action.label}.`,
-      });
-      return;
-    }
+  function requestArtisanAction(action: (typeof artisanActions)[number]) {
+    setCommandResult(null);
+    setPendingAction(action);
+  }
 
+  async function runArtisanAction(action: (typeof artisanActions)[number], confirmation: string) {
     setRunningAction(action.key);
     setCommandResult(null);
     try {
@@ -139,17 +132,20 @@ export default function DeploymentSettingsPage() {
       });
     } catch (error) {
       const response = (error as { response?: { status?: number; data?: { message?: string; data?: { output?: string } } } }).response;
+      const status = response?.status;
       setCommandResult({
         kind: "error",
         title:
-          response?.data?.message ??
-          (response?.status === 429
+          status === 429
             ? "That action was run too many times. Wait a minute and try again."
-            : "Could not run the command. Sign in with a super administrator account and check backend access."),
+            : status === 401 || status === 403
+              ? "Sign in with a super administrator account to run backend commands."
+              : response?.data?.message ?? "Could not run the command. Check the backend connection and try again.",
         output: response?.data?.data?.output ?? "",
       });
     } finally {
       setRunningAction(null);
+      setPendingAction(null);
     }
   }
 
@@ -236,12 +232,12 @@ export default function DeploymentSettingsPage() {
               <p className="mt-2 min-h-10 text-xs leading-5 text-[var(--color-text-secondary)]">{action.detail}</p>
               <button
                 type="button"
-                onClick={() => void runArtisanAction(action)}
+                onClick={() => requestArtisanAction(action)}
                 disabled={runningAction !== null}
                 className="sd-btn sd-btn--secondary mt-3 min-h-10 disabled:opacity-60"
               >
                 {runningAction === action.key ? <Wifi size={15} className="animate-pulse" /> : <Wrench size={15} />}
-                {runningAction === action.key ? "Running…" : `Run ${action.label}`}
+                {runningAction === action.key ? "Running…" : `Run ${action.label.replace(/^Run /, "")}`}
               </button>
             </article>
           ))}
@@ -253,6 +249,15 @@ export default function DeploymentSettingsPage() {
           </div>
         )}
       </section>
+
+      {pendingAction && (
+        <ArtisanActionDialog
+          action={pendingAction}
+          running={runningAction === pendingAction.key}
+          onClose={() => setPendingAction(null)}
+          onConfirm={(confirmation) => void runArtisanAction(pendingAction, confirmation)}
+        />
+      )}
 
       <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 sm:p-7">
         <h2 className="text-lg font-bold">Required backend hosting settings</h2>
