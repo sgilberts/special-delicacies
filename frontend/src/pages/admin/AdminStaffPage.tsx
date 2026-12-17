@@ -6,6 +6,7 @@ import {
   CheckCircle,
   XCircle,
   Shield,
+  ShieldCheck,
   KeyRound,
   Edit2,
   RefreshCw,
@@ -18,6 +19,7 @@ import { useAuth } from "@/app/providers/useAuth";
 import type { StaffUser, RoleItem, PaginatedResponse, ApiResponse } from "@/types/api";
 import PasswordInput from "@/components/ui/PasswordInput";
 import { hasAnyPermission } from "@/lib/permissionAccess";
+import { formatSecurityMoment, type TwoFactorStatus } from "@/lib/twoFactor";
 
 export default function AdminStaffPage() {
   const { user: currentAuthUser, refreshUser } = useAuth();
@@ -44,6 +46,11 @@ export default function AdminStaffPage() {
   const [resetPasswordUser, setResetPasswordUser] = useState<StaffUser | null>(null);
   const [viewPermissionsUser, setViewPermissionsUser] = useState<StaffUser | null>(null);
   const [statusConfirmUser, setStatusConfirmUser] = useState<StaffUser | null>(null);
+  const [securityUser, setSecurityUser] = useState<StaffUser | null>(null);
+  const [securityStatus, setSecurityStatus] = useState<TwoFactorStatus | null>(null);
+  const [securityReason, setSecurityReason] = useState("");
+  const [securityBusy, setSecurityBusy] = useState(false);
+  const [securityError, setSecurityError] = useState("");
 
   // Form states
   const [formData, setFormData] = useState({
@@ -241,6 +248,39 @@ export default function AdminStaffPage() {
       setError(err.response?.data?.message || "Failed to reset password.");
     } finally {
       setFormSubmitting(false);
+    }
+  };
+
+  // Two-factor security: status and the authorized, audited reset.
+  const openSecurity = async (staffUser: StaffUser) => {
+    setSecurityUser(staffUser);
+    setSecurityStatus(null);
+    setSecurityReason("");
+    setSecurityError("");
+    try {
+      const response = await api.get<ApiResponse<TwoFactorStatus>>(`/admin/staff/${staffUser.id}/two-factor`);
+      setSecurityStatus(response.data.data);
+    } catch (err: any) {
+      setSecurityError(err.response?.data?.message || "Two-factor status could not be loaded.");
+    }
+  };
+
+  const handleSecurityReset = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!securityUser) return;
+    setSecurityBusy(true);
+    setSecurityError("");
+    try {
+      const response = await api.post<ApiResponse<TwoFactorStatus>>(`/admin/staff/${securityUser.id}/two-factor/reset`, {
+        reason: securityReason,
+      });
+      setSecurityStatus(response.data.data);
+      setSecurityReason("");
+      setSuccessMessage(`Two-factor authentication reset for ${securityUser.name}. They must enroll again at their next sign-in.`);
+    } catch (err: any) {
+      setSecurityError(err.response?.data?.message || "The two-factor reset failed.");
+    } finally {
+      setSecurityBusy(false);
     }
   };
 
@@ -516,6 +556,15 @@ export default function AdminStaffPage() {
                                 </button>
                                 <button
                                   type="button"
+                                  onClick={() => void openSecurity(u)}
+                                  disabled={isProtectedAdmin}
+                                  className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
+                                  title="Two-factor security"
+                                >
+                                  <ShieldCheck size={16} />
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => setStatusConfirmUser(u)}
                                   disabled={isSelf || isProtectedAdmin}
                                   className={`p-1.5 rounded-lg transition-colors ${
@@ -624,6 +673,14 @@ export default function AdminStaffPage() {
                             className="px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] text-xs font-semibold text-[var(--color-text)] flex items-center gap-1"
                           >
                             <KeyRound size={14} /> Password
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void openSecurity(u)}
+                            disabled={isProtectedAdmin}
+                            className="px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] text-xs font-semibold text-[var(--color-text)] flex items-center gap-1"
+                          >
+                            <ShieldCheck size={14} /> 2FA
                           </button>
                           <button
                             type="button"
@@ -922,6 +979,94 @@ export default function AdminStaffPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* TWO-FACTOR SECURITY MODAL */}
+      {securityUser && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-xl overflow-hidden">
+            <div className="flex items-center justify-between p-5 border-b border-[var(--color-border)]">
+              <h2 className="text-lg font-bold text-[var(--color-text)] flex items-center gap-2">
+                <ShieldCheck size={20} className="text-[var(--brand-copper)]" />
+                Two-Factor Security
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSecurityUser(null)}
+                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-[var(--color-text-secondary)]">
+                <strong className="text-[var(--color-text)]">{securityUser.name}</strong> ({securityUser.email})
+              </p>
+
+              {securityError && (
+                <p role="alert" className="rounded-xl bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
+                  {securityError}
+                </p>
+              )}
+
+              {!securityStatus ? (
+                <p className="text-xs text-[var(--color-text-secondary)]">Loading two-factor status…</p>
+              ) : (
+                <>
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <p className="text-[var(--color-text-secondary)]">Status</p>
+                      <p className="font-semibold text-[var(--color-text)]">{securityStatus.enabled ? "Enabled" : "Not enrolled"}</p>
+                    </div>
+                    <div>
+                      <p className="text-[var(--color-text-secondary)]">Recovery codes left</p>
+                      <p className="font-semibold text-[var(--color-text)]">{securityStatus.enabled ? securityStatus.recovery_codes_remaining : "—"}</p>
+                    </div>
+                    <div>
+                      <p className="text-[var(--color-text-secondary)]">Enrolled</p>
+                      <p className="font-semibold text-[var(--color-text)]">{formatSecurityMoment(securityStatus.enrolled_at)}</p>
+                    </div>
+                    <div>
+                      <p className="text-[var(--color-text-secondary)]">Last verified</p>
+                      <p className="font-semibold text-[var(--color-text)]">{formatSecurityMoment(securityStatus.last_verified_at)}</p>
+                    </div>
+                  </div>
+
+                  {securityStatus.enabled ? (
+                    <form onSubmit={handleSecurityReset} className="space-y-3 border-t border-[var(--color-border)] pt-4">
+                      <p className="text-xs text-[var(--color-text-secondary)]">
+                        Use this only when the staff member has lost their authenticator and their identity has been verified. Their sessions are signed out and they must enroll again. The authenticator secret is never shown.
+                      </p>
+                      <label className="block text-xs font-semibold text-[var(--color-text)]">
+                        Reason (recorded in the security audit)
+                        <textarea
+                          required
+                          minLength={10}
+                          rows={3}
+                          value={securityReason}
+                          onChange={(e) => setSecurityReason(e.target.value)}
+                          className="mt-1 w-full rounded-xl bg-[var(--color-background)] border border-[var(--color-border)] px-3 py-2 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        disabled={securityBusy || securityReason.trim().length < 10}
+                        className="w-full rounded-xl bg-rose-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                      >
+                        {securityBusy ? "Resetting…" : "Reset two-factor authentication"}
+                      </button>
+                    </form>
+                  ) : (
+                    <p className="text-xs text-[var(--color-text-secondary)]">
+                      This staff account has no active authenticator enrollment. It will be required at their next sign-in.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}

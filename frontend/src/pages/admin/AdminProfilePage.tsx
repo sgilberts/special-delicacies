@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
+import TwoFactorSecurityPanel from "@/components/account/TwoFactorSecurityPanel";
 import { Field, PageHeader, Panel, buttonPrimary, inputClass } from "@/components/inventory/InventoryUi";
 
 export default function AdminProfilePage() {
@@ -58,6 +59,8 @@ export default function AdminProfilePage() {
           emailVerifiedAt={user?.email_verified_at}
           phoneVerifiedAt={user?.phone_verified_at}
         />
+
+        <TwoFactorSecurityPanel accountType="staff" />
       </div>
     </div>
   );

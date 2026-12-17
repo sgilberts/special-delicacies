@@ -7,6 +7,7 @@ import { useAuth } from "@/app/providers/useAuth";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
 import type { ApiResponse, AuthUser } from "@/types/api";
+import type { TwoFactorChallenge } from "@/lib/twoFactor";
 import AuthShell from "@/components/auth/AuthShell";
 import PasswordInput from "@/components/ui/PasswordInput";
 import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
@@ -30,12 +31,23 @@ export default function AdminLoginPage() {
     setBusy(true);
     setError("");
     try {
-      const res = await api.post<ApiResponse<{ token: string; user: AuthUser }>>("/auth/login", {
-        email,
-        password,
-      });
-      if (res.data?.data?.user) {
-        login(res.data.data.token, res.data.data.user);
+      const res = await api.post<ApiResponse<{
+        token?: string | null;
+        user?: AuthUser;
+        two_factor_required?: boolean;
+        two_factor_enrollment_required?: boolean;
+        challenge?: TwoFactorChallenge;
+      }>>("/auth/login", { email, password });
+      const data = res.data?.data;
+      if (data?.two_factor_required || data?.two_factor_enrollment_required) {
+        navigate("/admin/2fa", {
+          state: {
+            mode: data.two_factor_enrollment_required ? "enrollment" : "challenge",
+            challenge: data.challenge,
+          },
+        });
+      } else if (data?.user) {
+        login(data.token ?? null, data.user);
         navigate(from, { replace: true });
       } else {
         setError("Unexpected login response.");

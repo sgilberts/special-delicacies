@@ -11,10 +11,12 @@ use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\InteractsWithTwoFactor;
 use Tests\TestCase;
 
 class MenuManagementSecurityTest extends TestCase
 {
+    use InteractsWithTwoFactor;
     use RefreshDatabase;
 
     private User $admin;
@@ -120,10 +122,7 @@ class MenuManagementSecurityTest extends TestCase
 
     public function test_administrator_can_authenticate_via_auth_login(): void
     {
-        $response = $this->postJson('/api/v1/auth/login', [
-            'email' => 'admin@test.local',
-            'password' => 'SecretPass123!',
-        ]);
+        $response = $this->loginStaff($this->admin, 'SecretPass123!');
 
         $response->assertOk()
             ->assertJsonPath('success', true)
@@ -139,10 +138,7 @@ class MenuManagementSecurityTest extends TestCase
 
     public function test_staff_role_can_log_in_to_the_staff_console(): void
     {
-        $response = $this->postJson('/api/v1/auth/login', [
-            'email' => 'waiter@test.local',
-            'password' => 'SecretPass123!',
-        ]);
+        $response = $this->loginStaff($this->waiter, 'SecretPass123!');
 
         $response->assertOk()
             ->assertJsonPath('success', true)

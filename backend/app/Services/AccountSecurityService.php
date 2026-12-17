@@ -362,6 +362,8 @@ class AccountSecurityService
         $challenge->forceFill(['consumed_at' => now()])->save();
         $account->forceFill(['password' => $password])->save();
         $account->tokens()->delete();
+        // A recovered password must not leave a remembered browser trusted.
+        app(\App\Services\TwoFactor\TwoFactorService::class)->revokeAllDevices($account);
         $this->event($account, 'password_recovery_completed', $channel, $request);
     }
 

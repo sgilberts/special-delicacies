@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
 use App\Models\ChatAgentPresence;
+use App\Models\TwoFactorChallenge;
 use App\Services\ApiTokenSession;
 use App\Services\CompatiblePasswordHasher;
 use App\Services\GhanaPhoneNumber;
+use App\Services\TwoFactor\TwoFactorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -45,12 +47,8 @@ class AuthController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
-        // Load roles and permissions
-        $user->loadMissing(['roles.permissions']);
-        $roles = $user->roles->pluck('slug')->all();
-        $permissions = $user->effectivePermissionSlugs();
-
         // Staff accounts with an assigned operational role may use the staff console.
+        $user->loadMissing(['roles.permissions']);
         if ($user->roles()->doesntExist()) {
             return response()->json([
                 'success' => false,
@@ -58,27 +56,63 @@ class AuthController extends Controller
             ], Response::HTTP_FORBIDDEN);
         }
 
+        // Two-factor authentication is mandatory for every staff account,
+        // including Super Administrators. Password verification alone never
+        // issues a privileged session: an unenrolled account is restricted to
+        // the enrollment flow and an enrolled account must pass the second
+        // factor (or present a trusted device that already did).
+        $twoFactor = app(TwoFactorService::class);
+
+        if (! $twoFactor->isEnabled($user)) {
+            $challenge = $twoFactor->createChallenge($user, TwoFactorChallenge::PURPOSE_ENROLLMENT, $request);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Two-factor authentication is required for staff accounts. Set up your authenticator app to continue.',
+                'data' => [
+                    'two_factor_enrollment_required' => true,
+                    'challenge' => $challenge,
+                ],
+            ]);
+        }
+
+        if ($twoFactor->matchingTrustedDevice($user, $request) === null) {
+            $challenge = $twoFactor->createChallenge($user, TwoFactorChallenge::PURPOSE_LOGIN, $request);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Enter the current code from your authenticator app to finish signing in.',
+                'data' => [
+                    'two_factor_required' => true,
+                    'methods' => ['authenticator', 'recovery_code'],
+                    'challenge' => $challenge,
+                ],
+            ]);
+        }
+
+        $twoFactor->record($user, 'two_factor_trusted_device_login', $request);
+
+        return $this->completeStaffLogin($user, $request);
+    }
+
+    /**
+     * Issue the staff Sanctum session once every required factor has passed.
+     * Shared by the password step, the second-factor step and the mandatory
+     * enrollment step so the response contract stays identical.
+     */
+    public function completeStaffLogin(User $user, Request $request, array $extra = []): JsonResponse
+    {
+        $user->loadMissing(['roles.permissions']);
         $remember = $request->boolean('remember');
         $session = app(ApiTokenSession::class)->issue($user, 'admin-token', $remember);
 
         $response = response()->json([
             'success' => true,
             'message' => 'Authenticated successfully.',
-            'data' => [
+            'data' => array_merge([
                 'token' => $remember ? null : $session['token'],
-                'user' => [
-                    'id' => $user->id,
-                    'name' => $user->name,
-                    'email' => $user->email,
-                    'phone' => $user->phone,
-                    'email_verified_at' => $user->email_verified_at,
-                    'phone_verified_at' => $user->phone_verified_at,
-                    'profile_photo_url' => $user->profile_photo_path ? asset('storage/'.$user->profile_photo_path) : null,
-                    'is_active' => $user->is_active,
-                    'roles' => $roles,
-                    'permissions' => $permissions,
-                ],
-            ],
+                'user' => $this->userPayload($user),
+            ], $extra),
         ]);
 
         return $remember
@@ -86,35 +120,38 @@ class AuthController extends Controller
             : app(ApiTokenSession::class)->clearRememberCookie($response, ApiTokenSession::STAFF_COOKIE, $request);
     }
 
+    /** @return array<string, mixed> */
+    public function userPayload(User $user): array
+    {
+        $user->loadMissing(['roles.permissions']);
+
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'email' => $user->email,
+            'phone' => $user->phone,
+            'email_verified_at' => $user->email_verified_at,
+            'phone_verified_at' => $user->phone_verified_at,
+            'profile_photo_url' => $user->profile_photo_path ? asset('storage/'.$user->profile_photo_path) : null,
+            'is_active' => $user->is_active,
+            'roles' => $user->roles->pluck('slug')->all(),
+            'permissions' => $user->effectivePermissionSlugs(),
+            'two_factor_enabled' => $user->hasEnabledTwoFactor(),
+        ];
+    }
+
     /**
      * Return current authenticated user profile and roles.
      */
     public function me(Request $request): JsonResponse
     {
+        /** @var User $user */
         $user = $request->user();
 
-        $user->loadMissing(['roles.permissions']);
-
-        $roles = $user->roles->pluck('slug')->all();
-        $permissions = $user->effectivePermissionSlugs();
-
-        $response = response()->json([
+        return response()->json([
             'success' => true,
-            'data' => [
-                'id' => $user->id,
-                'name' => $user->name,
-                'email' => $user->email,
-                'phone' => $user->phone,
-                'email_verified_at' => $user->email_verified_at,
-                'phone_verified_at' => $user->phone_verified_at,
-                'profile_photo_url' => $user->profile_photo_path ? asset('storage/'.$user->profile_photo_path) : null,
-                'is_active' => $user->is_active,
-                'roles' => $roles,
-                'permissions' => $permissions,
-            ],
+            'data' => $this->userPayload($user),
         ]);
-
-        return $response;
     }
 
     public function updateProfile(Request $request): JsonResponse
@@ -142,7 +179,12 @@ class AuthController extends Controller
         foreach (['name', 'email', 'phone'] as $field) {
             if (array_key_exists($field, $validated)) $user->{$field} = $validated[$field];
         }
-        if (isset($validated['new_password'])) $user->password = $validated['new_password'];
+        if (isset($validated['new_password'])) {
+            $user->password = $validated['new_password'];
+            // A password change invalidates remembered browsers, which must
+            // re-verify the second factor on their next sign-in.
+            app(TwoFactorService::class)->revokeAllDevices($user);
+        }
         if ($request->hasFile('profile_photo')) {
             if ($user->profile_photo_path) \Illuminate\Support\Facades\Storage::disk('public')->delete($user->profile_photo_path);
             $user->profile_photo_path = $request->file('profile_photo')->store('user-avatars', 'public');

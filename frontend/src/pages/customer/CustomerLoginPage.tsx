@@ -6,7 +6,9 @@ import customerApi from "@/lib/customerApi";
 import { customerAccount } from "@/lib/customerAccountCache";
 import type { CustomerProfileRecord } from "@/lib/customerProfile";
 import AuthShell from "@/components/auth/AuthShell";
+import TwoFactorChallengeForm from "@/components/auth/TwoFactorChallengeForm";
 import PasswordInput from "@/components/ui/PasswordInput";
+import type { TwoFactorChallenge } from "@/lib/twoFactor";
 import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
 import { assetUrl } from "@/lib/assetUrl";
@@ -24,6 +26,24 @@ export default function CustomerLoginPage() {
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null);
+
+  const completeSignIn = (token: string | null, customer: unknown) => {
+    if (token) {
+      if (remember) {
+        localStorage.setItem("special_delicacies_customer_token", token);
+        localStorage.setItem("special_delicacies_customer", JSON.stringify(customer));
+      } else {
+        sessionStorage.setItem("special_delicacies_customer_token", token);
+        sessionStorage.setItem("special_delicacies_customer", JSON.stringify(customer));
+      }
+    }
+    // Seed the account from the login response and start the progressive
+    // account load. Navigation does not wait for the non-critical datasets.
+    customerAccount.seedLogin(customer as CustomerProfileRecord);
+    void customerAccount.bootstrap();
+    navigate(from, { replace: true });
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -32,23 +52,27 @@ export default function CustomerLoginPage() {
     try {
       const trimmed = identifier.trim();
       const credential = trimmed.includes("@") ? { email: trimmed } : { phone: trimmed };
-      const res = await customerApi.post<{ data: { token: string; customer: unknown } }>("/customers/login", {
+      const res = await customerApi.post<{
+        data: {
+          token?: string | null;
+          customer?: unknown;
+          two_factor_required?: boolean;
+          challenge?: TwoFactorChallenge;
+        };
+      }>("/customers/login", {
         ...credential,
         password,
       });
-      const { token, customer } = res.data.data;
-      if (remember) {
-        localStorage.setItem("special_delicacies_customer_token", token);
-        localStorage.setItem("special_delicacies_customer", JSON.stringify(customer));
-      } else {
-        sessionStorage.setItem("special_delicacies_customer_token", token);
-        sessionStorage.setItem("special_delicacies_customer", JSON.stringify(customer));
+      const data = res.data.data;
+      if (data?.two_factor_required && data.challenge) {
+        setChallenge(data.challenge);
+        return;
       }
-      // Seed the account from the login response and start the progressive
-      // account load. Navigation does not wait for the non-critical datasets.
-      customerAccount.seedLogin(customer as CustomerProfileRecord);
-      void customerAccount.bootstrap();
-      navigate(from, { replace: true });
+      if (data?.customer) {
+        completeSignIn(data.token ?? null, data.customer);
+      } else {
+        setError("Unexpected login response.");
+      }
     } catch (err) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(msg || "Sign in failed. Check your email/phone and password.");
@@ -93,6 +117,25 @@ export default function CustomerLoginPage() {
           </aside>
 
           <section className="p-6 sm:p-9">
+            {challenge ? (
+              <>
+                <span className="sd-eyebrow">Two-step verification</span>
+                <h1 className="sd-headline-lg mt-2">One more step</h1>
+                <p className="sd-body mt-2 text-[var(--color-text-secondary)]">
+                  Your account is protected with an authenticator app. Enter the current code to continue.
+                </p>
+                <div className="mt-6">
+                  <TwoFactorChallengeForm
+                    accountType="customer"
+                    challenge={challenge}
+                    remember={remember}
+                    onVerified={(data) => completeSignIn((data.token as string | null) ?? null, data.customer)}
+                    onCancel={() => { setChallenge(null); setError(""); }}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
             <span className="sd-eyebrow">Customer sign in</span>
             <h1 className="sd-headline-lg mt-2">Welcome back</h1>
             <p className="sd-body mt-2 text-[var(--color-text-secondary)]">Use your email address or telephone number to continue.</p>
@@ -137,6 +180,8 @@ export default function CustomerLoginPage() {
             <p className="mt-4 text-center text-xs text-[var(--color-text-secondary)]">
               Connection problem? <Link className="font-semibold text-[var(--color-accent)] no-underline" to="/deployment-settings">Open deployment settings</Link>
             </p>
+              </>
+            )}
           </section>
         </div>
       </MotionPage>
