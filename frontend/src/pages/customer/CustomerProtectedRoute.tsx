@@ -8,8 +8,15 @@ export default function CustomerProtectedRoute({ children }: { children: ReactNo
       ? sessionStorage.getItem("special_delicacies_customer_token") ||
         localStorage.getItem("special_delicacies_customer_token")
       : null;
+  // A remembered sign-in is carried by an HttpOnly cookie, so the stored account
+  // record also counts as an active session; the API clears both if it expires.
+  const rememberedAccount =
+    typeof window !== "undefined"
+      ? sessionStorage.getItem("special_delicacies_customer") ||
+        localStorage.getItem("special_delicacies_customer")
+      : null;
 
-  if (!token) {
+  if (!token && !rememberedAccount) {
     return <Navigate to="/account/login" state={{ from: location }} replace />;
   }
 
