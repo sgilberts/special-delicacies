@@ -8,9 +8,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\TwoFactorChallenge;
 use App\Models\User;
+use App\Services\Security\AccountSessionService;
 use App\Services\TwoFactor\TwoFactorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -70,6 +72,7 @@ class TwoFactorLoginController extends Controller
 
         $response = app(AuthController::class)->completeStaffLogin($account, $request, [
             'recovery_codes' => $codes,
+            'authentication_method' => 'password_totp',
         ]);
 
         return $this->attachTrustedDevice($response, $request, $account);
@@ -112,6 +115,14 @@ class TwoFactorLoginController extends Controller
         if (! $passed) {
             $this->twoFactor->failChallenge($challenge);
 
+            app(AccountSessionService::class)->recordFailure(
+                $account,
+                $request,
+                'invalid_second_factor',
+                (string) ($account->email ?? $account->phone ?? ''),
+                $this->firstFactor($validated['challenge_id']),
+            );
+
             return response()->json([
                 'success' => false,
                 'code' => 'two_factor_invalid_code',
@@ -121,7 +132,13 @@ class TwoFactorLoginController extends Controller
 
         $this->twoFactor->consumeChallenge($challenge);
 
+        // The first factor that started this challenge is recorded server-side,
+        // so a passkey sign-in is never reported as a password sign-in.
+        $firstFactor = $this->firstFactor($validated['challenge_id']);
         $extra = [
+            'authentication_method' => $firstFactor === 'passkey'
+                ? (! empty($validated['recovery_code']) ? 'password_recovery_code' : 'passkey_totp')
+                : (! empty($validated['recovery_code']) ? 'password_recovery_code' : 'password_totp'),
             'recovery_codes_remaining' => $this->twoFactor->status($account)['recovery_codes_remaining'],
         ];
 
@@ -156,6 +173,14 @@ class TwoFactorLoginController extends Controller
         }
 
         return [$challenge, $account];
+    }
+
+    /** Which first factor opened this challenge ('password' unless a passkey did). */
+    private function firstFactor(string $challengeId): string
+    {
+        $value = Cache::pull('two-factor:first-factor:'.$challengeId);
+
+        return $value === 'passkey' ? 'passkey' : 'password';
     }
 
     private function attachTrustedDevice(JsonResponse $response, Request $request, Customer|User $account): JsonResponse

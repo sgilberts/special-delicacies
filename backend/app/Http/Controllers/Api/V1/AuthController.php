@@ -10,6 +10,8 @@ use App\Models\TwoFactorChallenge;
 use App\Services\ApiTokenSession;
 use App\Services\CompatiblePasswordHasher;
 use App\Services\GhanaPhoneNumber;
+use App\Services\Security\AccountSessionService;
+use App\Services\Security\DeviceRecognitionService;
 use App\Services\TwoFactor\TwoFactorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,6 +29,8 @@ class AuthController extends Controller
         $user = User::where('email', $credentials['email'])->first();
 
         if (! $user) {
+            app(AccountSessionService::class)->recordUnidentifiedFailure($request, (string) $credentials['email'], 'unknown_account');
+
             return response()->json([
                 'success' => false,
                 'message' => 'No account found with that email address.',
@@ -34,6 +38,8 @@ class AuthController extends Controller
         }
 
         if (! app(CompatiblePasswordHasher::class)->checkAndRehash($user, $credentials['password'])) {
+            app(AccountSessionService::class)->recordFailure($user, $request, 'invalid_password', (string) $credentials['email']);
+
             return response()->json([
                 'success' => false,
                 'message' => 'Incorrect password. Please try again.',
@@ -41,6 +47,8 @@ class AuthController extends Controller
         }
 
         if (! $user->is_active) {
+            app(AccountSessionService::class)->recordFailure($user, $request, 'inactive_account', (string) $credentials['email']);
+
             return response()->json([
                 'success' => false,
                 'message' => 'Your account is deactivated. Contact the Super Admin.',
@@ -50,6 +58,8 @@ class AuthController extends Controller
         // Staff accounts with an assigned operational role may use the staff console.
         $user->loadMissing(['roles.permissions']);
         if ($user->roles()->doesntExist()) {
+            app(AccountSessionService::class)->recordFailure($user, $request, 'no_staff_role', (string) $credentials['email']);
+
             return response()->json([
                 'success' => false,
                 'message' => 'Access denied. This account has no assigned staff role.',
@@ -92,7 +102,7 @@ class AuthController extends Controller
 
         $twoFactor->record($user, 'two_factor_trusted_device_login', $request);
 
-        return $this->completeStaffLogin($user, $request);
+        return $this->completeStaffLogin($user, $request, ['authentication_method' => 'trusted_device']);
     }
 
     /**
@@ -103,8 +113,17 @@ class AuthController extends Controller
     public function completeStaffLogin(User $user, Request $request, array $extra = []): JsonResponse
     {
         $user->loadMissing(['roles.permissions']);
+
+        // A blocked device is refused after the credentials have been verified,
+        // so the refusal reveals nothing to an anonymous visitor.
+        $blocked = app(AccountSessionService::class)->blockedDeviceResponse($user, $request);
+        if ($blocked !== null) {
+            return $blocked;
+        }
+
         $remember = $request->boolean('remember');
         $session = app(ApiTokenSession::class)->issue($user, 'admin-token', $remember);
+        $method = (string) ($extra['authentication_method'] ?? 'password');
 
         $response = response()->json([
             'success' => true,
@@ -115,9 +134,31 @@ class AuthController extends Controller
             ], $extra),
         ]);
 
-        return $remember
+        $response = $remember
             ? app(ApiTokenSession::class)->attachRememberCookie($response, ApiTokenSession::STAFF_COOKIE, $session['token'], $session['minutes'], $request)
             : app(ApiTokenSession::class)->clearRememberCookie($response, ApiTokenSession::STAFF_COOKIE, $request);
+
+        // Login-device recording is a risk signal, never a gate: a failure here
+        // is reported and the issued session still stands.
+        try {
+            $started = app(AccountSessionService::class)->start($user, $request, $session['access_token_id'], [
+                'method' => $method,
+                'remember' => $remember,
+                'minutes' => $session['minutes'],
+                // Every completed staff sign-in has satisfied the mandatory
+                // second factor: a trusted device, an authenticator code, the
+                // enrollment that completed the sign-in, or a passkey.
+                'mfa_satisfied' => true,
+            ]);
+
+            if ($started['issued']) {
+                $response = app(DeviceRecognitionService::class)->attachCookie($response, $started['identifier'], $request);
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
+        return $response;
     }
 
     /** @return array<string, mixed> */
@@ -211,7 +252,16 @@ class AuthController extends Controller
             ChatAgentPresence::updateOrCreate(['user_id' => $user->id], ['status' => 'offline', 'last_seen_at' => now()]);
         }
 
-        if ($user && $user->currentAccessToken()) {
+        $tokenId = app(AccountSessionService::class)->currentTokenId($request);
+        $session = $tokenId !== null
+            ? \App\Models\AccountLoginSession::query()->where('personal_access_token_id', $tokenId)->first()
+            : null;
+
+        if ($session !== null) {
+            // Revoking the session deletes the token, so the remembered cookie
+            // can no longer authenticate this browser.
+            app(AccountSessionService::class)->revoke($session, $user, null, 'signed_out_by_account', $request, false);
+        } elseif ($user?->currentAccessToken() instanceof \Laravel\Sanctum\PersonalAccessToken) {
             $user->currentAccessToken()->delete();
         }
 

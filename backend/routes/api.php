@@ -28,6 +28,18 @@ use App\Http\Controllers\Api\V1\Admin\AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\AdminRolePermissionController;
 use App\Http\Controllers\Api\V1\Admin\AdminStaffController;
 use App\Http\Controllers\Api\V1\Admin\AdminStaffSecurityController;
+use App\Http\Controllers\Api\V1\Passkey\PasskeyLoginController;
+use App\Http\Controllers\Api\V1\Passkey\PasskeySettingsController;
+use App\Http\Controllers\Api\V1\Security\AlertController as SecurityAlertController;
+use App\Http\Controllers\Api\V1\Security\ConfirmationController as SecurityConfirmationController;
+use App\Http\Controllers\Api\V1\Security\DeviceController as SecurityDeviceController;
+use App\Http\Controllers\Api\V1\Security\LoginEventController as SecurityLoginEventController;
+use App\Http\Controllers\Api\V1\Security\SessionController as SecuritySessionController;
+use App\Http\Controllers\Api\V1\Admin\Security\AlertController as AdminSecurityAlertController;
+use App\Http\Controllers\Api\V1\Admin\Security\BlockedDeviceController as AdminSecurityBlockedDeviceController;
+use App\Http\Controllers\Api\V1\Admin\Security\DeviceController as AdminSecurityDeviceController;
+use App\Http\Controllers\Api\V1\Admin\Security\LoginActivityController as AdminSecurityLoginActivityController;
+use App\Http\Controllers\Api\V1\Admin\Security\SessionController as AdminSecuritySessionController;
 use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorLoginController;
 use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorSettingsController;
 use App\Http\Controllers\Api\V1\Admin\AdminTableQrController;
@@ -170,6 +182,12 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/2fa/verify', [TwoFactorLoginController::class, 'verifyStaff'])->middleware('throttle:two-factor');
     Route::post('/customers/login/two-factor', [TwoFactorLoginController::class, 'verifyCustomer'])->middleware('throttle:two-factor');
 
+    // Passkeys (FIDO2/WebAuthn). The options endpoint issues a single-use
+    // challenge; only an assertion verified on the backend can issue a session.
+    // No identifier is required for a discoverable passkey.
+    Route::post('/auth/passkeys/authentication/options', [PasskeyLoginController::class, 'options'])->middleware('throttle:passkey');
+    Route::post('/auth/passkeys/authentication/verify', [PasskeyLoginController::class, 'verify'])->middleware('throttle:passkey');
+
     // Authenticated user endpoint (Preserved from Phase 1)
     Route::get('/user', function (Request $request) {
         return $request->user();
@@ -217,6 +235,28 @@ Route::prefix('v1')->group(function () {
         Route::get('/security/two-factor/devices', [TwoFactorSettingsController::class, 'devices']);
         Route::delete('/security/two-factor/devices/{device}', [TwoFactorSettingsController::class, 'revokeDevice'])->whereNumber('device')->middleware('throttle:20,1');
         Route::get('/security/events', [TwoFactorSettingsController::class, 'events']);
+        // Passkey management (customer self-service).
+        Route::get('/security/passkeys', [PasskeySettingsController::class, 'index']);
+        Route::post('/security/passkeys/options', [PasskeySettingsController::class, 'options'])->middleware('throttle:6,1');
+        Route::post('/security/passkeys', [PasskeySettingsController::class, 'store'])->middleware('throttle:10,1');
+        Route::patch('/security/passkeys/{passkey}', [PasskeySettingsController::class, 'update'])->middleware('throttle:20,1');
+        Route::delete('/security/passkeys/{passkey}', [PasskeySettingsController::class, 'destroy'])->middleware('throttle:10,1');
+        Route::delete('/security/passkeys', [PasskeySettingsController::class, 'destroyAll'])->middleware('throttle:6,1');
+        // Login devices, active sessions, login history and security alerts.
+        // Every endpoint is scoped to the signed-in customer by the controller.
+        Route::get('/security/devices', [SecurityDeviceController::class, 'index']);
+        Route::get('/security/devices/{device}', [SecurityDeviceController::class, 'show'])->whereNumber('device');
+        Route::patch('/security/devices/{device}', [SecurityDeviceController::class, 'update'])->whereNumber('device')->middleware('throttle:30,1');
+        Route::post('/security/devices/{device}/block', [SecurityDeviceController::class, 'block'])->whereNumber('device')->middleware('throttle:10,1');
+        Route::post('/security/devices/{device}/unblock', [SecurityDeviceController::class, 'unblock'])->whereNumber('device')->middleware('throttle:10,1');
+        Route::get('/security/sessions', [SecuritySessionController::class, 'index']);
+        Route::delete('/security/sessions/{session}', [SecuritySessionController::class, 'destroy'])->whereNumber('session')->middleware('throttle:30,1');
+        Route::post('/security/sessions/revoke-others', [SecuritySessionController::class, 'revokeOthers'])->middleware('throttle:10,1');
+        Route::post('/security/sessions/revoke-all', [SecuritySessionController::class, 'revokeAll'])->middleware('throttle:10,1');
+        Route::get('/security/login-events', [SecurityLoginEventController::class, 'index']);
+        Route::get('/security/login-events/{event}', [SecurityLoginEventController::class, 'show'])->whereNumber('event');
+        Route::get('/security/alerts', [SecurityAlertController::class, 'index']);
+        Route::post('/security/alerts/{alert}/acknowledge', [SecurityAlertController::class, 'acknowledge'])->whereNumber('alert')->middleware('throttle:60,1');
         Route::get('/profile', [CustomerController::class, 'profile']);
         Route::patch('/profile', [CustomerController::class, 'updateProfile']);
         // Customer-only password policy (minimum 10, confirmed) and avatar media.
@@ -441,6 +481,12 @@ Route::prefix('v1')->group(function () {
     // Public website content & branding
     Route::get('/content', [PublicContentController::class, 'index']);
 
+    // Public "was this you?" confirmation page. The single-use, time-limited
+    // token in the email link is validated on the backend; redeeming it never
+    // creates an authenticated session.
+    Route::get('/security/confirmations/{publicId}', [SecurityConfirmationController::class, 'show'])->middleware('throttle:30,1');
+    Route::post('/security/confirmations/{publicId}', [SecurityConfirmationController::class, 'act'])->middleware('throttle:10,1');
+
     // Authenticated & Role/Permission Protected Endpoints. Staff accounts that
     // have not completed authenticator enrollment are restricted to the
     // enrollment, session and sign-out endpoints until they do.
@@ -468,6 +514,31 @@ Route::prefix('v1')->group(function () {
         Route::get('/auth/two-factor/devices', [TwoFactorSettingsController::class, 'devices']);
         Route::delete('/auth/two-factor/devices/{device}', [TwoFactorSettingsController::class, 'revokeDevice'])->whereNumber('device')->middleware('throttle:20,1');
         Route::get('/auth/security/events', [TwoFactorSettingsController::class, 'events']);
+
+        // Passkey management (staff self-service). Registration and revocation
+        // require the account password plus the existing second factor.
+        Route::get('/auth/passkeys', [PasskeySettingsController::class, 'index']);
+        Route::post('/auth/passkeys/options', [PasskeySettingsController::class, 'options'])->middleware('throttle:6,1');
+        Route::post('/auth/passkeys', [PasskeySettingsController::class, 'store'])->middleware('throttle:10,1');
+        Route::patch('/auth/passkeys/{passkey}', [PasskeySettingsController::class, 'update'])->middleware('throttle:20,1');
+        Route::delete('/auth/passkeys/{passkey}', [PasskeySettingsController::class, 'destroy'])->middleware('throttle:10,1');
+        Route::delete('/auth/passkeys', [PasskeySettingsController::class, 'destroyAll'])->middleware('throttle:6,1');
+
+        // Login devices, active sessions, login history and security alerts for
+        // the signed-in staff account. Scoped to that account by the controller.
+        Route::get('/auth/security/devices', [SecurityDeviceController::class, 'index']);
+        Route::get('/auth/security/devices/{device}', [SecurityDeviceController::class, 'show'])->whereNumber('device');
+        Route::patch('/auth/security/devices/{device}', [SecurityDeviceController::class, 'update'])->whereNumber('device')->middleware('throttle:30,1');
+        Route::post('/auth/security/devices/{device}/block', [SecurityDeviceController::class, 'block'])->whereNumber('device')->middleware('throttle:10,1');
+        Route::post('/auth/security/devices/{device}/unblock', [SecurityDeviceController::class, 'unblock'])->whereNumber('device')->middleware('throttle:10,1');
+        Route::get('/auth/security/sessions', [SecuritySessionController::class, 'index']);
+        Route::delete('/auth/security/sessions/{session}', [SecuritySessionController::class, 'destroy'])->whereNumber('session')->middleware('throttle:30,1');
+        Route::post('/auth/security/sessions/revoke-others', [SecuritySessionController::class, 'revokeOthers'])->middleware('throttle:10,1');
+        Route::post('/auth/security/sessions/revoke-all', [SecuritySessionController::class, 'revokeAll'])->middleware('throttle:10,1');
+        Route::get('/auth/security/login-events', [SecurityLoginEventController::class, 'index']);
+        Route::get('/auth/security/login-events/{event}', [SecurityLoginEventController::class, 'show'])->whereNumber('event');
+        Route::get('/auth/security/alerts', [SecurityAlertController::class, 'index']);
+        Route::post('/auth/security/alerts/{alert}/acknowledge', [SecurityAlertController::class, 'acknowledge'])->whereNumber('alert')->middleware('throttle:60,1');
 
         // Staff notification centre. Every endpoint is scoped to the signed-in
         // recipient by the controller; a staff member can never read or delete
@@ -1526,6 +1597,36 @@ Route::prefix('v1')->group(function () {
         // Phase 9: Administrative Audit Trail
         Route::get('/admin/audit-logs', [AdminAuditLogController::class, 'index'])
             ->middleware('permission:audit.view,staff.manage');
+
+        // Security monitoring. Every endpoint carries its own granular
+        // permission: ordinary administrators are not granted these by default,
+        // and raw IP addresses require the explicit sensitive permission.
+        Route::prefix('admin/security')->group(function () {
+            Route::get('/login-activity', [AdminSecurityLoginActivityController::class, 'index'])
+                ->middleware('permission:security.login_activity.view');
+            Route::get('/login-activity/{event}', [AdminSecurityLoginActivityController::class, 'show'])
+                ->whereNumber('event')->middleware('permission:security.login_activity.view');
+
+            Route::get('/sessions', [AdminSecuritySessionController::class, 'index'])
+                ->middleware('permission:security.active_sessions.view');
+            Route::delete('/sessions/{session}', [AdminSecuritySessionController::class, 'destroy'])
+                ->whereNumber('session')
+                ->middleware(['permission:security.sessions.revoke', 'throttle:30,1']);
+
+            Route::get('/devices', [AdminSecurityDeviceController::class, 'index'])
+                ->middleware('permission:security.devices.view');
+            Route::get('/devices/{device}', [AdminSecurityDeviceController::class, 'show'])
+                ->whereNumber('device')->middleware('permission:security.devices.view');
+
+            Route::get('/alerts', [AdminSecurityAlertController::class, 'index'])
+                ->middleware('permission:security.alerts.view');
+            Route::post('/alerts/{alert}/review', [AdminSecurityAlertController::class, 'review'])
+                ->whereNumber('alert')
+                ->middleware(['permission:security.alerts.manage', 'throttle:30,1']);
+
+            Route::get('/blocked-devices', [AdminSecurityBlockedDeviceController::class, 'index'])
+                ->middleware('permission:security.devices.view');
+        });
 
         // Phase 19: management reporting. Every endpoint carries its own
         // granular reporting permission. Exports require the report permission

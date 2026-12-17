@@ -258,9 +258,21 @@ class CateringRequestService
             ])->save();
 
             $this->recordEvent($catering, 'customer', $customer, 'claimed', $catering->status, $catering->status, $request);
-            $token = app(ApiTokenSession::class)->issue($customer, 'customer-session', false)['token'];
+            $issued = app(ApiTokenSession::class)->issue($customer, 'customer-session', false);
 
-            return ['customer' => $customer, 'token' => $token];
+            // A claimed catering request creates a customer session, so it is
+            // recorded as a sign-in like any other. Recording is best effort and
+            // never blocks the claim.
+            try {
+                app(\App\Services\Security\AccountSessionService::class)->start($customer, $request, $issued['access_token_id'], [
+                    'method' => 'registration',
+                    'minutes' => $issued['minutes'],
+                ]);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+
+            return ['customer' => $customer, 'token' => $issued['token']];
         });
     }
 

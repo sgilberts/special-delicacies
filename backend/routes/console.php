@@ -11,6 +11,10 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+// Login-security retention. Runs daily and applies the documented policy in
+// config/login-security.php; open security incidents are always preserved.
+Schedule::command('security:prune-login-data')->dailyAt('03:15');
+
 /**
  * Rotate compromised credentials for test/dev staff accounts and Reverb application secret.
  * Sensitive values are never displayed in stdout or logs.
