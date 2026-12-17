@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\CustomerAuditLog;
 use App\Models\Order;
 use App\Models\Organisation;
+use App\Models\TwoFactorChallenge;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,6 +20,7 @@ use App\Services\CompatiblePasswordHasher;
 use App\Services\CustomerAccountBroadcaster;
 use App\Services\GhanaPhoneNumber;
 use App\Services\OrganisationOrderService;
+use App\Services\TwoFactor\TwoFactorService;
 use Symfony\Component\HttpFoundation\Response;
 
 class CustomerController extends Controller
@@ -113,12 +115,46 @@ class CustomerController extends Controller
             return response()->json(['success' => false, 'message' => 'This customer account is deactivated.'], 403);
         }
 
+        // Customers who enrolled in two-factor authentication must pass the
+        // second factor (or present a trusted device that already did) before a
+        // session token is issued. No account data is returned before then.
+        $twoFactor = app(TwoFactorService::class);
+
+        if ($twoFactor->isEnabled($customer) && $twoFactor->matchingTrustedDevice($customer, $request) === null) {
+            $challenge = $twoFactor->createChallenge($customer, TwoFactorChallenge::PURPOSE_LOGIN, $request);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Enter the current code from your authenticator app to finish signing in.',
+                'data' => [
+                    'two_factor_required' => true,
+                    'methods' => ['authenticator', 'recovery_code'],
+                    'challenge' => $challenge,
+                ],
+            ]);
+        }
+
+        if ($twoFactor->isEnabled($customer)) {
+            $twoFactor->record($customer, 'two_factor_trusted_device_login', $request);
+        }
+
+        return $this->completeCustomerLogin($customer, $request);
+    }
+
+    /**
+     * Issue the customer session once every required factor has passed. Shared
+     * by the password step, the second-factor step and trusted-device sign-in.
+     */
+    public function completeCustomerLogin(Customer $customer, Request $request, array $extra = []): JsonResponse
+    {
         $remember = $request->boolean('remember');
         $session = app(ApiTokenSession::class)->issue($customer, 'customer-session', $remember);
-        $response = response()->json(['success' => true, 'message' => 'Authenticated successfully.', 'data' => [
+
+        $response = response()->json(['success' => true, 'message' => 'Authenticated successfully.', 'data' => array_merge([
             'token' => $remember ? null : $session['token'],
             'customer' => $this->customerData($customer),
-        ]]);
+        ], $extra)]);
+
         return $remember
             ? app(ApiTokenSession::class)->attachRememberCookie($response, ApiTokenSession::CUSTOMER_COOKIE, $session['token'], $session['minutes'], $request)
             : app(ApiTokenSession::class)->clearRememberCookie($response, ApiTokenSession::CUSTOMER_COOKIE, $request);
@@ -284,8 +320,10 @@ class CustomerController extends Controller
 
         DB::transaction(function () use ($customer, $request, $values): void {
             $customer->forceFill(['password' => Hash::make($values['password'])])->save();
-            // Any token issued before the password change is no longer trusted.
+            // Any token issued before the password change is no longer trusted,
+            // and remembered browsers must re-verify the second factor.
             $customer->tokens()->delete();
+            app(TwoFactorService::class)->revokeAllDevices($customer);
             $this->audit($request, $customer, 'password_changed', ['password']);
         });
 
@@ -349,7 +387,7 @@ class CustomerController extends Controller
         return app(ApiTokenSession::class)->clearRememberCookie(response()->json(['success' => true, 'message' => 'Logged out successfully.']), ApiTokenSession::CUSTOMER_COOKIE, $request);
     }
 
-    private function customerData(Customer $customer): array
+    public function customerData(Customer $customer): array
     {
         return [
             'id' => $customer->id,
@@ -360,6 +398,7 @@ class CustomerController extends Controller
             'phone_verified_at' => $customer->phone_verified_at,
             'profile_photo_url' => $customer->profilePhotoUrl(),
             'is_active' => $customer->is_active,
+            'two_factor_enabled' => $customer->hasEnabledTwoFactor(),
             'created_at' => $customer->created_at,
             'updated_at' => $customer->updated_at,
         ];

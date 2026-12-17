@@ -28,6 +28,7 @@ const AdminSeatingAreasPage = lazy(() => import("@/pages/admin/AdminSeatingAreas
 import AdminLayout from "@/components/admin/AdminLayout";
 import { ProtectedRoute } from "@/components/admin/ProtectedRoute";
 const AdminLoginPage = lazy(() => import("@/pages/admin/AdminLoginPage"));
+const AdminTwoFactorPage = lazy(() => import("@/pages/admin/AdminTwoFactorPage"));
 const AdminMenuOverviewPage = lazy(() => import("@/pages/admin/AdminMenuOverviewPage"));
 const AdminCategoriesPage = lazy(() => import("@/pages/admin/AdminCategoriesPage"));
 const AdminMenuItemsPage = lazy(() => import("@/pages/admin/AdminMenuItemsPage"));
@@ -231,6 +232,7 @@ function App() {
 
       {/* Admin Authentication */}
       <Route path="/admin/login" element={<AdminLoginPage />} />
+      <Route path="/admin/2fa" element={<AdminTwoFactorPage />} />
       <Route path="/admin/password/forgot" element={<PasswordRecoveryPage accountType="staff" />} />
       <Route path="/admin/password/reset" element={<PasswordRecoveryPage accountType="staff" />} />
 

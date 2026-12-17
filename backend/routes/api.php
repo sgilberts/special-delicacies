@@ -27,6 +27,9 @@ use App\Http\Controllers\Api\V1\Admin\AdminDashboardController;
 use App\Http\Controllers\Api\V1\Admin\AdminOrderController;
 use App\Http\Controllers\Api\V1\Admin\AdminRolePermissionController;
 use App\Http\Controllers\Api\V1\Admin\AdminStaffController;
+use App\Http\Controllers\Api\V1\Admin\AdminStaffSecurityController;
+use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorLoginController;
+use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorSettingsController;
 use App\Http\Controllers\Api\V1\Admin\AdminTableQrController;
 use App\Http\Controllers\Api\V1\Admin\AdminEmailPreviewController;
 use App\Http\Controllers\Api\V1\Admin\AdminWebsiteContentController;
@@ -159,6 +162,14 @@ Route::prefix('v1')->group(function () {
     Route::post('/auth/password/email-code/reset', [PasswordRecoveryController::class, 'resetStaffEmailCode'])->middleware('throttle:10,1');
     Route::post('/customers/password/email-code/reset', [PasswordRecoveryController::class, 'resetCustomerEmailCode'])->middleware('throttle:10,1');
 
+    // Two-factor authentication. Each request carries the opaque, single-purpose
+    // challenge token that was created only after the password was verified; no
+    // Sanctum session exists until the authenticator or recovery code is accepted.
+    Route::post('/auth/2fa/enrollment/provision', [TwoFactorLoginController::class, 'provisionStaffEnrollment'])->middleware('throttle:10,1');
+    Route::post('/auth/2fa/enrollment/confirm', [TwoFactorLoginController::class, 'confirmStaffEnrollment'])->middleware('throttle:two-factor');
+    Route::post('/auth/2fa/verify', [TwoFactorLoginController::class, 'verifyStaff'])->middleware('throttle:two-factor');
+    Route::post('/customers/login/two-factor', [TwoFactorLoginController::class, 'verifyCustomer'])->middleware('throttle:two-factor');
+
     // Authenticated user endpoint (Preserved from Phase 1)
     Route::get('/user', function (Request $request) {
         return $request->user();
@@ -197,6 +208,15 @@ Route::prefix('v1')->group(function () {
     Route::post('/payments/{provider}/webhook', [PaymentController::class, 'providerWebhook'])->middleware('throttle:120,1');
 
     Route::middleware(['auth:sanctum', EnsureCustomerAccount::class])->prefix('customer')->group(function () {
+        // Two-factor account security (customer self-service).
+        Route::get('/security/two-factor', [TwoFactorSettingsController::class, 'status']);
+        Route::post('/security/two-factor/start', [TwoFactorSettingsController::class, 'start'])->middleware('throttle:6,1');
+        Route::post('/security/two-factor/confirm', [TwoFactorSettingsController::class, 'confirm'])->middleware('throttle:6,1');
+        Route::post('/security/two-factor/recovery-codes', [TwoFactorSettingsController::class, 'regenerateRecoveryCodes'])->middleware('throttle:6,1');
+        Route::post('/security/two-factor/disable', [TwoFactorSettingsController::class, 'disable'])->middleware('throttle:6,1');
+        Route::get('/security/two-factor/devices', [TwoFactorSettingsController::class, 'devices']);
+        Route::delete('/security/two-factor/devices/{device}', [TwoFactorSettingsController::class, 'revokeDevice'])->whereNumber('device')->middleware('throttle:20,1');
+        Route::get('/security/events', [TwoFactorSettingsController::class, 'events']);
         Route::get('/profile', [CustomerController::class, 'profile']);
         Route::patch('/profile', [CustomerController::class, 'updateProfile']);
         // Customer-only password policy (minimum 10, confirmed) and avatar media.
@@ -421,8 +441,10 @@ Route::prefix('v1')->group(function () {
     // Public website content & branding
     Route::get('/content', [PublicContentController::class, 'index']);
 
-    // Authenticated & Role/Permission Protected Endpoints
-    Route::middleware(['auth:sanctum', EnsureStaffAccount::class])->group(function () {
+    // Authenticated & Role/Permission Protected Endpoints. Staff accounts that
+    // have not completed authenticator enrollment are restricted to the
+    // enrollment, session and sign-out endpoints until they do.
+    Route::middleware(['auth:sanctum', EnsureStaffAccount::class, \App\Http\Middleware\EnsureStaffTwoFactorEnrolled::class])->group(function () {
         Route::post('/admin/deployment-actions/{action}', [DeploymentActionController::class, 'run'])
             ->where('action', 'optimize-clear|storage-link|migrate|seed')
             ->middleware('throttle:3,1');
@@ -435,6 +457,17 @@ Route::prefix('v1')->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
         Route::post('/auth/profile', [AuthController::class, 'updateProfile']);
+
+        // Two-factor account security (staff self-service). These endpoints stay
+        // reachable while enrollment is incomplete so the account can finish it.
+        Route::get('/auth/two-factor', [TwoFactorSettingsController::class, 'status']);
+        Route::post('/auth/two-factor/start', [TwoFactorSettingsController::class, 'start'])->middleware('throttle:6,1');
+        Route::post('/auth/two-factor/confirm', [TwoFactorSettingsController::class, 'confirm'])->middleware('throttle:6,1');
+        Route::post('/auth/two-factor/recovery-codes', [TwoFactorSettingsController::class, 'regenerateRecoveryCodes'])->middleware('throttle:6,1');
+        Route::post('/auth/two-factor/disable', [TwoFactorSettingsController::class, 'disable'])->middleware('throttle:6,1');
+        Route::get('/auth/two-factor/devices', [TwoFactorSettingsController::class, 'devices']);
+        Route::delete('/auth/two-factor/devices/{device}', [TwoFactorSettingsController::class, 'revokeDevice'])->whereNumber('device')->middleware('throttle:20,1');
+        Route::get('/auth/security/events', [TwoFactorSettingsController::class, 'events']);
 
         // Staff notification centre. Every endpoint is scoped to the signed-in
         // recipient by the controller; a staff member can never read or delete
@@ -1005,6 +1038,12 @@ Route::prefix('v1')->group(function () {
                 ->middleware('permission:staff.manage');
             Route::post('/{id}/reset-password', [AdminStaffController::class, 'resetPassword'])
                 ->middleware(['permission:staff.manage', 'throttle:10,1']);
+            // Authorized, audited recovery for a lost authenticator. The secret
+            // and recovery codes are never readable through these endpoints.
+            Route::get('/{id}/two-factor', [AdminStaffSecurityController::class, 'show'])
+                ->whereNumber('id')->middleware('permission:staff.manage');
+            Route::post('/{id}/two-factor/reset', [AdminStaffSecurityController::class, 'reset'])
+                ->whereNumber('id')->middleware(['permission:staff.manage', 'throttle:6,1']);
         });
 
         // Phase 9: Role & Permission Management

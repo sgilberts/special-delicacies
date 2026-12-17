@@ -11,10 +11,12 @@ use App\Models\OrganisationMembershipPermission;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\InteractsWithTwoFactor;
 use Tests\TestCase;
 
 class RbacTest extends TestCase
 {
+    use InteractsWithTwoFactor;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -126,10 +128,7 @@ class RbacTest extends TestCase
         $this->assertTrue($user->hasAnyPermission(['commercial_documents.view']));
         $this->assertSame($expected, $user->effectivePermissionSlugs());
 
-        $login = $this->postJson('/api/v1/auth/login', [
-            'email' => $user->email,
-            'password' => 'password',
-        ])->assertOk()
+        $login = $this->loginStaff($user, 'password')->assertOk()
             ->assertJsonPath('data.user.roles.0', 'super-admin')
             ->json('data.user.permissions');
 
@@ -188,9 +187,7 @@ class RbacTest extends TestCase
         $user = User::factory()->create();
         $user->roles()->attach(Role::where('slug', 'admin')->firstOrFail());
 
-        $login = $this->postJson('/api/v1/auth/login', [
-            'email' => $user->email,
-            'password' => 'password',
+        $login = $this->loginStaff($user, 'password', [
             'roles' => ['super-admin'],
             'permissions' => ['financials.allocations.manage', 'financials.allocations.reverse'],
         ])->assertOk()

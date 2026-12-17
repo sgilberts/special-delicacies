@@ -26,6 +26,7 @@ import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
 import CopyButton from "@/components/ui/CopyButton";
 import { MotionCard, MotionPage } from "@/components/ui/MotionPrimitives";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
+import TwoFactorSecurityPanel from "@/components/account/TwoFactorSecurityPanel";
 import ChangePasswordPanel from "@/components/account/ChangePasswordPanel";
 import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
 import CustomerAvatar from "@/components/customer/CustomerAvatar";
@@ -320,6 +321,7 @@ export default function CustomerAccountPage() {
             phoneVerifiedAt={profile?.phone_verified_at}
             onVerified={() => { void profileState.refresh(); }}
           />
+          <TwoFactorSecurityPanel accountType="customer" />
         </div>
 
         <div>

@@ -69,6 +69,22 @@ class AppServiceProvider extends ServiceProvider
 
         // Password recovery is limited per account identifier and IP so neither
         // a single account nor a single client can be used to spray requests.
+        // Two-factor verification is limited per pending challenge and IP, so a
+        // single account's brute-force attempts are throttled without locking
+        // out unrelated users who share the same address.
+        RateLimiter::for('two-factor', function (Request $request) {
+            $challenge = (string) ($request->input('challenge_id') ?? '');
+
+            return Limit::perMinute(8)
+                ->by($challenge.'|'.$request->ip())
+                ->response(function () {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Too many verification attempts. Please wait a minute before trying again.',
+                    ], 429);
+                });
+        });
+
         RateLimiter::for('password-recovery', function (Request $request) {
             $identifier = strtolower((string) ($request->input('email') ?? $request->input('phone') ?? ''));
 

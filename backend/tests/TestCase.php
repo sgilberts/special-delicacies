@@ -76,6 +76,30 @@ abstract class TestCase extends BaseTestCase
         return $app;
     }
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Staff access now requires a completed authenticator enrollment. Feature
+        // tests create staff accounts and sign them in directly, so model that
+        // precondition here: every staff account created during a test starts
+        // with a confirmed enrollment. The middleware itself is unchanged, and
+        // tests that need the unenrolled state delete the setting explicitly.
+        \App\Models\User::created(function (\App\Models\User $user): void {
+            if ($user->twoFactorSetting()->exists()) {
+                return;
+            }
+
+            \App\Models\TwoFactorSetting::query()->create([
+                'authenticatable_type' => $user->getMorphClass(),
+                'authenticatable_id' => $user->getKey(),
+                'secret' => (new \PragmaRX\Google2FA\Google2FA)->generateSecretKey(32),
+                'confirmed_at' => now(),
+                'last_used_at' => now(),
+            ]);
+        });
+    }
+
     /**
      * Second line of defence: run the guard again immediately before any
      * destructive trait setup (RefreshDatabase, migrations or seeds).

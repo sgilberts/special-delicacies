@@ -10,10 +10,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Http\Middleware\ResolveRememberedApiToken;
 use App\Services\ApiTokenSession;
 use Illuminate\Http\Request;
+use Tests\Concerns\InteractsWithTwoFactor;
 use Tests\TestCase;
 
 class RememberMeAuthenticationTest extends TestCase
 {
+    use InteractsWithTwoFactor;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -27,7 +29,7 @@ class RememberMeAuthenticationTest extends TestCase
         $user = User::factory()->create(['email' => 'remember@example.test', 'password' => bcrypt('correct horse battery')]);
         $user->roles()->attach(Role::where('slug', 'super-admin')->firstOrFail());
 
-        $login = $this->postJson('/api/v1/auth/login', ['email' => $user->email, 'password' => 'correct horse battery', 'remember' => true])->assertOk();
+        $login = $this->loginStaff($user, 'correct horse battery', ['remember' => true])->assertOk();
         $cookie = $login->getCookie('sd_staff_remember', false);
         $this->assertNotNull($cookie);
         $this->assertTrue($cookie->isHttpOnly());
@@ -70,7 +72,7 @@ class RememberMeAuthenticationTest extends TestCase
         $user = User::factory()->create(['email' => 'session@example.test', 'password' => bcrypt('correct horse battery')]);
         $user->roles()->attach(Role::where('slug', 'super-admin')->firstOrFail());
 
-        $response = $this->postJson('/api/v1/auth/login', ['email' => $user->email, 'password' => 'correct horse battery', 'remember' => false])->assertOk();
+        $response = $this->loginStaff($user, 'correct horse battery', ['remember' => false])->assertOk();
         $this->assertNotEmpty($response->json('data.token'));
         $token = $user->tokens()->latest('id')->firstOrFail();
         $this->assertTrue($token->expires_at->isFuture());
@@ -82,7 +84,7 @@ class RememberMeAuthenticationTest extends TestCase
         $user = User::factory()->create(['email' => 'stack@example.test', 'password' => bcrypt('correct horse battery')]);
         $user->roles()->attach(Role::where('slug', 'super-admin')->firstOrFail());
 
-        $login = $this->postJson('/api/v1/auth/login', ['email' => $user->email, 'password' => 'correct horse battery', 'remember' => true])->assertOk();
+        $login = $this->loginStaff($user, 'correct horse battery', ['remember' => true])->assertOk();
         $cookie = $login->getCookie(ApiTokenSession::STAFF_COOKIE, false);
         $this->assertNotNull($cookie);
 
