@@ -113,6 +113,7 @@ use App\Http\Controllers\Api\V1\Admin\RefundController;
 use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
 use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
 use App\Http\Controllers\Api\V1\Admin\DeploymentActionController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentSettingsController;
 use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringController;
 use App\Http\Controllers\Api\V1\Admin\CorporateOrganisationController as AdminCorporateOrganisationController;
 use App\Http\Controllers\Api\V1\Admin\CorporateOrderController as AdminCorporateOrderController;
@@ -492,8 +493,15 @@ Route::prefix('v1')->group(function () {
     // enrollment, session and sign-out endpoints until they do.
     Route::middleware(['auth:sanctum', EnsureStaffAccount::class, \App\Http\Middleware\EnsureStaffTwoFactorEnrolled::class])->group(function () {
         Route::post('/admin/deployment-actions/{action}', [DeploymentActionController::class, 'run'])
-            ->where('action', 'optimize-clear|storage-link|migrate|seed')
+            ->where('action', 'optimize-clear|storage-link|migrate|migrate-plain|seed')
             ->middleware('throttle:3,1');
+
+        // Backend hosting URLs (APP_URL, CORS and Sanctum domains) shown on the
+        // deployment control panel.
+        Route::get('/admin/deployment-settings', [DeploymentSettingsController::class, 'show'])
+            ->middleware('throttle:30,1');
+        Route::put('/admin/deployment-settings', [DeploymentSettingsController::class, 'update'])
+            ->middleware('throttle:10,1');
 
         Route::post('/auth/verification/email/request', [AccountVerificationController::class, 'requestStaffEmail'])->middleware('throttle:5,1');
         Route::post('/auth/verification/email/verify', [AccountVerificationController::class, 'verifyStaffEmail'])->middleware('throttle:10,1');

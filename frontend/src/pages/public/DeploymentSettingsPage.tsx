@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, ExternalLink, Globe2, RotateCcw, Save, Settings2, Wifi, Wrench } from "lucide-react";
 import api from "@/lib/api";
@@ -15,8 +15,17 @@ const artisanActions = [
   { key: "optimize-clear", label: "Optimize clear", command: "php artisan optimize:clear", confirmation: "CLEAR CACHES", detail: "Clears Laravel's cached configuration, routes, events and compiled views." },
   { key: "storage-link", label: "Create storage link", command: "php artisan storage:link", confirmation: "CREATE STORAGE LINK", detail: "Creates the public/storage symlink so uploaded files can be served." },
   { key: "migrate", label: "Migrate all tables", command: "php artisan migrate --force", confirmation: "RUN MIGRATIONS", detail: "Runs pending forward migrations. It does not roll back or drop existing tables." },
+  { key: "migrate-plain", label: "Migrate (no force)", command: "php artisan migrate", confirmation: "RUN MIGRATIONS", detail: "Runs pending migrations exactly like `php artisan migrate`. Laravel blocks it in production without --force, so use it for staging or local environments." },
   { key: "seed", label: "Run all seeders", command: "php artisan db:seed --force", confirmation: "RUN ALL SEEDERS", detail: "Runs DatabaseSeeder, including role/settings and initial staff seeders. Missing starter accounts may be created with random passwords." },
 ] as const;
+
+const hostingDefaults = {
+  app_url: "https://sd-api.ihosteller.com",
+  cors_allowed_origins: "https://sd.ihosteller.com",
+  sanctum_stateful_domains: "sd.ihosteller.com,sd-api.ihosteller.com",
+};
+
+type HostingSettings = typeof hostingDefaults;
 
 export default function DeploymentSettingsPage() {
   const [baseUrl, setBaseUrl] = useState(getApiBaseUrl());
@@ -26,6 +35,46 @@ export default function DeploymentSettingsPage() {
   const [checking, setChecking] = useState(false);
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [commandResult, setCommandResult] = useState<{ kind: "success" | "error"; title: string; output: string } | null>(null);
+  const [hosting, setHosting] = useState<HostingSettings>(hostingDefaults);
+  const [savingHosting, setSavingHosting] = useState(false);
+  const [hostingStatus, setHostingStatus] = useState<{ kind: "success" | "error"; message: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .get<{ data: Partial<HostingSettings> }>("/admin/deployment-settings")
+      .then((response) => {
+        if (!cancelled) setHosting({ ...hostingDefaults, ...response.data.data });
+      })
+      .catch(() => {
+        // Signed-out visitors keep the deployment defaults until they sign in.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function saveHostingSettings() {
+    setSavingHosting(true);
+    setHostingStatus(null);
+    try {
+      const response = await api.put<{ message: string; data?: Partial<HostingSettings> }>("/admin/deployment-settings", hosting);
+      setHosting((current) => ({ ...current, ...response.data.data }));
+      setHostingStatus({ kind: "success", message: response.data.message });
+    } catch (error) {
+      const response = (error as { response?: { status?: number; data?: { message?: string; errors?: Record<string, string[]> } } }).response;
+      const firstValidationError = response?.data?.errors ? Object.values(response.data.errors)[0]?.[0] : undefined;
+      setHostingStatus({
+        kind: "error",
+        message:
+          response?.status === 401 || response?.status === 403
+            ? "Sign in with a super administrator account to update these values."
+            : firstValidationError ?? response?.data?.message ?? "Could not save the backend URLs. Check the backend connection.",
+      });
+    } finally {
+      setSavingHosting(false);
+    }
+  }
 
   async function saveAndCheck() {
     try {
@@ -195,10 +244,63 @@ export default function DeploymentSettingsPage() {
       <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 sm:p-7">
         <h2 className="text-lg font-bold">Required backend hosting settings</h2>
         <p className="mt-2 text-sm leading-6 text-[var(--color-text-secondary)]">
-          The browser setting above updates every frontend API link on this device. CORS and Laravel environment values live on the backend server and must be changed in its hosting `.env`; a web page cannot safely edit server secrets.
+          The browser setting above updates every frontend API link on this device. These hosting URLs are written to the backend server’s `.env`; saving requires a super administrator sign in, and Laravel’s cached configuration is cleared automatically.
         </p>
-        <pre className="mt-4 overflow-x-auto rounded-xl bg-[var(--color-bg-subtle,var(--color-background))] p-4 text-xs leading-6"><code>{"APP_URL=https://sd-api.ihosteller.com\nCORS_ALLOWED_ORIGINS=https://sd.ihosteller.com\nSANCTUM_STATEFUL_DOMAINS=sd.ihosteller.com,sd-api.ihosteller.com"}</code></pre>
-        <p className="mt-3 text-xs text-[var(--color-text-secondary)]">After editing the backend `.env`, clear Laravel’s cached configuration, then upload the rebuilt frontend to the frontend document root.</p>
+        <div className="mt-5 grid gap-4">
+          <label className="sd-field">
+            <span className="sd-field-label">APP_URL</span>
+            <input
+              value={hosting.app_url}
+              onChange={(event) => setHosting((current) => ({ ...current, app_url: event.target.value }))}
+              placeholder="https://sd-api.ihosteller.com"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              className="sd-input font-mono text-sm"
+            />
+          </label>
+          <label className="sd-field">
+            <span className="sd-field-label">CORS_ALLOWED_ORIGINS</span>
+            <input
+              value={hosting.cors_allowed_origins}
+              onChange={(event) => setHosting((current) => ({ ...current, cors_allowed_origins: event.target.value }))}
+              placeholder="https://sd.ihosteller.com,https://sd-api.ihosteller.com"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              className="sd-input font-mono text-sm"
+            />
+            <span className="mt-1 text-xs text-[var(--color-text-secondary)]">Comma-separated http(s) origins allowed to call the API.</span>
+          </label>
+          <label className="sd-field">
+            <span className="sd-field-label">SANCTUM_STATEFUL_DOMAINS</span>
+            <input
+              value={hosting.sanctum_stateful_domains}
+              onChange={(event) => setHosting((current) => ({ ...current, sanctum_stateful_domains: event.target.value }))}
+              placeholder="sd.ihosteller.com,sd-api.ihosteller.com"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              className="sd-input font-mono text-sm"
+            />
+            <span className="mt-1 text-xs text-[var(--color-text-secondary)]">Comma-separated host[:port] entries that share the session cookie.</span>
+          </label>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-3">
+          <button type="button" onClick={() => void saveHostingSettings()} disabled={savingHosting} className="sd-btn sd-btn--primary">
+            {savingHosting ? <Wifi size={16} className="animate-pulse" /> : <Save size={16} />}
+            {savingHosting ? "Saving…" : "Save hosting URLs"}
+          </button>
+          <button type="button" onClick={() => { setHosting(hostingDefaults); setHostingStatus(null); }} className="sd-btn sd-btn--secondary">
+            <RotateCcw size={16} /> Reset to suggested values
+          </button>
+        </div>
+        {hostingStatus && (
+          <p role="status" className={`mt-4 rounded-xl border p-4 text-sm ${hostingStatus.kind === "success" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200" : "border-rose-500/30 bg-rose-500/10 text-rose-800 dark:text-rose-200"}`}>
+            {hostingStatus.kind === "success" && <CheckCircle2 size={16} className="mr-2 inline" />}{hostingStatus.message}
+          </p>
+        )}
+        <p className="mt-3 text-xs text-[var(--color-text-secondary)]">After saving, upload the rebuilt frontend to the frontend document root.</p>
       </section>
     </main>
   );
