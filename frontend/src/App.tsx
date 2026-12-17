@@ -134,6 +134,12 @@ const CustomerMarketingPage = lazy(() => import("@/pages/customer/CustomerMarket
 const PasswordRecoveryPage = lazy(() => import("@/pages/account/PasswordRecoveryPage"));
 const NotFoundPage = lazy(() => import("@/pages/public/NotFoundPage"));
 
+// Login devices, session management and security monitoring.
+const CustomerSecurityPage = lazy(() => import("@/pages/customer/CustomerSecurityPage"));
+const AdminProfileSecurityPage = lazy(() => import("@/pages/admin/AdminProfileSecurityPage"));
+const AdminSecurityPage = lazy(() => import("@/pages/admin/AdminSecurityPage"));
+const LoginConfirmationPage = lazy(() => import("@/pages/public/LoginConfirmationPage"));
+
 // Phase 21: inventory, procurement and supplier management.
 const AdminInventoryPage = lazy(() => import("@/pages/admin/AdminInventoryPage"));
 const AdminStockItemsPage = lazy(() => import("@/pages/admin/AdminStockItemsPage"));
@@ -188,6 +194,8 @@ function App() {
         <Route path="account/organisations" element={<CustomerProtectedRoute><OrganisationsPage /></CustomerProtectedRoute>} />
         <Route path="account/organisations/:organisationId" element={<CustomerProtectedRoute><OrganisationDetailPage /></CustomerProtectedRoute>} />
         <Route path="account/addresses" element={<CustomerProtectedRoute><CustomerAddressesPage /></CustomerProtectedRoute>} />
+        {/* The customer's own login devices, sessions, history and alerts. */}
+        <Route path="account/security" element={<CustomerProtectedRoute><CustomerSecurityPage /></CustomerProtectedRoute>} />
         <Route path="account/deposits" element={<CustomerProtectedRoute><CustomerDepositsPage /></CustomerProtectedRoute>} />
         <Route path="account/notifications" element={<CustomerProtectedRoute><NotificationCentrePage /></CustomerProtectedRoute>} />
         <Route path="account/notifications/:notificationId" element={<CustomerProtectedRoute><CustomerNotificationDetailPage /></CustomerProtectedRoute>} />
@@ -229,6 +237,9 @@ function App() {
       <Route path="/account/register" element={<CustomerRegisterPage />} />
       <Route path="/account/password/forgot" element={<PasswordRecoveryPage accountType="customer" />} />
       <Route path="/account/password/reset" element={<PasswordRecoveryPage accountType="customer" />} />
+
+      {/* Public target of the single-use "was this you?" security e-mail link. */}
+      <Route path="/security/login-confirmation/:publicId" element={<LoginConfirmationPage />} />
 
       {/* Admin Authentication */}
       <Route path="/admin/login" element={<AdminLoginPage />} />
@@ -322,6 +333,25 @@ function App() {
           }
         />
         <Route path="profile" element={<AdminProfilePage />} />
+        {/* The signed-in staff member's own devices and sessions. */}
+        <Route path="profile/security" element={<AdminProfileSecurityPage />} />
+        {/* Central security monitoring. The page shows only the tabs the viewer's
+            permissions allow, and every API endpoint re-checks its own permission. */}
+        <Route
+          path="security"
+          element={
+            <ProtectedRoute
+              requiredPermissions={[
+                "security.login_activity.view",
+                "security.alerts.view",
+                "security.active_sessions.view",
+                "security.devices.view",
+              ]}
+            >
+              <AdminSecurityPage />
+            </ProtectedRoute>
+          }
+        />
         <Route path="financials" element={<AdminFinancialsPage />} />
         {/* Phase 25: financial management records, receivables, payables and controls. */}
         <Route path="financials/management" element={<ProtectedRoute requiredPermissions={["financials.categories.view", "financials.receivables.view", "financials.payables.view", "financials.credit_limits.view", "financials.credit_limits.set", "financials.cost_centres.view", "financials.operational_summary.view"]}><AdminFinancialManagementPage /></ProtectedRoute>} />

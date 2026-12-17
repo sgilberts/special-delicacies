@@ -157,6 +157,16 @@ export default function ProfileMenu() {
               <User className="h-4 w-4" aria-hidden="true" />
               My Profile
             </Link>
+            <Link
+              to="/admin/profile/security"
+              role="menuitem"
+              onClick={() => close(false)}
+              className={itemClass}
+              style={{ color: "var(--color-text)" }}
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              Login &amp; Security
+            </Link>
             {canSeeSettings && (
               <Link
                 to="/admin/settings"

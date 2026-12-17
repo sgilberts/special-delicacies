@@ -21,6 +21,7 @@ class DeploymentActionController extends Controller
             'optimize-clear' => ['optimize:clear', 'CLEAR CACHES', []],
             'storage-link' => ['storage:link', 'CREATE STORAGE LINK', []],
             'migrate' => ['migrate', 'RUN MIGRATIONS', ['--force' => true]],
+            'migrate-plain' => ['migrate', 'RUN MIGRATIONS', []],
             'seed' => ['db:seed', 'RUN ALL SEEDERS', ['--force' => true]],
             default => abort(404, 'Unknown deployment action.'),
         };
@@ -28,6 +29,17 @@ class DeploymentActionController extends Controller
         $request->validate([
             'confirmation' => ['required', 'string', 'in:'.$confirmation],
         ]);
+
+        // Plain `php artisan migrate` asks for interactive confirmation in
+        // production. An HTTP request has no console input, so Laravel would
+        // cancel it; explain that instead of surfacing "Command canceled."
+        if ($action === 'migrate-plain' && app()->environment('production')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'php artisan migrate needs --force in production. Use “Migrate all tables” or run it from the server console.',
+                'data' => ['action' => $action, 'command' => 'php artisan migrate', 'output' => ''],
+            ], 422);
+        }
 
         try {
             $exitCode = Artisan::call($command, $arguments);
