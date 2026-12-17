@@ -4,7 +4,7 @@
 **Feature:** FIDO2 / WebAuthn passkey authentication (fingerprint, face, Windows Hello, platform and external authenticators)
 **Backend:** Laravel 13 · PHP 8.4 · MySQL 8.4.11 (production), in-memory SQLite (automated tests)
 **Frontend:** React 19 + TypeScript + Tailwind CSS v4
-**Status:** Implemented, automated-test verified and browser-checked. **Not deployed. No real biometric hardware was used.**
+**Status:** Implemented, automated-test verified and browser-checked (customer **and** staff, including the Super Administrator). Final acceptance classification in §17: **CONDITIONALLY READY** — hardware biometric acceptance remains outstanding. **Not merged. Not deployed. No real biometric hardware was used.**
 
 ---
 
@@ -275,7 +275,7 @@ existing two-factor panel).
 | Customer signs in with password, opens the account security page, sees the passkey panel | Browser-checked |
 | Enrollment form ("Add a passkey", device name, password, explanation) renders | Browser-checked |
 | Desktop and mobile layouts, no horizontal overflow | Browser-checked |
-| Staff passkey panel on the staff profile page | **Not visually verified** — it uses the same component and API shape as the customer panel, which was verified; the staff page needs a signed-in staff session with TOTP |
+| Staff passkey panel on the staff profile page | **Verified in a signed-in staff session** (Super Administrator, real password + TOTP) — see §17.2 |
 | Complete a ceremony with a real platform authenticator | **Not performed** — no fingerprint, Face ID, Windows Hello or security-key hardware was available |
 
 The automated browser has the WebAuthn API but no authenticator, so it reaches the
@@ -322,3 +322,307 @@ different host will not be offered.
 - Users without a discoverable-capable device can use the identifier fallback or their password.
 - A user who loses every passkey relies on the existing password + TOTP/recovery-code recovery path; there is no passkey-specific recovery channel.
 - Re-authentication for enrollment/revocation requires the current authenticator code, so a code already used to sign in cannot be reused within the same 30-second window (existing TOTP replay protection).
+
+---
+
+# 17. Final acceptance — staff and customer browser verification, security review and classification
+
+Run on 2026-12-17 against the running development stack (nginx preview on host port 3000,
+Laravel 13 / PHP 8.4.28, MySQL **8.4.13** in the sandbox container, Vite dev server).
+
+## 17.1 Scope, preservation and safety
+
+| Item | Value |
+| --- | --- |
+| Feature branch | `passwordless-biometric-auth` (actual name, not assumed) |
+| HEAD commit | `6250448d289526583902841a48d002f32e8c82d2` (`6250448`) |
+| Working tree at the start | Clean — no modified or untracked files |
+| Passkey implementation present | Yes — `PasskeyService`, `WebAuthnService`, `PasskeyLoginController`, `PasskeySettingsController`, `WebAuthnCredential`, `WebAuthnChallenge`, `HasPasskeys`, the two tables, `PasskeySecurityPanel`, `PasskeyLoginButton`, `passkeys.ts`, three passkey test suites |
+| Repository changes made in this run | **Two test files only** (+46 lines, no product code): two new abuse tests and one extended cross-account test (§17.11) |
+| Merge / deployment | **None.** No merge into `main`, no push to a remote, no deployment, no branch switch, no reset, no stash |
+| Protected databases | **Not accessed.** `special_delicacies_db` on the developer machine / ServBay and `erm_db` were never connected to. All verification used the sandbox's isolated preview container (`app-db-1`, its own `db-data` volume) |
+| Migrations run | **None.** The additive passkey migration was already applied to the sandbox database |
+
+All acceptance fixtures created for this run were removed afterwards: passkey credentials,
+WebAuthn challenges, the temporary staff TOTP enrollment (settings, recovery codes, trusted
+devices, challenges) and the temporary customer account, together with their tokens and
+dependent rows. Baseline confirmed afterwards: `webauthn_credentials` 0, `webauthn_challenges` 0,
+`two_factor_settings` 0, `customers` 0, `users` 4. The only residue is 41 rows in the
+append-only `account_security_events` audit stream, which by design is never rewritten.
+
+## 17.2 Staff browser acceptance — VERIFIED (except the hardware ceremony)
+
+Signed in through the real staff login form (`/admin/login`) as the seeded
+`super-admin@special-delicacies.local`. The account had no confirmed authenticator, so the
+application enforced mandatory enrollment before issuing a session — the existing staff MFA
+policy was not bypassed by the passkey work. Enrollment was completed against the
+application's own `/auth/2fa/enrollment/*` endpoints, after which the staff console and
+`/admin/profile` were exercised in that authenticated session.
+
+| Check | Result |
+| --- | --- |
+| "Biometric Login & Passkeys" section loads on the staff profile | **Pass** — heading and explanation rendered, no console errors |
+| Empty state for an account with no registered passkeys | **Pass** — "No passkeys yet…", status badge "Not set up", 0 list items |
+| Existing credentials displayed accurately | **Pass** — after a credential was registered: badge "1 registered", label "Acceptance laptop", "Added Dec 17, 2026, 4:22 AM · Last used Not yet", device type line |
+| Registration form asks for the existing re-authentication | **Pass** — the form requires Device name + Current password + Authenticator code |
+| Native WebAuthn registration ceremony in this browser | **Not verified** — the browser has no platform authenticator; the UI correctly stays in its "Waiting for your device…" state and the ceremony never completes |
+| Credential associated with the signed-in staff account | **Pass** — the stored row belongs to the authenticated staff account; the account is read from the session, never from the request body |
+| Rename a passkey | **Pass** — "Passkey renamed." and the item retitled in the list and in the activity trail |
+| Revoke one passkey | **Pass** — with password + authenticator code: "That passkey can no longer sign in to this account.", item marked REMOVED, badge back to "Not set up", activity "Passkey removed" |
+| Revocation without the second factor | The UI blocks submission until the code is present; the **server-side** requirement is covered by `test_staff_revocation_requires_the_existing_second_factor` (passing) |
+| Revoke all passkeys | Interface supports it ("Remove all passkeys"); behaviour covered by `test_every_passkey_can_be_revoked_at_once` (passing) |
+| Revoked credential can no longer authenticate | **Pass (live HTTP proof)** — registered 201 → revoked 200 → sign-in attempt with the same authenticator key returned **422** with no token |
+| One staff member cannot register against another staff account | **Pass** — `test_a_staff_member_cannot_register_a_credential_for_another_staff_account` (passing) |
+| Responsive layout | **Pass** — no horizontal overflow at 375 px (`scrollWidth` 375 / `clientWidth` 375), 768 px (768/768) and desktop |
+
+## 17.3 Super Administrator acceptance — VERIFIED
+
+The staff account used for §17.2 **is** the seeded Super Administrator (`super-admin` role).
+Its passkey panel, registration requirements, rename and revocation behave exactly as for any
+staff account, and its authentication path is not weaker than the staff policy:
+`test_a_super_administrator_passkey_login_is_not_weaker_than_the_staff_policy` confirms a
+Super Administrator still completes the TOTP step after a passkey assertion (passing).
+
+## 17.4 Customer browser acceptance — panel verified, ceremony not verifiable here
+
+| Check | Result |
+| --- | --- |
+| Authenticated customer opens the passkey section | **Pass** — signed in through the real `/account/login` form, then `/account` |
+| Empty state / status | **Pass** — "No passkeys yet…", badge "Not set up", 0 items |
+| Registration form | **Pass** — asks only for Device name + Current password (no authenticator code field, because the account has no second factor) |
+| Registration requires the customer session | **Pass** — `test_unauthenticated_registration_is_rejected` (passing) |
+| Complete a passkey registration in this browser | **Not verified** — no platform authenticator in the automated browser (UI waits for the device) |
+| Credential associated with the correct customer | **Pass** — `test_an_authenticated_customer_registers_a_passkey_for_their_own_account`, `test_an_account_id_in_the_body_never_decides_credential_ownership` (passing) |
+| Rename / revoke one / revoke all | **Pass at API + test level** — `test_a_passkey_can_be_renamed`, `test_a_single_passkey_can_be_revoked_and_no_longer_authenticates`, `test_every_passkey_can_be_revoked_at_once` (passing); the staff UI equivalent was driven in the browser (§17.2) |
+| Revoked credentials rejected | **Pass** — automated test plus the live HTTP proof in §17.2 |
+| Re-authentication required for management | **Pass** — password always, plus the second factor when the account has one |
+| Customer credential cannot access staff authentication | **Pass** — `test_a_customer_passkey_cannot_authenticate_a_staff_account` (passing) |
+| Staff credential cannot access customer authentication | **Pass** — **new test** `test_a_staff_passkey_cannot_authenticate_a_customer_account` (passing) |
+| Customer A cannot view, rename or revoke Customer B's credentials | **Pass** — `test_another_account_cannot_see_or_revoke_the_credential`, **extended this run** to assert that a cross-account rename returns 404 and leaves the label unchanged |
+| Responsive layout | **Pass** — no horizontal overflow at 375 px (375/375) and desktop |
+
+The customer account used for this run was created through the public registration endpoint
+from inside the container, because that route (`throttle:5,1`) was rate-limited from the
+preview proxy's shared IP at the time. The sign-up **form's submit path is therefore not
+verified** in this run; the customer sign-in form was.
+
+## 17.5 Real-device biometric acceptance — NOT VERIFIED
+
+No physical authenticator is attached to this environment. Nothing in this report claims a
+completed fingerprint, Face ID, Touch ID, Windows Hello or security-key authentication.
+
+| Platform | Result |
+| --- | --- |
+| Android — Chrome with fingerprint / face | **NOT VERIFIED** — no device |
+| iPhone / iPad — Safari with Face ID or Touch ID | **NOT VERIFIED** — no device |
+| Windows — Windows Hello | **NOT VERIFIED** — no device |
+| macOS — Safari / Touch ID | **NOT VERIFIED** — no device |
+| External FIDO2 security key | **NOT VERIFIED** — no key |
+
+What *was* verified is everything except the sensor: real ES256 attestations and assertions
+were produced by the repository's software authenticator and accepted by the server over real
+HTTP (registration 201, revocation 200, revoked assertion 422), and the browser reaches the
+native WebAuthn call in both the login and registration paths. The device-local user
+verification itself remains untested.
+
+## 17.6 Registration security review — PASS
+
+| Control | Evidence |
+| --- | --- |
+| Requires an authenticated account | Both management route groups sit behind `auth:sanctum` + the audience middleware; `test_unauthenticated_registration_is_rejected` |
+| Challenge unpredictable | 32 bytes from `random_bytes` per ceremony (`WebAuthnService::creationOptions`) |
+| Challenge expires | `webauthn.challenge_minutes` = 5; `WebAuthnChallenge::isUsable()`; `test_registration_challenge_expires` |
+| Challenge single use | `consumed_at` set on success; `test_registration_challenge_cannot_be_reused` |
+| Challenge bound to account, guard and purpose | `resolveChallenge()` compares purpose + guard; `completeRegistration()` compares morph type/id with the session account |
+| RP ID validated | `CeremonyStepManagerFactory` + library validator against `webauthn.rp_id`; `test_registration_for_a_different_relying_party_is_rejected` |
+| Origin validated | Exact-match `allowed_origins`; `test_registration_from_a_different_origin_is_rejected` |
+| Attestation + authenticator data verified by the library | `AuthenticatorAttestationResponseValidator`; no custom cryptography anywhere |
+| User verification enforced | `USER_VERIFICATION_REQUIREMENT_REQUIRED`; `test_registration_without_user_verification_is_rejected` |
+| Credential IDs unique | Unique index on `credential_id` + explicit duplicate check; `test_duplicate_credential_registration_is_rejected` |
+| Ownership cannot be reassigned by request | Account comes from the session; user handle must match the account; `test_an_account_id_in_the_body_never_decides_credential_ownership`, `test_a_customer_cannot_register_a_credential_for_another_customer`, `test_cross_guard_credential_registration_is_rejected` |
+| Public key stored correctly, private key never seen | Only the serialised `CredentialRecord` (public key, AAGUID, transports) is persisted; `credential_record` and `user_handle` are hidden from serialisation |
+| No biometric data stored | No fingerprint/face template or image column exists anywhere in the schema |
+
+## 17.7 Authentication security review — PASS
+
+| Control | Evidence |
+| --- | --- |
+| Challenge unpredictable / expiring / single use | `random_bytes(32)`, 5-minute lifetime, `consumed_at`; `test_an_expired_authentication_challenge_is_rejected`, `test_a_replayed_authentication_challenge_is_rejected` |
+| Replayed assertion rejected | Challenge consumed after the first successful verification |
+| RP ID and origin validated | Library validators; `test_authentication_for_a_different_relying_party_is_rejected`, `test_authentication_from_a_different_origin_is_rejected` |
+| Signature verified server-side | `AuthenticatorAssertionResponseValidator` against the stored public key; `test_an_invalid_signature_is_rejected` |
+| Counter handled correctly | Library verification plus stored `signature_counter`; synced passkeys reporting a zero counter are accepted (`test_a_synced_passkey_with_a_zero_signature_counter_is_accepted`) |
+| Credential must belong to the account | Guard + user handle checks; `test_a_wrong_user_handle_is_rejected`, `test_a_credential_from_another_account_is_rejected_when_an_identifier_is_given` |
+| Account status enforced | `is_active` / archived checks before a session is issued; `test_a_deactivated_account_cannot_authenticate_with_a_passkey` |
+| No cross-guard authentication | `guard` column + `passkeyGuard()`; both directions test-covered (§17.4) |
+| No session before verification | `test_no_session_exists_before_the_assertion_is_verified`; the new invalid-second-factor test asserts no token is minted |
+
+## 17.8 Credential-management security review — PASS (one documented exception)
+
+| Control | Evidence |
+| --- | --- |
+| Credentials scoped to the authenticated account | Every query goes through `$account->passkeys()`; route-model binding resolves any credential, then ownership is re-checked and a miss returns 404 |
+| Rename cannot change ownership | Only `label` is written; cross-account rename returns 404 (test extended this run) |
+| Revoke cannot affect another account | Same scoping; `test_another_account_cannot_see_or_revoke_the_credential` |
+| Revoked credentials rejected later | `isActive()` check + live HTTP proof (422, no token) |
+| Re-authentication for registration and revocation | Password always, plus the existing second factor when the account has one |
+| **Rename does not require re-authentication** | **Finding F1** — deliberate as implemented: a label change carries no security effect and ownership is enforced. Registering and revoking are the security-relevant operations and both require password + second factor. Flagged for an owner decision, not changed (changing it would alter the approved UX/policy) |
+| Audit records identify the correct actor | `account_security_events` rows carry the acting `customer_id`/`user_id`, IP and user agent; `channel = webauthn` |
+| Notifications leak nothing sensitive | `PasskeySecurityAlertMail` receives only an event name and a device label / count |
+
+## 17.9 Session and token security review — PASS
+
+- Passkey sign-in reuses the existing `ApiTokenSession` and `completeCustomerLogin` /
+  `completeStaffLogin` paths; no parallel session mechanism was introduced.
+- Remember Me keeps its contract: HttpOnly `sd_staff_remember` / `sd_customer_remember`
+  cookie with a `null` token in the body (`test_a_remembered_passkey_sign_in_uses_the_existing_remember_cookie`).
+- Logout invalidates the passkey-issued session (`test_logout_invalidates_the_passkey_session`).
+- Customer and staff sessions stay separated (distinct guards, cookies and storage keys).
+- No private key, biometric data, challenge secret or token is written to browser storage by
+  the passkey code: `passkeys.ts` only converts base64url and calls `navigator.credentials`;
+  the credential id exposed to the UI is the opaque `public_id`, never the raw credential id.
+
+## 17.10 Configuration security review — PASS
+
+- `WEBAUTHN_RP_ID` is explicit (derived from `APP_URL` only as a documented default).
+- `WEBAUTHN_ALLOWED_ORIGINS` is an exact-match list; the library rejects anything else. No
+  wildcard is accepted anywhere.
+- Development origins come from `APP_URL` / `FRONTEND_URL`; nothing in the code turns a
+  localhost allowance into a production allowance — production must set the variables
+  explicitly (§15).
+- HTTPS is required by the platform for WebAuthn; the preview and production both serve HTTPS.
+- `WEBAUTHN_STAFF_PASSKEY_SATISFIES_MFA` and `WEBAUTHN_CUSTOMER_PASSKEY_SATISFIES_MFA`
+  default to `false`, so the approved MFA policy is unchanged.
+- No secret, private key or credential is committed to source control; the report contains none.
+
+## 17.11 Negative and abuse tests — PASS
+
+Every case below is an automated test (all passing) unless marked *live*.
+
+| Case | Coverage |
+| --- | --- |
+| Expired registration challenge | `test_registration_challenge_expires` |
+| Reused registration challenge | `test_registration_challenge_cannot_be_reused` |
+| Expired authentication challenge | `test_an_expired_authentication_challenge_is_rejected` |
+| Replayed authentication assertion | `test_a_replayed_authentication_challenge_is_rejected` |
+| Invalid signature | `test_an_invalid_signature_is_rejected` |
+| Wrong origin (both ceremonies) | `test_registration_from_a_different_origin_is_rejected`, `test_authentication_from_a_different_origin_is_rejected` |
+| Wrong relying-party ID (both) | `test_registration_for_a_different_relying_party_is_rejected`, `test_authentication_for_a_different_relying_party_is_rejected` |
+| Unknown credential | `test_an_unknown_credential_is_rejected` |
+| Revoked credential | `test_a_revoked_credential_cannot_authenticate` + *live* 422 with no token |
+| Credential belonging to another customer | `test_a_credential_from_another_account_is_rejected_when_an_identifier_is_given` |
+| Staff credential used against customer login | **added this run** — `test_a_staff_passkey_cannot_authenticate_a_customer_account` |
+| Customer credential used against staff login | `test_a_customer_passkey_cannot_authenticate_a_staff_account` |
+| Unauthorized rename | **added this run** — cross-account PATCH returns 404, label unchanged |
+| Unauthorized revocation | `test_another_account_cannot_see_or_revoke_the_credential` |
+| Missing required TOTP for staff | `test_staff_registration_requires_the_existing_second_factor`, `test_staff_revocation_requires_the_existing_second_factor` |
+| Invalid TOTP after a successful passkey assertion | **added this run** — `test_an_invalid_second_factor_after_a_verified_passkey_issues_no_session` (422, no token minted) |
+| Expired re-authentication | Not applicable by design: re-authentication is per request, not a time-limited ticket, so there is nothing that can expire |
+| Duplicate credential registration | `test_duplicate_credential_registration_is_rejected` |
+| Authentication after account deactivation | `test_a_deactivated_account_cannot_authenticate_with_a_passkey` |
+
+Failure paths never create an authenticated session: every rejection path returns a 422/403
+before the session services are called, and the new invalid-second-factor test asserts the
+token table does not grow.
+
+## 17.12 Remember Me and existing authentication regression — PASS
+
+Run together in this session: `PasskeyRegistrationTest`, `PasskeyAuthenticationTest`,
+`PasskeyManagementTest`, `TwoFactorStaffTest`, `TwoFactorCustomerTest`,
+`RememberMeAuthenticationTest` → **88 tests, 574 assertions, 0 failures** (before this run's
+three test additions), and the full suite afterwards (§17.14).
+
+Password login (customer and staff), Remember Me, TOTP challenge and enrollment,
+recovery-code paths, logout, session expiry, passkey login, passkey revocation and
+customer/staff separation are all covered by those suites and unchanged by this run.
+
+## 17.13 Responsive and UI acceptance — PASS for the states reached
+
+- Staff panel and customer panel: no horizontal overflow at 375 px, 768 px and desktop
+  (`scrollWidth` equals `clientWidth` at every width checked).
+- Controls are labelled ("Rename …", "Remove …" accessible names, field labels, heading id
+  referenced by the section's `aria-labelledby`).
+- Success and failure states are explicit: "Passkey renamed.", "That passkey can no longer
+  sign in to this account.", "No passkeys yet…", the authenticator-unavailable note, and the
+  inline validation errors from the existing form helpers.
+- No credential id, public key or user handle is shown in the UI; only the opaque `public_id`,
+  a device label and timestamps.
+- Light theme was inspected; Dark/System use the same design tokens and were not re-checked
+  in this run.
+
+## 17.14 Automated tests and build — results from this run
+
+| Command | Result |
+| --- | --- |
+| `php -d memory_limit=1024M vendor/bin/phpunit tests/Feature/PasskeyRegistrationTest.php tests/Feature/PasskeyAuthenticationTest.php tests/Feature/PasskeyManagementTest.php tests/Feature/TwoFactorStaffTest.php tests/Feature/TwoFactorCustomerTest.php tests/Feature/RememberMeAuthenticationTest.php` | **OK — 88 tests, 574 assertions**, 0 failures |
+| `php -d memory_limit=1024M vendor/bin/phpunit tests/Feature/Passkey*.php` (after the three test additions) | **51 tests, 311 assertions**, 0 failures |
+| `php -d memory_limit=1024M vendor/bin/phpunit` (full backend suite) | **1451 tests, 8818 assertions, 0 failures, 8 skipped**, 2 min 14 s |
+| `npm run lint` (frontend) | **0 errors**, 191 warnings (all pre-existing advisories) |
+| `npx tsc -b` | **exit 0** |
+| `npm run test:rbac` … `test:twofactor` (10 frontend suites) | **all exit 0** |
+| `npm run build` (TypeScript + Vite production build) | **Pass** |
+
+The 8 skipped tests are pre-existing (unrelated to passkeys) and were not skipped to obtain a
+green result. The backend suite runs on in-memory SQLite; MySQL 8.4.13 was exercised only
+through the running application (registration, listing, rename, revocation, audit writes),
+not by the PHPUnit suite.
+
+## 17.15 Findings, limitations and outstanding risks
+
+**F1 — Rename does not require re-authentication.** Registering and revoking a passkey
+require the password plus the existing second factor; renaming (a label change) does not.
+Ownership is enforced, so this is not an ownership or session risk, but it is a deviation
+from "every credential-management action requires re-authentication". Changing it would
+alter the approved UX/policy, so it is reported rather than changed — owner decision.
+
+**F2 — The staff enrollment screen provisions its setup key twice on mount** (development
+build only, React StrictMode double-invoked effect). Two `enrollment/provision` calls were
+observed in one mount, and the setup key displayed in the page did not match the key stored
+server-side, so a code computed from the displayed key is rejected. This is the **existing
+two-factor enrollment component**, not passkey code, and it does not affect production builds
+(effects are not double-invoked) — but it makes browser-driven staff enrollment unreliable in
+the dev preview. Out of scope for this passkey task; reported for a separate fix.
+
+**F3 — Consumed challenges are retained.** `webauthn_challenges` rows are marked consumed and
+expire logically, but nothing prunes them. Purely operational (table growth); the rows are
+single-use and unusable after expiry.
+
+**F4 — Hardware biometric acceptance is untested** (see §17.5). This is the blocking item for
+full acceptance.
+
+**F5 — The customer sign-up form's submit path was not exercised** because the public
+registration route was rate-limited from the preview IP (§17.4). The endpoint itself was
+verified directly.
+
+Remaining risks: a user who loses every passkey depends on the existing password + TOTP /
+recovery-code path (unchanged); synced passkeys cannot be located or verified by the server;
+the application cannot know which biometric a device used and never claims one.
+
+## 17.16 Git, database and deployment confirmation
+
+- Branch `passwordless-biometric-auth`, HEAD `6250448d289526583902841a48d002f32e8c82d2`.
+- This run changed **only** `backend/tests/Feature/PasskeyAuthenticationTest.php` and
+  `backend/tests/Feature/PasskeyManagementTest.php`. No product, configuration or migration
+  file was modified.
+- No database outside the sandbox container was accessed; no migration was run; every fixture
+  created for the run was deleted and the baseline re-verified.
+- **No merge into `main`, no deployment to production, no history rewrite.**
+
+## 17.17 Classification
+
+### CONDITIONALLY READY
+
+The implementation and every mandatory security control in §17.6–§17.10 pass, and the staff
+(including Super Administrator) and customer browser workflows are verified — including
+credential listing, rename, revocation with re-authentication, revoked-credential rejection
+over live HTTP, and preservation of the staff MFA policy.
+
+The classification is **not** READY FOR OWNER ACCEPTANCE because genuine hardware biometric
+acceptance (Android fingerprint/face, iOS Face ID/Touch ID, Windows Hello, macOS Touch ID,
+external security key) has **no supporting evidence** — no physical authenticator is attached
+to this environment — and the owner has not waived it. Two non-blocking findings (F1, F2) and
+one operational note (F3) are also outstanding.
+
+To move to **READY FOR OWNER ACCEPTANCE**: perform §17.5 on real devices (register, sign out,
+sign in with the passkey, confirm the session contract, revoke, confirm rejection), record the
+device/OS/browser for each, and decide F1.

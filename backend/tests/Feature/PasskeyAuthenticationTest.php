@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\Concerns\InteractsWithPasskeys;
 use Tests\Support\SoftwareAuthenticator;
 use Tests\TestCase;
@@ -294,6 +295,43 @@ class PasskeyAuthenticationTest extends TestCase
         $this->verifyAuthentication($authenticator, $ceremony)
             ->assertStatus(422)
             ->assertJsonValidationErrors('credential');
+    }
+
+    public function test_a_staff_passkey_cannot_authenticate_a_customer_account(): void
+    {
+        $authenticator = $this->registerStaffPasskey($this->staff);
+
+        $ceremony = $this->startAuthentication('customer');
+
+        $this->verifyAuthentication($authenticator, $ceremony)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('credential')
+            ->assertJsonMissingPath('data.token');
+    }
+
+    public function test_an_invalid_second_factor_after_a_verified_passkey_issues_no_session(): void
+    {
+        $authenticator = $this->registerStaffPasskey($this->staff);
+
+        $ceremony = $this->startAuthentication('staff');
+        $challenge = $this->verifyAuthentication($authenticator, $ceremony)
+            ->assertOk()
+            ->assertJsonPath('data.two_factor_required', true)
+            ->json('data.challenge');
+
+        $tokensBefore = DB::table('personal_access_tokens')->count();
+
+        $rejected = $this->postJson('/api/v1/auth/2fa/verify', [
+            'challenge_id' => $challenge['challenge_id'],
+            'token' => $challenge['token'],
+            'code' => '000000',
+        ])->assertStatus(422)
+            ->assertJsonPath('code', 'two_factor_invalid_code');
+
+        $rejected->assertJsonMissingPath('data.token');
+
+        // A rejected second factor never mints a session token.
+        $this->assertSame($tokensBefore, DB::table('personal_access_tokens')->count());
     }
 
     public function test_a_credential_from_another_account_is_rejected_when_an_identifier_is_given(): void

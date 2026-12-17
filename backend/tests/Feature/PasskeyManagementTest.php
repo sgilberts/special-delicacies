@@ -174,6 +174,14 @@ class PasskeyManagementTest extends TestCase
         ])->assertNotFound();
 
         $this->assertNull($passkey->fresh()->revoked_at);
+
+        // Renaming is scoped to the owner too: another account cannot retitle
+        // the credential, let alone take it over.
+        $this->asToken($otherToken)->patchJson(self::CUSTOMER_BASE.'/'.$passkey->public_id, [
+            'label' => 'Taken over',
+        ])->assertNotFound();
+
+        $this->assertNotSame('Taken over', $passkey->fresh()->label);
     }
 
     public function test_a_customer_cannot_reach_the_staff_passkey_endpoints(): void
