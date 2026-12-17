@@ -20,6 +20,8 @@ use App\Services\CompatiblePasswordHasher;
 use App\Services\CustomerAccountBroadcaster;
 use App\Services\GhanaPhoneNumber;
 use App\Services\OrganisationOrderService;
+use App\Services\Security\AccountSessionService;
+use App\Services\Security\DeviceRecognitionService;
 use App\Services\TwoFactor\TwoFactorService;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -39,7 +41,7 @@ class CustomerController extends Controller
         }
 
         try {
-            [$customer, $token] = DB::transaction(function () use ($validator, $request) {
+            [$customer, $issued] = DB::transaction(function () use ($validator, $request) {
                 $customer = Customer::create([
                     'name' => trim($validator->validated()['name']),
                     'phone' => trim($validator->validated()['phone']),
@@ -52,7 +54,7 @@ class CustomerController extends Controller
                 app(\App\Services\Crm\CustomerCategoryService::class)->assignIndividualOnCreation($customer);
 
                 $this->audit($request, $customer, 'registered', ['name', 'phone', 'email']);
-                return [$customer, app(ApiTokenSession::class)->issue($customer, 'customer-session', false)['token']];
+                return [$customer, app(ApiTokenSession::class)->issue($customer, 'customer-session', false)];
             });
         } catch (QueryException) {
             return response()->json(['success' => false, 'message' => 'An account with those contact details already exists.'], 409);
@@ -78,10 +80,25 @@ class CustomerController extends Controller
             report($exception);
         }
 
-        return response()->json(['success' => true, 'message' => 'Customer account created.', 'data' => [
-            'token' => $token,
+        $response = response()->json(['success' => true, 'message' => 'Customer account created.', 'data' => [
+            'token' => $issued['token'],
             'customer' => $this->customerData($customer),
         ]], Response::HTTP_CREATED);
+
+        try {
+            $started = app(AccountSessionService::class)->start($customer, $request, $issued['access_token_id'], [
+                'method' => 'registration',
+                'minutes' => $issued['minutes'],
+            ]);
+
+            if ($started['issued']) {
+                $response = app(DeviceRecognitionService::class)->attachCookie($response, $started['identifier'], $request);
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
+        return $response;
     }
 
     public function login(Request $request): JsonResponse
@@ -109,9 +126,15 @@ class CustomerController extends Controller
             ? Customer::where('email', $email)->first()
             : Customer::where('phone', $phone)->first();
         if (! $customer || ! app(CompatiblePasswordHasher::class)->checkAndRehash($customer, $validator->validated()['password'])) {
+            $customer
+                ? app(AccountSessionService::class)->recordFailure($customer, $request, 'invalid_password', $email !== '' ? $email : $phone)
+                : app(AccountSessionService::class)->recordUnidentifiedFailure($request, $email !== '' ? $email : $phone, 'unknown_account');
+
             return response()->json(['success' => false, 'message' => 'Invalid credentials. Check your email or telephone number and password.'], 422);
         }
         if (! $customer->is_active) {
+            app(AccountSessionService::class)->recordFailure($customer, $request, 'inactive_account', $email !== '' ? $email : $phone);
+
             return response()->json(['success' => false, 'message' => 'This customer account is deactivated.'], 403);
         }
 
@@ -147,17 +170,41 @@ class CustomerController extends Controller
      */
     public function completeCustomerLogin(Customer $customer, Request $request, array $extra = []): JsonResponse
     {
+        // A blocked device is refused after the credentials have been verified.
+        $blocked = app(AccountSessionService::class)->blockedDeviceResponse($customer, $request);
+        if ($blocked !== null) {
+            return $blocked;
+        }
+
         $remember = $request->boolean('remember');
         $session = app(ApiTokenSession::class)->issue($customer, 'customer-session', $remember);
+        $method = (string) ($extra['authentication_method'] ?? 'password');
 
         $response = response()->json(['success' => true, 'message' => 'Authenticated successfully.', 'data' => array_merge([
             'token' => $remember ? null : $session['token'],
             'customer' => $this->customerData($customer),
         ], $extra)]);
 
-        return $remember
+        $response = $remember
             ? app(ApiTokenSession::class)->attachRememberCookie($response, ApiTokenSession::CUSTOMER_COOKIE, $session['token'], $session['minutes'], $request)
             : app(ApiTokenSession::class)->clearRememberCookie($response, ApiTokenSession::CUSTOMER_COOKIE, $request);
+
+        try {
+            $started = app(AccountSessionService::class)->start($customer, $request, $session['access_token_id'], [
+                'method' => $method,
+                'remember' => $remember,
+                'minutes' => $session['minutes'],
+                'mfa_satisfied' => in_array($method, ['password_totp', 'password_recovery_code', 'passkey_totp', 'trusted_device'], true),
+            ]);
+
+            if ($started['issued']) {
+                $response = app(DeviceRecognitionService::class)->attachCookie($response, $started['identifier'], $request);
+            }
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
+        return $response;
     }
 
     public function profile(Request $request): JsonResponse
@@ -323,6 +370,12 @@ class CustomerController extends Controller
             // Any token issued before the password change is no longer trusted,
             // and remembered browsers must re-verify the second factor.
             $customer->tokens()->delete();
+            // The tokens are gone, so the tracked sessions end with them.
+            \App\Models\AccountLoginSession::query()
+                ->where('authenticatable_type', $customer->getMorphClass())
+                ->where('authenticatable_id', $customer->id)
+                ->whereNull('revoked_at')
+                ->update(['revoked_at' => now(), 'revoke_reason' => 'password_changed']);
             app(TwoFactorService::class)->revokeAllDevices($customer);
             $this->audit($request, $customer, 'password_changed', ['password']);
         });
@@ -336,6 +389,15 @@ class CustomerController extends Controller
                 'customer' => $this->customerData($customer->fresh()),
             ],
         ]);
+
+        try {
+            app(AccountSessionService::class)->start($customer->fresh(), $request, $session['access_token_id'], [
+                'method' => 'password',
+                'minutes' => $session['minutes'],
+            ]);
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
 
         return app(ApiTokenSession::class)->clearRememberCookie($response, ApiTokenSession::CUSTOMER_COOKIE, $request);
     }
@@ -383,7 +445,18 @@ class CustomerController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()?->delete();
+        $customer = $request->user();
+        $tokenId = app(AccountSessionService::class)->currentTokenId($request);
+        $session = $tokenId !== null
+            ? \App\Models\AccountLoginSession::query()->where('personal_access_token_id', $tokenId)->first()
+            : null;
+
+        if ($session !== null) {
+            app(AccountSessionService::class)->revoke($session, $customer, null, 'signed_out_by_account', $request, false);
+        } elseif ($customer->currentAccessToken() instanceof \Laravel\Sanctum\PersonalAccessToken) {
+            $customer->currentAccessToken()->delete();
+        }
+
         return app(ApiTokenSession::class)->clearRememberCookie(response()->json(['success' => true, 'message' => 'Logged out successfully.']), ApiTokenSession::CUSTOMER_COOKIE, $request);
     }
 

@@ -422,6 +422,10 @@ class RoleAndPermissionSeeder extends Seeder
                         // alert review and history are granted deliberately, never
                         // to every administrator by default.
                         && ! str_starts_with($slug, 'kitchen.')
+                        // Security monitoring, raw-IP visibility, session
+                        // revocation and device blocking are granted per role in
+                        // Roles & Permissions, never to every administrator.
+                        && ! str_starts_with($slug, 'security.')
                         && $slug !== 'reverb.monitor'
                 )),
             ],

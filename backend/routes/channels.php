@@ -234,3 +234,16 @@ Broadcast::channel('customer.account.{customerId}', function ($user, int $custom
         && $user->is_active
         && (int) $user->id === $customerId;
 });
+
+// Login-security channels. Only the account the channel names may subscribe, so
+// a device list, session list or alert never reaches another account. The
+// payload carries a resource name and a record id — never an IP or a location.
+Broadcast::channel('customer.security.{customerId}', function ($user, int $customerId) {
+    return $user instanceof \App\Models\Customer
+        && $user->is_active
+        && (int) $user->id === $customerId;
+});
+
+Broadcast::channel('staff.security.{userId}', function (User $user, int $userId) {
+    return $user->is_active && (int) $user->id === $userId;
+});

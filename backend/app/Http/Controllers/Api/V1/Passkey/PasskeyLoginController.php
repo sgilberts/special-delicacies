@@ -91,6 +91,7 @@ class PasskeyLoginController extends Controller
 
         if ($this->passkeys->customerSecondFactorStillRequired($customer)) {
             $challenge = $this->twoFactor->createChallenge($customer, TwoFactorChallenge::PURPOSE_LOGIN, $request);
+            $this->rememberPasskeyAsFirstFactor($challenge);
 
             return response()->json([
                 'success' => true,
@@ -145,6 +146,7 @@ class PasskeyLoginController extends Controller
 
         if ($this->passkeys->staffSecondFactorStillRequired($staff)) {
             $challenge = $this->twoFactor->createChallenge($staff, TwoFactorChallenge::PURPOSE_LOGIN, $request);
+            $this->rememberPasskeyAsFirstFactor($challenge);
 
             return response()->json([
                 'success' => true,
@@ -163,5 +165,25 @@ class PasskeyLoginController extends Controller
         return app(AuthController::class)->completeStaffLogin($staff, $request, [
             'authentication_method' => 'passkey',
         ]);
+    }
+
+    /**
+     * Record, server-side, that a passkey started the pending second-factor
+     * challenge, so the completed sign-in is reported as a passkey sign-in.
+     *
+     * @param  array{challenge_id?:string}  $challenge
+     */
+    private function rememberPasskeyAsFirstFactor(array $challenge): void
+    {
+        $id = (string) ($challenge['challenge_id'] ?? '');
+        if ($id === '') {
+            return;
+        }
+
+        \Illuminate\Support\Facades\Cache::put(
+            'two-factor:first-factor:'.$id,
+            'passkey',
+            now()->addMinutes(15),
+        );
     }
 }
