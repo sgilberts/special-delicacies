@@ -1,5 +1,6 @@
 @import "tailwindcss";
-@custom-variant dark (&:where([data-resolved-theme="dark"], [data-resolved-theme="dark"] *));
+/* High contrast is also a dark surface, so it takes the light-on-dark colours too. */
+@custom-variant dark (&:where([data-resolved-theme="dark"], [data-resolved-theme="dark"] *, [data-resolved-theme="high-contrast"], [data-resolved-theme="high-contrast"] *));
 @custom-variant high-contrast (&:where([data-resolved-theme="high-contrast"], [data-resolved-theme="high-contrast"] *));
 
 :root {
@@ -404,6 +405,16 @@ h1, h2, h3, h4, .font-display {
   --color-console-field: rgba(255, 255, 255, 0.06);
 
   --shadow-md: 0 8px 24px -6px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(213, 140, 99, 0.06);
+}
+[data-resolved-theme="high-contrast"] {
+  --status-pending: #ffd166;
+  --status-confirmed: #93c5fd;
+  --status-preparing: #fdba74;
+  --status-ready: #6ee7b7;
+  --status-delivery: #67e8f9;
+  --status-delivered: #5eead4;
+  --status-completed: #86efac;
+  --status-cancelled: #fda4af;
 }
 /* ============================================================
    STITCH DESIGN SYSTEM LAYER
@@ -963,6 +974,21 @@ h1, h2, h3, h4, .font-display {
 
 /* High Contrast mode structural overrides: crisp 2px borders, solid opaque
    surfaces (no backdrop-blur translucency), and high-visibility focus rings. */
+:root[data-resolved-theme="high-contrast"] :is(.text-rose-600, .text-rose-700, .text-red-600, .text-red-700) {
+  color: var(--color-danger);
+}
+:root[data-resolved-theme="high-contrast"] :is(.text-amber-600, .text-amber-700) {
+  color: var(--color-warning);
+}
+:root[data-resolved-theme="high-contrast"] :is(.text-emerald-600, .text-emerald-700) {
+  color: var(--color-success);
+}
+
+:root[data-resolved-theme="high-contrast"] :is(.bg-\[var\(--color-accent\)\], .bg-\[var\(--brand-copper\)\]).text-white {
+  background-color: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
 :root[data-resolved-theme="high-contrast"] .sd-card,
 :root[data-resolved-theme="high-contrast"] .sd-panel,
 :root[data-resolved-theme="high-contrast"] .sd-inset,

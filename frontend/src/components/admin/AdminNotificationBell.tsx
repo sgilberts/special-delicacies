@@ -58,6 +58,8 @@ export default function AdminNotificationBell() {
   useEffect(() => {
     if (!user?.id) return;
     const channel = echo.private(`staff.notifications.${user.id}`);
+    // Also runs when the socket reconnects: events sent meanwhile are not replayed.
+    channel.subscribed(() => void load());
     channel.listen(".staff.notification.created", () => void load());
     channel.listen(".staff.notification.deleted", () => void load());
     return () => {
@@ -140,7 +142,7 @@ export default function AdminNotificationBell() {
         {unread > 0 ? (
           <span
             aria-hidden="true"
-            className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white"
+            className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[10px] font-bold text-[var(--color-on-accent)]"
             style={{ background: "var(--color-accent)" }}
           >
             {unread > 9 ? "9+" : unread}

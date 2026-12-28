@@ -83,9 +83,9 @@ class PaymentTransactionService
 
         if ($changed) {
             $freshOrder = $transaction->order()->firstOrFail();
-            event(new FinancialPaymentUpdated($transaction));
+            rescue(fn () => event(new FinancialPaymentUpdated($transaction)));
             event(new OrderTrackingUpdated($freshOrder));
-            event(new OrderPaymentStatusUpdated($freshOrder));
+            rescue(fn () => event(new OrderPaymentStatusUpdated($freshOrder)));
 
             // Phase 18: confirm the received payment to the customer. A delivery
             // problem never rolls back or blocks the recorded payment.
@@ -144,9 +144,9 @@ class PaymentTransactionService
         });
         if ($transaction && $changed) {
             $freshOrder = $transaction->order()->firstOrFail();
-            event(new FinancialPaymentUpdated($transaction));
+            rescue(fn () => event(new FinancialPaymentUpdated($transaction)));
             event(new OrderTrackingUpdated($freshOrder));
-            event(new OrderPaymentStatusUpdated($freshOrder));
+            rescue(fn () => event(new OrderPaymentStatusUpdated($freshOrder)));
         }
         return $transaction;
     }
@@ -181,7 +181,7 @@ class PaymentTransactionService
             return $transaction->fresh();
         });
 
-        event(new FinancialPaymentUpdated($transaction));
+        rescue(fn () => event(new FinancialPaymentUpdated($transaction)));
         event(new OrderTrackingUpdated($transaction->order()->firstOrFail()));
 
         // Phase 18: a cash confirmation is a received payment too.
@@ -234,7 +234,7 @@ class PaymentTransactionService
             return $transaction->fresh();
         });
 
-        event(new FinancialPaymentUpdated($transaction));
+        rescue(fn () => event(new FinancialPaymentUpdated($transaction)));
         event(new OrderTrackingUpdated($transaction->order()->firstOrFail()));
 
         // Phase 18: a cash confirmation is a received payment too.
@@ -253,6 +253,6 @@ class PaymentTransactionService
         $transaction = PaymentTransaction::query()->where('order_id', $order->id)->where('status', 'pending')->first();
         if (! $transaction) return;
         $transaction->forceFill(['status' => 'cancelled', 'verified_at' => now(), 'reporting_date' => now()->toDateString()])->save();
-        event(new FinancialPaymentUpdated($transaction->fresh()));
+        rescue(fn () => event(new FinancialPaymentUpdated($transaction->fresh())));
     }
 }

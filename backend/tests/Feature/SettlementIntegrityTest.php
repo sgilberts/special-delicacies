@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Events\FinancialPaymentUpdated;
 use App\Models\CateringRequest;
 use App\Models\Customer;
+use App\Models\CustomerNotification;
 use App\Models\Order;
 use App\Models\PaymentAllocation;
 use App\Models\PaymentAllocationReversal;
@@ -23,7 +25,9 @@ use App\Services\ReservationInvoiceService;
 use App\Services\ReservationPaymentService;
 use App\Services\ReservationService;
 use DomainException;
+use Illuminate\Broadcasting\BroadcastException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -168,6 +172,20 @@ class SettlementIntegrityTest extends TestCase
         $order = $this->orderFor(null, Order::STATUS_CANCELLED);
         $this->assertRefused(fn () => app(OrderService::class)->confirmPayment($order, $this->staffWith(['financials.payments.confirm_cash'])));
         $this->assertSame(['pending', 0], [$order->fresh()->payment_status, PaymentTransaction::where('order_id', $order->id)->count()]);
+    }
+
+    public function test_an_unreachable_realtime_server_does_not_lose_the_payment_notices(): void
+    {
+        $order = $this->approvedRequest($this->customer, $this->staff, ['request_type' => CateringRequest::TYPE_BULK, 'event_type' => 'bulk_order']);
+        $payment = $this->receipt($this->customer, '100.00', ['commercial_document_id' => $order->invoice_id]);
+        Event::listen(FinancialPaymentUpdated::class, fn () => throw new BroadcastException('Realtime server is down'));
+
+        foreach ([1, 2] as $ignored) {
+            app(CustomerInvoicePaymentService::class)->applyVerified($payment, 'prov-1');
+        }
+
+        $this->assertSame(1, StaffNotification::where('user_id', $this->staff->id)->where('event', 'like', 'service_payment%')->count());
+        $this->assertSame(1, CustomerNotification::where('customer_id', $this->customer->id)->where('event', 'invoice_payment_received')->count());
     }
 
     // ---- Refunds ----------------------------------------------------------------

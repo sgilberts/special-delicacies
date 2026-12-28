@@ -716,7 +716,9 @@ class CustomerInvoicePaymentService
         // Set only when the money arrived too late to settle anything.
         $closed = $this->allocations->paymentAllocatedMinorForPayment($transaction->id) === 0 ? $this->gate->closedStatus($invoice) : null;
 
-        event(new FinancialPaymentUpdated($transaction));
+        // The money is saved and a repeated callback never comes back here, so an
+        // unreachable realtime server must not stop the notices below.
+        rescue(fn () => event(new FinancialPaymentUpdated($transaction)));
 
         // The paying customer's own browsers refresh the invoice, its payment
         // history and the account summary without a reload.
