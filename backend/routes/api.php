@@ -264,7 +264,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/security/alerts', [SecurityAlertController::class, 'index']);
         Route::post('/security/alerts/{alert}/acknowledge', [SecurityAlertController::class, 'acknowledge'])->whereNumber('alert')->middleware('throttle:60,1');
         Route::get('/profile', [CustomerController::class, 'profile']);
-        Route::patch('/profile', [CustomerController::class, 'updateProfile']);
+        // Throttled: the phone-ownership refusal distinguishes a verified number
+        // from an unverified one, so the endpoint must not answer at full rate.
+        Route::patch('/profile', [CustomerController::class, 'updateProfile'])->middleware('throttle:20,1');
         // Customer-only password policy (minimum 10, confirmed) and avatar media.
         Route::post('/profile/password', [CustomerController::class, 'changePassword'])->middleware('throttle:10,1');
         Route::post('/profile/avatar', [CustomerController::class, 'uploadAvatar'])->middleware('throttle:20,1');
@@ -515,7 +517,9 @@ Route::prefix('v1')->group(function () {
         // Auth session endpoints
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
-        Route::post('/auth/profile', [AuthController::class, 'updateProfile']);
+        // Throttled for the same reason as the customer profile route: the
+        // verified-number refusal is a lookup oracle if it answers at full rate.
+        Route::post('/auth/profile', [AuthController::class, 'updateProfile'])->middleware('throttle:20,1');
 
         // Two-factor account security (staff self-service). These endpoints stay
         // reachable while enrollment is incomplete so the account can finish it.

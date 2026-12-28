@@ -19,7 +19,12 @@ class PhoneOwnershipTest extends TestCase
 
     public static function formats(): array
     {
-        return ['as stored' => ['0241234567'], 'international' => ['+233241234567'], 'spaced' => ['024 123 4567']];
+        return [
+            'as stored' => ['0241234567'],
+            'international' => ['+233241234567'],
+            'spaced' => ['024 123 4567'],
+            'dialled international prefix' => ['00233241234567'],
+        ];
     }
 
     public function test_a_new_number_registers_and_starts_unverified(): void
