@@ -163,6 +163,9 @@ class GatewayPaymentService
 
     public function initialize(Order $order): string
     {
+        if (! $order->acceptsPayment()) {
+            throw new \DomainException('This order was cancelled, so it can no longer be paid for online.');
+        }
         if ($order->payment_reference && $order->gateway_checkout_url) return $order->gateway_checkout_url;
 
         $gateway = $order->payment_gateway_id

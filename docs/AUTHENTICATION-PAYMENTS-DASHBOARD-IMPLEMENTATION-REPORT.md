@@ -287,7 +287,7 @@ One existing assertion changed: `ProfileSynchronisationTest` expected an ordinar
 ### Owner decisions and limits
 
 - Cancellation fees, deposit forfeiture and automatic refunds have no approved policy, so none was added. Money on a cancelled service waits for staff.
-- An ordinary food order paid online after it was cancelled is still marked paid, as before. Confirming cash on a cancelled order is now refused.
+- An ordinary food order charged online after it was cancelled is recorded but not applied: the order keeps its own payment state and finance is notified to refund or credit the money. Opening a new checkout for a cancelled order is refused. Confirming cash on a cancelled order is refused too.
 - Staff roles that replace verified numbers need `security.phone_override` granted.
 
 ## Files modified
@@ -298,6 +298,7 @@ One existing assertion changed: `ProfileSynchronisationTest` expected an ordinar
 - `backend/app/Http/Controllers/Api/V1/CustomerController.php`
 - `backend/app/Http/Controllers/Api/V1/PasswordRecoveryController.php`
 - `backend/app/Models/CommercialDocument.php`
+- `backend/app/Models/Order.php`
 - `backend/app/Models/Reservation.php`
 - `backend/app/Models/StaffNotification.php`
 - `backend/app/Services/AccountSecurityService.php`
@@ -305,7 +306,10 @@ One existing assertion changed: `ProfileSynchronisationTest` expected an ordinar
 - `backend/app/Services/CustomerCreditService.php`
 - `backend/app/Services/CustomerInvoicePaymentService.php`
 - `backend/app/Services/CustomerManagementService.php`
+- `backend/app/Services/GatewayPaymentService.php`
+- `backend/app/Services/LifecycleNotifier.php`
 - `backend/app/Services/PaymentAllocationService.php`
+- `backend/app/Services/PaymentTransactionService.php`
 - `backend/app/Services/RefundService.php`
 - `backend/app/Services/ReservationInvoiceService.php`
 - `backend/app/Services/ReservationPaymentService.php`
@@ -313,6 +317,7 @@ One existing assertion changed: `ProfileSynchronisationTest` expected an ordinar
 - `backend/app/Services/StaffNotificationService.php`
 - `backend/routes/api.php`
 - `backend/routes/channels.php`
+- `backend/tests/Feature/PaymentGatewayManagementTest.php`
 - `frontend/package.json`
 - `frontend/src/App.tsx`
 - `frontend/src/components/admin/customers/CustomerDetailModal.tsx`

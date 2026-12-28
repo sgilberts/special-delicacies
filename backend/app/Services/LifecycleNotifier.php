@@ -270,8 +270,11 @@ class LifecycleNotifier
     /**
      * A payment, reservation deposit or deposit top-up has been received.
      * Called only for a transaction that has already been marked succeeded.
+     *
+     * @param  bool  $heldForRefund  the order was already cancelled, so the money
+     *                               is held on the receipt instead of applied
      */
-    public function paymentReceived(PaymentTransaction $transaction): void
+    public function paymentReceived(PaymentTransaction $transaction, bool $heldForRefund = false): void
     {
         if ($transaction->status !== 'succeeded') {
             return;
@@ -293,9 +296,11 @@ class LifecycleNotifier
             'category' => CustomerNotification::CATEGORY_PAYMENT,
             'event' => 'payment.received',
             'title' => $isDeposit ? 'Deposit received' : 'Payment received — '.$reference,
-            'body' => $isDeposit
-                ? 'We have received '.$amount.' towards your deposit balance.'
-                : 'We have received '.$amount.' for '.$reference.'.',
+            'body' => match (true) {
+                $isDeposit => 'We have received '.$amount.' towards your deposit balance.',
+                $heldForRefund => 'We have received '.$amount.' for '.$reference.'. That order is cancelled, so the payment was not applied and our team will contact you about returning it.',
+                default => 'We have received '.$amount.' for '.$reference.'.',
+            },
             'subject' => $order ?? $reservation ?? $transaction,
             'reference' => $reference,
             'action_path' => match (true) {
@@ -307,10 +312,42 @@ class LifecycleNotifier
             'email' => $order?->customer_email ?? $reservation?->contact_email,
             'phone' => $order?->customer_phone ?? $reservation?->contact_phone,
             'dedupe_key' => 'payment.'.$transaction->id.'.received',
-            'staff' => [
+            // A held payment gets its own review notice below instead.
+            'staff' => $heldForRefund ? null : [
                 'permission' => 'financials.view',
                 'event' => 'payment.received',
                 'title' => ($isDeposit ? 'Deposit received — ' : 'Payment received — ').$reference,
+                'action_path' => '/admin/financials?payment='.$transaction->id,
+                'label' => 'View Receipt',
+            ],
+        ]);
+    }
+
+    /**
+     * Staff-only notice that a charge arrived after its order was cancelled.
+     * The money stays on the receipt: refund or credit it, never apply it.
+     */
+    public function paymentHeldForRefund(PaymentTransaction $transaction): void
+    {
+        $order = $transaction->order()->first();
+        if ($order === null) {
+            return;
+        }
+
+        $amount = $transaction->currency.' '.number_format((float) $transaction->amount, 2);
+
+        $this->notifications->dispatch([
+            'category' => CustomerNotification::CATEGORY_PAYMENT,
+            'event' => 'payment.held_for_refund',
+            'title' => 'Payment to review — '.$order->order_number,
+            'body' => $amount.' was received for '.$order->order_number.', which is cancelled. It was not applied to the order, so refund or credit it through the existing workflow.',
+            'subject' => $order,
+            'reference' => $order->order_number,
+            'dedupe_key' => 'payment.'.$transaction->id.'.held',
+            'staff' => [
+                'permission' => 'financials.view',
+                'event' => 'payment.held_for_refund',
+                'title' => 'Payment to review — '.$order->order_number,
                 'action_path' => '/admin/financials?payment='.$transaction->id,
                 'label' => 'View Receipt',
             ],

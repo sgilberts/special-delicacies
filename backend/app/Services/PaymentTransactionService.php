@@ -32,7 +32,7 @@ class PaymentTransactionService
 
     public function recordGatewaySuccess(Order $order, ?string $providerReference = null): PaymentTransaction
     {
-        [$transaction, $changed] = DB::transaction(function () use ($order, $providerReference) {
+        [$transaction, $changed, $held] = DB::transaction(function () use ($order, $providerReference) {
             $order = Order::query()->with('paymentGateway')->lockForUpdate()->findOrFail($order->id);
             $reference = $order->payment_reference;
             $transaction = PaymentTransaction::query()->where('transaction_reference', $reference)->lockForUpdate()->first();
@@ -55,6 +55,10 @@ class PaymentTransactionService
                 ]);
             }
             $changed = false;
+            // A charge that lands after the order was cancelled is real money, so
+            // it is recorded, but it is never applied: it stays on the receipt for
+            // staff to refund or credit, and the order keeps its own payment state.
+            $held = ! $order->acceptsPayment();
             if ($transaction->status !== 'succeeded') {
                 $transaction->forceFill([
                     'status' => 'succeeded',
@@ -67,18 +71,19 @@ class PaymentTransactionService
             }
             // Repair legacy/inconsistent rows even when the transaction was already
             // successful. This is the source of the reported Pending-after-payment bug.
-            if ($order->payment_status !== Order::PAYMENT_STATUS_PAID) {
+            if (! $held && $order->payment_status !== Order::PAYMENT_STATUS_PAID) {
                 $order->forceFill(['payment_status' => Order::PAYMENT_STATUS_PAID])->save();
                 $changed = true;
             }
-            if ($order->order_type === Order::TYPE_DELIVERY
+            if (! $held
+                && $order->order_type === Order::TYPE_DELIVERY
                 && $order->delivery_fee_payment_method === 'online'
                 && (int) round((float) $order->delivery_fee * 100) > 0
                 && $order->delivery_fee_payment_status !== Order::DELIVERY_FEE_PAID) {
                 $order->forceFill(['delivery_fee_payment_status' => Order::DELIVERY_FEE_PAID])->save();
                 $changed = true;
             }
-            return [$transaction->fresh(), $changed];
+            return [$transaction->fresh(), $changed, $held];
         });
 
         if ($changed) {
@@ -89,7 +94,11 @@ class PaymentTransactionService
 
             // Phase 18: confirm the received payment to the customer. A delivery
             // problem never rolls back or blocks the recorded payment.
-            app(LifecycleNotifier::class)->paymentReceived($transaction);
+            app(LifecycleNotifier::class)->paymentReceived($transaction, $held);
+            if ($held) {
+                // The order was called off, so finance must return the money.
+                rescue(fn () => app(LifecycleNotifier::class)->paymentHeldForRefund($transaction));
+            }
 
             // Phase 20: award loyalty points for the verified receipt. Idempotent
             // per receipt and never allowed to affect the recorded payment.
@@ -109,7 +118,7 @@ class PaymentTransactionService
             }
             if ($transaction?->status === 'succeeded') {
                 $changed = false;
-                if ($order->payment_status !== Order::PAYMENT_STATUS_PAID) {
+                if ($order->acceptsPayment() && $order->payment_status !== Order::PAYMENT_STATUS_PAID) {
                     $order->forceFill(['payment_status' => Order::PAYMENT_STATUS_PAID])->save();
                     $changed = true;
                 }
