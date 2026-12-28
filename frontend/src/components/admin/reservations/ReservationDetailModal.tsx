@@ -10,6 +10,7 @@ import {
   hasLifecycleHistory, paymentStatusLabel, paymentStatusTone, reservationStatusText, resourceLabel, statusChangeText,
 } from "@/lib/reservationDetail";
 import { sectionFailureState, type SectionLoadState } from "@/lib/sectionLoad";
+import ServiceFinancialCard from "@/components/services/ServiceFinancialCard";
 import ReservationInvoicePanel from "./ReservationInvoicePanel";
 
 interface ReservationDetailModalProps {
@@ -129,6 +130,8 @@ export default function ReservationDetailModal({ reservationId, refreshSignal = 
       ) : (
         <div className="space-y-5">
           {refreshError && <ErrorBanner message={refreshError} />}
+
+          {record.financial_summary && <ServiceFinancialCard serviceStatus={record.status_label} financials={record.financial_summary} />}
 
           <Section title="Reservation">
             <dl className="grid grid-cols-1 gap-2 sm:grid-cols-2">

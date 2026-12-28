@@ -1,3 +1,22 @@
+/** Recorded on staff notifications about a payment for a booked service. */
+export interface PaymentNotificationDetails {
+  service_type: string;
+  service_reference: string;
+  customer_name: string | null;
+  customer_reference: string | null;
+  payment_reference: string;
+  invoice_reference: string | null;
+  payment_method: string;
+  paid_at: string | null;
+  amount: string;
+  previously_paid: string;
+  paid: string;
+  total: string;
+  outstanding: string;
+  unapplied: string;
+  financial_status_label: string;
+}
+
 export interface NotificationRecord {
   id: number;
   category: string;
@@ -5,6 +24,7 @@ export interface NotificationRecord {
   event: string;
   title: string;
   body: string | null;
+  details?: PaymentNotificationDetails | null;
   reference: string | null;
   action_path: string | null;
   action_label: string | null;

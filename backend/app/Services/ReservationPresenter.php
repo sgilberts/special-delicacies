@@ -32,7 +32,7 @@ class ReservationPresenter
 
     public function present(Reservation $reservation, string $view = 'customer', bool $includeFinancials = true): array
     {
-        $reservation->loadMissing(['category', 'allocations.table.seatingArea', 'allocations.seatingArea', 'quotation', 'invoices.activeAllocations']);
+        $reservation->loadMissing(['category', 'allocations.table.seatingArea', 'allocations.seatingArea', 'quotation', 'invoices.activeAllocations', 'invoices.creditApplications']);
 
         $totalMinor = PaymentAllocationService::toMinorUnits((string) $reservation->price_total);
         $depositMinor = PaymentAllocationService::toMinorUnits((string) $reservation->deposit_required);
@@ -97,6 +97,8 @@ class ReservationPresenter
                 // written and no due date or deadline policy is invented.
                 'payment_schedule' => $this->paymentSchedule($totalMinor, $depositMinor, $paidMinor, (string) $reservation->deposit_percentage),
             ],
+            // What is owed, separate from whether the service has happened.
+            'financial_summary' => $this->financialSummary($reservation),
             'price_breakdown' => $reservation->price_breakdown,
             'hold_expires_at' => $reservation->hold_expires_at?->toIso8601String(),
             'quotation' => $reservation->quotation ? [
@@ -167,6 +169,7 @@ class ReservationPresenter
             // prices, deposits, payment records or deposit-change history.
             unset(
                 $payload['financials'],
+                $payload['financial_summary'],
                 $payload['price_breakdown'],
                 $payload['quotation'],
                 $payload['invoice'],
@@ -177,6 +180,23 @@ class ReservationPresenter
         }
 
         return $payload;
+    }
+
+    /** @return array<string, mixed> */
+    private function financialSummary(Reservation $reservation): array
+    {
+        $completed = $reservation->status === Reservation::STATUS_COMPLETED;
+        $minor = fn ($amount): int => PaymentAllocationService::toMinorUnits((string) ($amount ?? '0'));
+        $invoice = $reservation->invoices
+            ->where('status', \App\Models\CommercialDocument::STATUS_ISSUED)->whereNull('voided_at')
+            ->sortByDesc('id')->first();
+        if ($invoice) {
+            $summary = app(ReservationInvoiceService::class)->summary($invoice);
+
+            return ServiceFinancials::block($invoice->currency, $minor($summary['invoice_total']), $minor($summary['paid_amount']), $minor($summary['minimum_payment_amount']), $completed);
+        }
+
+        return ServiceFinancials::block($reservation->currency, $minor($reservation->price_total), $minor($reservation->amount_paid), $minor($reservation->deposit_required), $completed);
     }
 
     /**

@@ -18,6 +18,9 @@
     "test:account": "node --experimental-strip-types --test tests/customer-account-cache.test.mjs",
     "test:twofactor": "node --experimental-strip-types --test tests/two-factor.test.mjs",
     "test:passkeys": "node --experimental-strip-types --test tests/passkeys.test.mjs",
+    "test:recovery": "node --experimental-strip-types --test tests/password-recovery.test.mjs",
+    "test:profile": "node --experimental-strip-types --test tests/profile-and-marketing.test.mjs",
+    "test:services": "node --experimental-strip-types --test tests/service-financials.test.mjs",
     "verify:spa": "node scripts/verify-spa-routes.mjs",
     "preview": "vite preview"
   },

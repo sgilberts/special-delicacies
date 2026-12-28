@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\V1\Admin\AdminNotificationController;
+use App\Http\Controllers\Api\V1\Admin\ServiceOverviewController;
 use App\Http\Controllers\Api\V1\Admin\AdminCommunicationSettingsController;
 use App\Http\Controllers\Api\V1\Admin\Finance\CostCentreController;
 use App\Http\Controllers\Api\V1\Admin\Finance\CustomerCreditLimitController;
@@ -172,6 +173,10 @@ Route::prefix('v1')->group(function () {
     Route::post('/customers/password/phone/forgot', [PasswordRecoveryController::class, 'requestCustomerPhone'])->middleware('throttle:password-recovery');
     Route::post('/customers/password/reset', [PasswordRecoveryController::class, 'resetCustomerEmail'])->middleware('throttle:10,1');
     Route::post('/customers/password/phone/reset', [PasswordRecoveryController::class, 'resetCustomerPhone'])->middleware('throttle:10,1');
+    // The PIN step: a correct six-digit PIN returns the short-lived token that the
+    // reset endpoints above require. Nothing about the account is disclosed.
+    Route::post('/auth/password/pin/verify', [PasswordRecoveryController::class, 'verifyStaffPin'])->middleware('throttle:10,1');
+    Route::post('/customers/password/pin/verify', [PasswordRecoveryController::class, 'verifyCustomerPin'])->middleware('throttle:10,1');
     Route::post('/auth/password/email-code/reset', [PasswordRecoveryController::class, 'resetStaffEmailCode'])->middleware('throttle:10,1');
     Route::post('/customers/password/email-code/reset', [PasswordRecoveryController::class, 'resetCustomerEmailCode'])->middleware('throttle:10,1');
 
@@ -259,7 +264,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/security/alerts', [SecurityAlertController::class, 'index']);
         Route::post('/security/alerts/{alert}/acknowledge', [SecurityAlertController::class, 'acknowledge'])->whereNumber('alert')->middleware('throttle:60,1');
         Route::get('/profile', [CustomerController::class, 'profile']);
-        Route::patch('/profile', [CustomerController::class, 'updateProfile']);
+        // Throttled: the phone-ownership refusal distinguishes a verified number
+        // from an unverified one, so the endpoint must not answer at full rate.
+        Route::patch('/profile', [CustomerController::class, 'updateProfile'])->middleware('throttle:20,1');
         // Customer-only password policy (minimum 10, confirmed) and avatar media.
         Route::post('/profile/password', [CustomerController::class, 'changePassword'])->middleware('throttle:10,1');
         Route::post('/profile/avatar', [CustomerController::class, 'uploadAvatar'])->middleware('throttle:20,1');
@@ -510,7 +517,9 @@ Route::prefix('v1')->group(function () {
         // Auth session endpoints
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
-        Route::post('/auth/profile', [AuthController::class, 'updateProfile']);
+        // Throttled for the same reason as the customer profile route: the
+        // verified-number refusal is a lookup oracle if it answers at full rate.
+        Route::post('/auth/profile', [AuthController::class, 'updateProfile'])->middleware('throttle:20,1');
 
         // Two-factor account security (staff self-service). These endpoints stay
         // reachable while enrollment is incomplete so the account can finish it.
@@ -809,6 +818,15 @@ Route::prefix('v1')->group(function () {
             ->middleware('permission:orders.view,staff.view,settings.view');
         Route::get('/admin/dashboard/analytics', [AdminDashboardController::class, 'analytics'])
             ->middleware('permission:orders.view,staff.view,settings.view');
+
+        // Reservations, venue bookings and bulk orders on the dashboard. Each
+        // section applies its own page's permissions, and amounts additionally
+        // need that page's financial permission (see ServiceAccess).
+        Route::get('/admin/dashboard/services', [ServiceOverviewController::class, 'summary']);
+        Route::get('/admin/dashboard/services/{kind}', [ServiceOverviewController::class, 'index'])
+            ->whereIn('kind', ['reservations', 'bookings', 'bulk']);
+        Route::get('/admin/dashboard/services/{source}/{record}/payments', [ServiceOverviewController::class, 'payments'])
+            ->whereIn('source', ['reservation', 'catering', 'corporate', 'school'])->whereNumber('record');
 
         // Phase 10A: financial management with explicit financial permissions.
         Route::prefix('admin/financials')->group(function () {

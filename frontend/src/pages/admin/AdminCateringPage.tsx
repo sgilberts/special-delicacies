@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import api from "@/lib/api";
 import { STAFF_NOTIFICATIONS_UPDATED_EVENT } from "@/lib/notifications";
 import { PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
+import PaymentHistoryDialog from "@/components/services/PaymentHistoryDialog";
+import ServiceFinancialCard from "@/components/services/ServiceFinancialCard";
+import type { ServiceFinancials } from "@/types/services";
 import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 type CateringRow = {
@@ -34,6 +38,8 @@ type CateringRow = {
   history: Array<{ action: string; from_status: string | null; to_status: string | null; actor: { type: string; name: string | null }; created_at: string }>;
   clarifications?: Array<{ id: number; author_type: string; author_name: string | null; body: string; created_at: string }>;
   internal_notes?: string | null;
+  invoice?: { id: number; document_number: string } | null;
+  financial_summary?: ServiceFinancials | null;
 };
 
 type Meta = { current_page: number; last_page: number; total: number };
@@ -61,6 +67,7 @@ export default function AdminCateringPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<CateringRow | null>(null);
+  const [showPayments, setShowPayments] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [notes, setNotes] = useState("");
@@ -110,19 +117,29 @@ export default function AdminCateringPage() {
     return () => window.removeEventListener(STAFF_NOTIFICATIONS_UPDATED_EVENT, onStaffNotification);
   }, [load]);
 
-  async function openDetail(row: CateringRow) {
-    setSelected(row);
+  const openById = useCallback(async (id: number) => {
     setMessage("");
     setClarificationReply("");
-    setNotes(row.internal_notes ?? "");
     try {
-      const response = await api.get<{ data: CateringRow }>(`/admin/catering/${row.id}`);
+      const response = await api.get<{ data: CateringRow }>(`/admin/catering/${id}`);
       setSelected(response.data.data);
       setNotes(response.data.data.internal_notes ?? "");
     } catch {
-      setNotice("Full enquiry details could not be loaded.");
+      setError("Full enquiry details could not be loaded.");
     }
+  }, []);
+
+  function openDetail(row: CateringRow) {
+    setSelected(row);
+    setNotes(row.internal_notes ?? "");
+    return openById(row.id);
   }
+
+  // A notification or dashboard link names one order, which may not be on the
+  // first page of this list; open that record itself.
+  useEffect(() => {
+    if (focusedId) void openById(focusedId);
+  }, [focusedId, openById]);
 
   async function act(kind: "review" | "clarify" | "decline") {
     if (!selected) return;
@@ -323,6 +340,16 @@ export default function AdminCateringPage() {
               </div>
             </div>
 
+            {selected.financial_summary && (
+              <div className="mt-4 space-y-2">
+                <ServiceFinancialCard serviceStatus={label(selected.status)} financials={selected.financial_summary} />
+                <div className="flex flex-wrap gap-2">
+                  {selected.invoice && <Link to={`/admin/commercial-documents?document=${selected.invoice.id}`} className={`${buttonSecondary} no-underline`}>Invoice {selected.invoice.document_number}</Link>}
+                  <button type="button" onClick={() => setShowPayments(true)} className={buttonSecondary}>Payment history</button>
+                </div>
+              </div>
+            )}
+
             <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
               {[
                 ["Customer", selected.customer?.name || selected.organisation?.name || "Guest"],
@@ -428,6 +455,7 @@ export default function AdminCateringPage() {
           </div>
         </div>
       )}
+      {selected && showPayments && <PaymentHistoryDialog row={{ source: "catering", id: selected.id, reference: selected.reference }} onClose={() => setShowPayments(false)} />}
     </div>
   );
 }

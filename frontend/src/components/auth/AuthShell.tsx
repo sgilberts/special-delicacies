@@ -27,9 +27,9 @@ export default function AuthShell({
   const logo = brandLogo ? assetUrl(brandLogo) : null;
 
   return (
-    <div className="auth-shell">
-      <header className="auth-header sd-glass-bar">
-        <div className="auth-header__inner flex items-center justify-between gap-3">
+    <div className="flex min-h-dvh flex-col bg-[var(--color-background)] text-[var(--color-text)]">
+      <header className="sd-glass-bar sticky top-0 z-30">
+        <div className="sd-container flex min-h-14 items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
             <Link
               to={backTo}
@@ -48,7 +48,7 @@ export default function AuthShell({
                   className="h-8 w-8 shrink-0 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] object-contain p-0.5"
                 />
               ) : (
-                <span className="auth-brand-mark">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--color-accent)_14%,transparent)] text-[var(--color-accent)]">
                   <Utensils size={16} />
                 </span>
               )}

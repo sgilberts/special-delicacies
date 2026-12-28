@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
+import ServiceFinancialCard from "@/components/services/ServiceFinancialCard";
+import { financialsFromBalance } from "@/lib/serviceFinancials";
 import api from "@/lib/api";
 import CorporateQuotationPanel, { type QuotationOrder } from "@/components/admin/CorporateQuotationPanel";
 import OrganisationApprovalPolicyPanel from "@/components/admin/OrganisationApprovalPolicyPanel";
@@ -73,13 +75,10 @@ export default function AdminCorporateOrdersPage() {
 
   // A notification's contextual action opens the exact corporate order.
   useEffect(() => {
-    if (!focusedOrderId) return;
-    const match = orders.find((order) => order.id === focusedOrderId);
-    if (match) void open(match);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusedOrderId, orders.length]);
+    if (focusedOrderId) void open({ id: focusedOrderId });
+  }, [focusedOrderId]);
 
-  async function open(order: Order) {
+  async function open(order: Pick<Order, "id">) {
     setError(""); setNotice("");
     try {
       const response = await api.get<{ data: Order }>(`/admin/corporate-orders/${order.id}`);
@@ -201,6 +200,13 @@ export default function AdminCorporateOrdersPage() {
                 </div>
                 <span className="rounded-full bg-[var(--color-accent)]/10 px-3 py-1 text-xs font-bold text-[var(--color-accent)]">{statusLabels[selected.status] ?? selected.status}</span>
               </div>
+
+              {selected.invoice && (
+                <ServiceFinancialCard
+                  serviceStatus={(selected.order?.status ?? selected.status).replace(/_/g, " ")}
+                  financials={financialsFromBalance(selected.financials, true, selected.order?.status === "completed")}
+                />
+              )}
 
               <div className="text-sm text-[var(--color-text)]">
                 <p>{selected.contact_name} · {selected.contact_phone}{selected.contact_email ? ` · ${selected.contact_email}` : ""}</p>

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\ProfileRecordUpdated;
 use App\Models\AdminAuditLog;
 use App\Models\Customer;
 use App\Models\CustomerAuditLog;
@@ -217,6 +218,10 @@ class CustomerManagementService
         } catch (QueryException) {
             throw ValidationException::withMessages(['email' => ['An account with those contact details already exists.']]);
         }
+
+        // The customer's own open pages and other staff screens re-read the record.
+        app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::PROFILE, $customer->id);
+        ProfileRecordUpdated::announce($customer);
 
         return $customer->refresh();
     }

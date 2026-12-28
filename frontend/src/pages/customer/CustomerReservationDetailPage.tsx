@@ -376,6 +376,12 @@ export default function CustomerReservationDetailPage() {
                 </p>
               )}
 
+              {record.status === "completed" && !invoice.fully_paid && (invoice.can_pay || invoice.can_accept) && (
+                <p role="status" className="rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-warning)_14%,transparent)] p-3 text-sm font-semibold text-[var(--color-text)]">
+                  Your visit is complete. {invoice.currency} {invoice.outstanding_amount} is still outstanding on this invoice and can be paid here.
+                </p>
+              )}
+
               <div className="flex flex-wrap gap-2">
                 {invoice.can_accept && (
                   <button type="button" onClick={() => void acceptInvoice()} disabled={accepting} className="sd-btn sd-btn--primary">
@@ -393,7 +399,8 @@ export default function CustomerReservationDetailPage() {
                         step="0.01"
                         value={payAmount}
                         onChange={(event) => setPayAmount(event.target.value)}
-                        placeholder={`Minimum ${invoice.minimum_payment_outstanding}`}
+                        max={invoice.outstanding_amount}
+                        placeholder={Number(invoice.minimum_payment_outstanding) > 0 ? `Minimum ${invoice.minimum_payment_outstanding}` : invoice.outstanding_amount}
                         className="sd-input mt-1 w-full"
                       />
                     </label>
@@ -408,6 +415,14 @@ export default function CustomerReservationDetailPage() {
                     >
                       Pay full balance
                     </button>
+                    <p className="w-full text-xs text-[var(--color-text-secondary)]">
+                      {(() => {
+                        const due = Number(invoice.minimum_payment_outstanding) > 0 ? invoice.minimum_payment_outstanding : invoice.outstanding_amount;
+                        const paying = Number(payAmount || due);
+                        const left = Math.max(0, Number(invoice.outstanding_amount) - paying);
+                        return `You will pay ${invoice.currency} ${paying.toFixed(2)} now. ${invoice.currency} ${left.toFixed(2)} will remain. The balance updates once the payment is verified.`;
+                      })()}
+                    </p>
                   </div>
                 )}
               </div>

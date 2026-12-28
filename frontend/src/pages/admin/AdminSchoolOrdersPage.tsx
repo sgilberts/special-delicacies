@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChefHat } from "lucide-react";
+import ServiceFinancialCard from "@/components/services/ServiceFinancialCard";
+import { financialsFromBalance } from "@/lib/serviceFinancials";
 import api from "@/lib/api";
+import { useFocusHighlight } from "@/hooks/useFocusHighlight";
 import OrderDietaryInstructions from "@/components/school/OrderDietaryInstructions";
 import {
   actionLabel,
@@ -80,7 +83,13 @@ export default function AdminSchoolOrdersPage() {
       .catch(() => setStaff([]));
   }, []);
 
-  async function open(order: SchoolOrder) {
+  // Notification and dashboard links open the exact school order.
+  const focusedOrderId = useFocusHighlight("order");
+  useEffect(() => {
+    if (focusedOrderId) void open({ id: focusedOrderId });
+  }, [focusedOrderId]);
+
+  async function open(order: Pick<SchoolOrder, "id">) {
     setError("");
     setNotice("");
     try {
@@ -285,6 +294,12 @@ export default function AdminSchoolOrdersPage() {
                   <div className="flex justify-between gap-2"><dt className="text-[var(--color-text-secondary)]">Submitted by</dt><dd className="text-right font-semibold">{selected.submitted_by ?? "—"}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-[var(--color-text-secondary)]">Approved by</dt><dd className="text-right font-semibold">{selected.approved_by ?? "—"}</dd></div>
                 </dl>
+                {selected.invoice && (
+                  <ServiceFinancialCard
+                    serviceStatus={fulfilmentStatusLabels[selected.fulfilment_status] ?? selected.fulfilment_status}
+                    financials={financialsFromBalance(selected.financials, true, selected.fulfilment_status === "completed" || selected.order?.status === "completed")}
+                  />
+                )}
                 {selected.notes && <p className="text-sm text-[var(--color-text-secondary)]">School notes: {selected.notes}</p>}
                 {selected.rejection_reason && <p className="text-sm text-[var(--color-danger)]">Rejected: {selected.rejection_reason}</p>}
               </section>

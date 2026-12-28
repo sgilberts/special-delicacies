@@ -148,6 +148,8 @@ export interface ReservationRecord {
   hold_expires_at: string | null;
   quotation?: { document_number: string; status: string; total: string | null } | null;
   invoice?: ReservationInvoiceSummary | null;
+  /** Absent for staff without reservation financial access. */
+  financial_summary?: import("./services").ServiceFinancials;
   created_at: string | null;
   updated_at?: string | null;
   confirmed_at: string | null;

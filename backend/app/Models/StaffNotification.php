@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * customer exactly as it was.
  */
 #[Fillable([
-    'user_id', 'customer_id', 'category', 'event', 'title', 'body', 'subject_type', 'subject_id',
+    'user_id', 'customer_id', 'category', 'event', 'title', 'body', 'details', 'subject_type', 'subject_id',
     'subject_reference', 'action_path', 'action_label', 'read_at', 'dedupe_key',
 ])]
 class StaffNotification extends Model
@@ -41,7 +41,7 @@ class StaffNotification extends Model
 
     protected function casts(): array
     {
-        return ['read_at' => 'datetime'];
+        return ['read_at' => 'datetime', 'details' => 'array'];
     }
 
     public function user(): BelongsTo

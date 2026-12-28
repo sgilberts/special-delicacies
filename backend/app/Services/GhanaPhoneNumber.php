@@ -9,6 +9,8 @@ class GhanaPhoneNumber
     public static function normalize(string $value): string
     {
         $digits = preg_replace('/\D+/', '', trim($value)) ?? '';
+        // A dialled international prefix ("00233…") is the same number as "+233…".
+        if (str_starts_with($digits, '00')) $digits = substr($digits, 2);
         if (str_starts_with($digits, '0') && strlen($digits) === 10) $digits = '233'.substr($digits, 1);
         elseif (strlen($digits) === 9 && in_array($digits[0], ['2', '5'], true)) $digits = '233'.$digits;
         if (! preg_match('/^233[25]\d{8}$/', $digits)) {

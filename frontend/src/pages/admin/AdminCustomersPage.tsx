@@ -5,9 +5,10 @@ import { useAuth } from "@/app/providers/useAuth";
 import CustomerDetailModal from "@/components/admin/customers/CustomerDetailModal";
 import CustomerFormModal, { type EditableCustomer } from "@/components/admin/customers/CustomerFormModal";
 import type { CustomerCapabilities } from "@/lib/customers";
-import type { CustomerSummary } from "@/types/customers";
+import type { CustomerListMeta, CustomerSummary } from "@/types/customers";
+import { useProfileRealtime } from "@/hooks/useProfileRealtime";
 import { useFocusHighlight } from "@/hooks/useFocusHighlight";
-import { PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
+import { EmptyState, ErrorBanner, LoadingState, PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
 
 export default function AdminCustomersPage() {
   const { user } = useAuth();
@@ -24,21 +25,41 @@ export default function AdminCustomersPage() {
   };
 
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
+  const [meta, setMeta] = useState<CustomerListMeta | null>(null);
+  const [page, setPage] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
   const focusedCustomerId = useFocusHighlight("customer");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [formModal, setFormModal] = useState<{ mode: "create" | "edit"; customer?: EditableCustomer | null } | null>(null);
 
   const load = useCallback(async () => {
-    const res = await api.get<{ data: { data: CustomerSummary[] } }>("/admin/customers", {
-      params: search.trim() ? { search: search.trim() } : {},
-    });
-    setCustomers(res.data.data?.data || []);
-  }, [search]);
+    try {
+      const res = await api.get<{ data: CustomerSummary[]; meta: CustomerListMeta }>("/admin/customers", {
+        params: { ...(search.trim() ? { search: search.trim() } : {}), ...(page > 1 ? { page } : {}) },
+      });
+      setCustomers(res.data.data ?? []);
+      setMeta(res.data.meta ?? null);
+      setError("");
+    } catch {
+      setError("Customers could not be loaded. Check your connection and try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, [search, page]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  // A customer (or another staff member) saved a profile: re-read the list and
+  // the open record.
+  useProfileRealtime("customers", () => {
+    void load();
+    setRefresh((count) => count + 1);
+  });
 
   // A notification's contextual action opens the exact customer profile.
   useEffect(() => {
@@ -64,15 +85,18 @@ export default function AdminCustomersPage() {
           <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[var(--color-text-secondary)]" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             placeholder="Search by name, email, or phone..."
             className={`${inputClass} pl-10`}
           />
         </div>
       </Panel>
 
+      {error && <ErrorBanner message={error} />}
+
       <Panel>
-        <div className="hidden md:block">
+        {loading ? <LoadingState label="Loading customers…" /> : customers.length === 0 && !error && <EmptyState message="No customers match this search." />}
+        <div className={customers.length ? "hidden md:block" : "hidden"}>
           <TableShell>
             <thead>
               <tr>
@@ -125,11 +149,21 @@ export default function AdminCustomersPage() {
             </div>
           ))}
         </div>
+        {meta && meta.last_page > 1 && (
+          <div className="mt-4 flex items-center justify-between gap-3 text-xs">
+            <span className="text-[var(--color-text-secondary)]">Page {meta.current_page} of {meta.last_page} · {meta.total} customers</span>
+            <div className="flex gap-2">
+              <button type="button" className={buttonSecondary} disabled={meta.current_page <= 1} onClick={() => setPage(meta.current_page - 1)}>Previous</button>
+              <button type="button" className={buttonSecondary} disabled={meta.current_page >= meta.last_page} onClick={() => setPage(meta.current_page + 1)}>Next</button>
+            </div>
+          </div>
+        )}
       </Panel>
 
       {selectedId !== null && (
         <CustomerDetailModal
           customerId={selectedId}
+          refreshSignal={refresh}
           capabilities={capabilities}
           onClose={() => setSelectedId(null)}
           onEdit={(cust) => {

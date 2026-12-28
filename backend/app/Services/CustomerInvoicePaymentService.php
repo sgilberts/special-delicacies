@@ -350,7 +350,9 @@ class CustomerInvoicePaymentService
             if ($locked->status === 'succeeded') {
                 return [$locked, $locked->commercialDocument, false];
             }
-            if ($locked->status !== 'pending' || $locked->payment_purpose !== self::PURPOSE
+            // A replaced or failed checkout can still be paid at the provider. A
+            // verified charge is real money, so those are recorded too.
+            if (! in_array($locked->status, ['pending', 'cancelled', 'failed'], true) || $locked->payment_purpose !== self::PURPOSE
                 || ! $locked->commercial_document_id || $locked->payment_method !== self::METHOD_GATEWAY) {
                 return [$locked, $locked->commercialDocument, false];
             }
@@ -365,9 +367,9 @@ class CustomerInvoicePaymentService
                 'reporting_date' => now()->toDateString(),
             ])->save();
 
-            $this->allocations->allocateSystem(
-                $locked->id,
-                $invoice->id,
+            $this->allocations->settleReceipt(
+                $locked,
+                $invoice,
                 'INVPAY-ALLOC-'.$locked->id,
                 'Invoice payment verified by the payment gateway.',
             );
@@ -716,6 +718,10 @@ class CustomerInvoicePaymentService
         app(CustomerAccountBroadcaster::class)->updated($transaction->customer_id, CustomerAccountBroadcaster::INVOICES, $invoice->id);
         app(CustomerAccountBroadcaster::class)->updated($transaction->customer_id, CustomerAccountBroadcaster::PAYMENTS);
 
+        // A payment for a bulk order opens that order; any other invoice opens
+        // the invoice itself.
+        $announcedToStaff = app(ServicePaymentNotifier::class)->received($transaction);
+
         $dedupe = 'invoice-payment:'.$transaction->id;
         $title = $paidInFull
             ? 'Invoice '.$invoice->document_number.' paid in full'
@@ -749,13 +755,13 @@ class CustomerInvoicePaymentService
                 // duplicate confirmation never sends a second copy.
                 'deliver_email' => true,
                 'deliver_sms' => false,
-                'staff' => [
+                ...($announcedToStaff ? [] : ['staff' => [
                     'permission' => 'financials.view',
                     'event' => $paidInFull ? 'invoice_paid' : 'invoice_payment_received',
                     'title' => $title,
-                    'action_path' => '/admin/commercial-documents',
+                    'action_path' => '/admin/commercial-documents?document='.$invoice->id,
                     'label' => 'Open invoice',
-                ],
+                ]]),
             ]);
         } catch (\Throwable $exception) {
             report($exception);
@@ -815,7 +821,7 @@ class CustomerInvoicePaymentService
                     'permission' => 'financials.view',
                     'event' => 'invoice_credit_applied',
                     'title' => $title,
-                    'action_path' => '/admin/commercial-documents',
+                    'action_path' => '/admin/commercial-documents?document='.$invoice->id,
                     'label' => 'Open invoice',
                 ],
             ]);

@@ -7,6 +7,8 @@ import {
   EmptyState, ErrorBanner, LoadingState, Modal, PageHeader, Panel, StatCard, StatusPill,
   TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass,
 } from "@/components/inventory/InventoryUi";
+import { formatCedis } from "@/lib/hospitality";
+import { financialTone } from "@/lib/serviceFinancials";
 import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 const STATUSES = ["pending", "awaiting_payment", "confirmed", "declined", "cancelled", "expired", "completed"] as const;
@@ -32,6 +34,20 @@ function toneFor(status: string) {
   if (status === "confirmed" || status === "completed") return "success" as const;
   if (["cancelled", "declined", "expired"].includes(status)) return "danger" as const;
   return "warning" as const;
+}
+
+/** Payment is shown beside the service status, never as part of it. */
+function PaymentState({ reservation }: { reservation: ReservationRecord }) {
+  const financials = reservation.financial_summary;
+  if (!financials || financials.status === "not_billed") return null;
+  return (
+    <span className="mt-1.5 flex flex-col items-start gap-1">
+      <StatusPill label={financials.status_label} tone={financialTone(financials.status)} />
+      {Number(financials.outstanding) > 0 && ["confirmed", "completed"].includes(reservation.status) && (
+        <span className="text-xs font-semibold tabular-nums text-[var(--color-text-secondary)]">{formatCedis(financials.outstanding)} outstanding</span>
+      )}
+    </span>
+  );
 }
 
 export default function AdminReservationsPage() {
@@ -109,7 +125,10 @@ export default function AdminReservationsPage() {
       const res = await api.post<{ data: ReservationRecord }>(`/admin/reservations/${reservation.id}/${kind}`);
       setRows((current) => current.map((row) => (row.id === reservation.id ? res.data.data : row)));
       setDetailRefresh((current) => current + 1);
-      setNotice(`Reservation ${reservation.reference} ${kind === "approve" ? "approved" : kind === "confirm" ? "confirmed" : "completed"}.`);
+      const summary = res.data.data.financial_summary;
+      setNotice(`Reservation ${reservation.reference} ${kind === "approve" ? "approved" : kind === "confirm" ? "confirmed" : "completed"}.${
+        kind === "complete" && summary?.completed_with_balance ? ` Payment is not complete: ${formatCedis(summary.outstanding)} is still outstanding.` : ""
+      }`);
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(message || "That action could not be completed.");
@@ -259,7 +278,7 @@ export default function AdminReservationsPage() {
                         </p>
                       </Td>
                       <Td className="text-xs text-[var(--color-text-secondary)]">{new Date(reservation.starts_at).toLocaleString()}</Td>
-                      <Td><StatusPill label={reservation.status_label} tone={toneFor(reservation.status)} /></Td>
+                      <Td><StatusPill label={reservation.status_label} tone={toneFor(reservation.status)} /><PaymentState reservation={reservation} /></Td>
                       <Td>
                         <div className="flex flex-wrap gap-1.5">
                           <button type="button" onClick={() => setDetailId(reservation.id)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-bold text-[var(--color-text)]">
@@ -299,6 +318,7 @@ export default function AdminReservationsPage() {
                     </div>
                     <StatusPill label={reservation.status_label} tone={toneFor(reservation.status)} />
                   </div>
+                  <PaymentState reservation={reservation} />
                   <div className="flex flex-wrap gap-1.5">
                     <button type="button" onClick={() => setDetailId(reservation.id)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-text)]">
                       <Eye className="h-3 w-3" /> Details

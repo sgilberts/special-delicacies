@@ -79,6 +79,12 @@ class CommercialDocument extends Model
         return $this->hasMany(PaymentAllocation::class)->whereDoesntHave('reversal');
     }
 
+    /** Customer credit applied to this invoice; counts as settled money. */
+    public function creditApplications(): HasMany
+    {
+        return $this->hasMany(CustomerCreditLedgerEntry::class)->where('entry_type', CustomerCreditLedgerEntry::TYPE_APPLICATION);
+    }
+
     public function isReservationInvoice(): bool
     {
         return $this->document_type === self::TYPE_INVOICE && $this->reservation_id !== null;

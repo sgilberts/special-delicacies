@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import api from "@/lib/api";
+import { profileSaveFailure } from "@/lib/profileErrors";
 import { useAuth } from "@/app/providers/useAuth";
+import PhoneTakenDialog from "@/components/account/PhoneTakenDialog";
 import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
 import TwoFactorSecurityPanel from "@/components/account/TwoFactorSecurityPanel";
 import PasskeySecurityPanel from "@/components/account/PasskeySecurityPanel";
@@ -13,15 +15,24 @@ export default function AdminProfilePage() {
   const [phone, setPhone] = useState(user?.phone || "");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [phoneTaken, setPhoneTaken] = useState(false);
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setNotice("");
+    setError("");
     try {
-      await api.patch("/auth/profile", { name, phone });
+      const response = await api.post<{ data: { name: string; phone: string | null } }>("/auth/profile", { name, phone });
+      setName(response.data.data.name);
+      setPhone(response.data.data.phone ?? "");
       await refreshUser();
       setNotice("Profile details saved.");
+    } catch (cause) {
+      const failure = profileSaveFailure(cause, "Your profile was not saved. Check your connection and try again.");
+      if (failure.phoneTaken) setPhoneTaken(true);
+      else setError(failure.message);
     } finally {
       setSaving(false);
     }
@@ -46,6 +57,7 @@ export default function AdminProfilePage() {
               {notice}
             </p>
           )}
+          {error && <p role="alert" className="mt-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-danger)_10%,transparent)] p-3 text-sm text-[var(--color-danger)]">{error}</p>}
           <form onSubmit={save} className="mt-4 space-y-4">
             <Field label="Full Name">
               <input value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
@@ -68,6 +80,7 @@ export default function AdminProfilePage() {
           phone={user?.phone}
           emailVerifiedAt={user?.email_verified_at}
           phoneVerifiedAt={user?.phone_verified_at}
+          onVerified={() => { void refreshUser(); }}
         />
 
         <TwoFactorSecurityPanel accountType="staff" />
@@ -76,6 +89,7 @@ export default function AdminProfilePage() {
           <PasskeySecurityPanel accountType="staff" />
         </div>
       </div>
+      {phoneTaken && <PhoneTakenDialog onClose={() => setPhoneTaken(false)} />}
     </div>
   );
 }
