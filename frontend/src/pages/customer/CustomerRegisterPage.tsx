@@ -4,7 +4,9 @@ import { motion, useReducedMotion } from "framer-motion";
 import { CheckCircle2, ShieldCheck, UserPlus } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import { customerAccount } from "@/lib/customerAccountCache";
+import { profileSaveFailure } from "@/lib/profileErrors";
 import type { CustomerProfileRecord } from "@/lib/customerProfile";
+import PhoneTakenDialog from "@/components/account/PhoneTakenDialog";
 import AuthShell from "@/components/auth/AuthShell";
 import PasswordInput from "@/components/ui/PasswordInput";
 import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
@@ -21,6 +23,7 @@ export default function CustomerRegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [phoneTaken, setPhoneTaken] = useState(false);
 
   const lengthValid = password.length >= 10;
   const passwordsMatch = Boolean(password && confirmPassword && password === confirmPassword);
@@ -53,8 +56,9 @@ export default function CustomerRegisterPage() {
       void customerAccount.bootstrap();
       navigate("/account", { replace: true });
     } catch (err) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      setError(msg || "Registration failed. Review your details and try again.");
+      const failure = profileSaveFailure(err, "Registration failed. Review your details and try again.");
+      if (failure.phoneTaken) setPhoneTaken(true);
+      else setError(failure.message);
     } finally {
       setBusy(false);
     }
@@ -134,6 +138,7 @@ export default function CustomerRegisterPage() {
           </p>
         </section>
       </MotionPage>
+      {phoneTaken && <PhoneTakenDialog signInPath="/account/login" onClose={() => setPhoneTaken(false)} />}
     </AuthShell>
   );
 }

@@ -95,6 +95,15 @@ class CateringPresenter
 
         if ($includeFinancials && $catering->invoice) {
             $data['payment_schedule'] = $this->schedules->summary($catering->invoice);
+            $viewer = auth()->user();
+            $balance = $this->payments->balance($catering->invoice);
+            $data['financial_summary'] = $viewer instanceof \App\Models\User && ! ServiceAccess::canViewMoney($viewer, 'catering') ? null : ServiceFinancials::block(
+                $catering->invoice->currency,
+                PaymentAllocationService::toMinorUnits($balance['invoice_total']),
+                PaymentAllocationService::toMinorUnits($balance['settled_amount']),
+                PaymentAllocationService::toMinorUnits((string) ($catering->invoice->paymentSchedules->firstWhere('kind', 'deposit')?->amount ?? $catering->invoice->minimum_payment_amount ?? '0')),
+                $catering->status === CateringRequest::STATUS_COMPLETED,
+            );
         }
         if ($staff) {
             $data['id'] = $catering->id;

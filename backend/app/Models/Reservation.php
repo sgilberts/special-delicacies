@@ -50,6 +50,12 @@ class Reservation extends Model
     public const TERMINAL_STATUSES = [self::STATUS_DECLINED, self::STATUS_CANCELLED, self::STATUS_EXPIRED, self::STATUS_COMPLETED];
 
     /**
+     * Outcomes after which no money is due. `completed` is deliberately absent:
+     * finishing the service does not settle its invoice.
+     */
+    public const NOT_PAYABLE_STATUSES = [self::STATUS_DECLINED, self::STATUS_CANCELLED, self::STATUS_EXPIRED];
+
+    /**
      * Allowed lifecycle transitions. `completed` is reachable only from
      * `confirmed`, so a new or merely accepted booking can never be marked
      * completed directly.
@@ -136,6 +142,12 @@ class Reservation extends Model
     public function invoices(): HasMany
     {
         return $this->hasMany(CommercialDocument::class)->where('document_type', CommercialDocument::TYPE_INVOICE);
+    }
+
+    /** Whether the customer may still pay what the reservation's invoice says is owed. */
+    public function acceptsPayment(): bool
+    {
+        return ! in_array($this->status, self::NOT_PAYABLE_STATUSES, true);
     }
 
     public function isTerminal(): bool

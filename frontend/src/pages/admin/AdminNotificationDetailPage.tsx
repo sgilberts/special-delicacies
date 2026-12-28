@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft, ArrowUpRight, Bell, CheckCircle2, Mail, Phone, Trash2, UserRound } from "lucide-react";
 import api from "@/lib/api";
+import PaymentNotificationDetails from "@/components/services/PaymentNotificationDetails";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { ErrorBanner, LoadingState, Panel, StatusPill, buttonDanger, buttonPrimary } from "@/components/inventory/InventoryUi";
 import {
@@ -124,6 +125,8 @@ export default function AdminNotificationDetailPage() {
               {notification.body || "No further detail was recorded for this notification."}
             </p>
           </div>
+
+          {notification.details && <PaymentNotificationDetails details={notification.details} />}
 
           {notification.action_path && notification.action_label ? (
             <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/60 p-4">

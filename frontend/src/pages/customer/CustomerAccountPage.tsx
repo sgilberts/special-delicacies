@@ -30,6 +30,7 @@ import AccountSecurityPanel from "@/components/account/AccountSecurityPanel";
 import TwoFactorSecurityPanel from "@/components/account/TwoFactorSecurityPanel";
 import PasskeySecurityPanel from "@/components/account/PasskeySecurityPanel";
 import ChangePasswordPanel from "@/components/account/ChangePasswordPanel";
+import PhoneTakenDialog from "@/components/account/PhoneTakenDialog";
 import CustomerCreditPanel from "@/components/account/CustomerCreditPanel";
 import CustomerAvatar from "@/components/customer/CustomerAvatar";
 import {
@@ -37,6 +38,7 @@ import {
   storeCustomer,
   type CustomerProfileRecord,
 } from "@/lib/customerProfile";
+import { profileSaveFailure } from "@/lib/profileErrors";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 
 type CustomerProfile = CustomerProfileRecord;
@@ -74,6 +76,8 @@ export default function CustomerAccountPage() {
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [phoneTaken, setPhoneTaken] = useState(false);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
@@ -100,12 +104,21 @@ export default function CustomerAccountPage() {
     e.preventDefault();
     setSaving(true);
     setNotice("");
+    setSaveError("");
     try {
-      const res = await customerApi.patch<{ data: CustomerProfile }>("/customer/profile", { name, email, phone });
+      const res = await customerApi.patch<{ data: CustomerProfile }>("/customer/profile", { name, email: email.trim() || null, phone });
       account.setDataset("profile", res.data.data);
       storeCustomer(res.data.data);
       notifyCustomerProfileUpdated();
+      // Show what was stored, which may be normalised from what was typed.
+      setName(res.data.data.name);
+      setEmail(res.data.data.email ?? "");
+      setPhone(res.data.data.phone);
       setNotice("Account profile updated.");
+    } catch (cause) {
+      const failure = profileSaveFailure(cause, "Your profile was not saved. Check your connection and try again.");
+      if (failure.phoneTaken) setPhoneTaken(true);
+      else setSaveError(failure.message);
     } finally {
       setSaving(false);
     }
@@ -269,6 +282,7 @@ export default function CustomerAccountPage() {
                 <span className="sd-field-label">Phone</span>
                 <input value={phone} onChange={(e) => setPhone(e.target.value)} className="sd-input" />
               </label>
+              {saveError && <p role="alert" className="sd-error">{saveError}</p>}
               <button type="submit" disabled={saving} className="sd-btn sd-btn--primary sm:justify-self-start">
                 {saving ? "Saving…" : "Save profile"}
               </button>
@@ -376,6 +390,7 @@ export default function CustomerAccountPage() {
           )}
         </section>
       </MotionPage>
+      {phoneTaken && <PhoneTakenDialog onClose={() => setPhoneTaken(false)} />}
     </div>
   );
 }

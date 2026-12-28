@@ -18,6 +18,8 @@ import { sectionFailureState, showsEmptyState, type SectionLoadState } from "@/l
 
 interface CustomerDetailModalProps {
   customerId: number;
+  /** Incremented when the record may have changed, to re-read it in place. */
+  refreshSignal?: number;
   capabilities: CustomerCapabilities;
   onClose: () => void;
   onEdit: (customer: CustomerDetail) => void;
@@ -29,6 +31,7 @@ type ProfileState = "loading" | "ready" | "error";
 
 export default function CustomerDetailModal({
   customerId,
+  refreshSignal = 0,
   capabilities,
   onClose,
   onEdit,
@@ -41,8 +44,8 @@ export default function CustomerDetailModal({
   const [financialState, setFinancialState] = useState<SectionLoadState>("loading");
   const [financials, setFinancials] = useState<CustomerFinancials | null>(null);
 
-  const loadProfile = useCallback(async () => {
-    setProfileState("loading");
+  const loadProfile = useCallback(async (quiet = false) => {
+    if (!quiet) setProfileState("loading");
     try {
       const response = await api.get<{ data: { customer: CustomerDetail; activity: CustomerActivityEvent[] } }>(
         `/admin/customers/${customerId}`,
@@ -51,7 +54,7 @@ export default function CustomerDetailModal({
       setActivity(response.data.data.activity ?? []);
       setProfileState("ready");
     } catch {
-      setProfileState("error");
+      if (!quiet) setProfileState("error");
     }
   }, [customerId]);
 
@@ -70,6 +73,10 @@ export default function CustomerDetailModal({
   useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
+
+  useEffect(() => {
+    if (refreshSignal > 0) void loadProfile(true);
+  }, [refreshSignal, loadProfile]);
 
   useEffect(() => {
     // Restricted financial information is never requested just because the

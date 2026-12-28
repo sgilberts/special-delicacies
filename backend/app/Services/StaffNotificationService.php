@@ -31,7 +31,8 @@ class StaffNotificationService
      *     action_path?: ?string,
      *     action_label?: ?string,
      *     customer_id?: ?int,
-     *     permission: string,
+     *     details?: ?array<string, mixed>,
+     *     permission: string|array<int, array<int, string>>,
      *     dedupe_key: string,
      * }  $message
      * @return array<int, StaffNotification>
@@ -57,6 +58,7 @@ class StaffNotificationService
                 'event' => $message['event'],
                 'title' => $message['title'],
                 'body' => $message['body'] ?? null,
+                'details' => $message['details'] ?? null,
                 'subject_type' => isset($message['subject']) ? $message['subject']::class : null,
                 'subject_id' => isset($message['subject']) ? $message['subject']->getKey() : null,
                 'subject_reference' => $message['reference'] ?? null,
@@ -77,14 +79,25 @@ class StaffNotificationService
         return $created;
     }
 
-    /** @return array<int, int> */
-    private function recipientIds(string $permission): array
+    /**
+     * Active staff holding one permission, or — for a list of groups — at least
+     * one permission from every group.
+     *
+     * @param  string|array<int, array<int, string>>  $permission
+     * @return array<int, int>
+     */
+    private function recipientIds(string|array $permission): array
     {
+        $groups = is_string($permission) ? [[$permission]] : $permission;
+
         return User::query()
             ->where('users.is_active', true)
-            ->where(function ($query) use ($permission): void {
-                $query->whereHas('roles.permissions', fn ($roles) => $roles->where('permissions.slug', $permission))
-                    ->orWhereHas('roles', fn ($roles) => $roles->where('roles.slug', 'super-admin'));
+            ->where(function ($query) use ($groups): void {
+                $query->where(function ($holder) use ($groups): void {
+                    foreach ($groups as $slugs) {
+                        $holder->whereHas('roles.permissions', fn ($roles) => $roles->whereIn('permissions.slug', $slugs));
+                    }
+                })->orWhereHas('roles', fn ($roles) => $roles->where('roles.slug', 'super-admin'));
             })
             ->pluck('users.id')
             ->map(fn ($id) => (int) $id)

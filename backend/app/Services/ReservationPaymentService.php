@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\PaymentTransaction;
+use App\Models\RefundRequest;
 use App\Models\Reservation;
 use DomainException;
 use Illuminate\Http\Request;
@@ -189,7 +190,9 @@ class ReservationPaymentService
             if ($lockedTransaction->status === 'succeeded') {
                 return $lockedTransaction->fresh();
             }
-            if ($lockedTransaction->status !== 'pending' || $lockedTransaction->payment_purpose !== self::PURPOSE) {
+            // A replaced or failed checkout can still be paid at the provider. A
+            // verified charge is real money, so those are recorded too.
+            if (! in_array($lockedTransaction->status, ['pending', 'cancelled', 'failed'], true) || $lockedTransaction->payment_purpose !== self::PURPOSE) {
                 return $lockedTransaction->fresh();
             }
 
@@ -203,23 +206,8 @@ class ReservationPaymentService
 
             $reservation = Reservation::query()->lockForUpdate()->findOrFail($lockedTransaction->reservation_id);
 
-            // The balance is always recomputed from verified transactions, so a
-            // replayed callback can never double-credit the reservation.
-            $paidMinor = 0;
-            foreach (PaymentTransaction::query()
-                ->where('reservation_id', $reservation->id)
-                ->where('payment_purpose', self::PURPOSE)
-                ->where('status', 'succeeded')
-                ->pluck('amount') as $amount) {
-                $paidMinor += PaymentAllocationService::toMinorUnits((string) $amount);
-            }
-
+            $paidMinor = $this->refreshPaid($reservation);
             $depositMinor = PaymentAllocationService::toMinorUnits((string) $reservation->deposit_required);
-            $totalMinor = PaymentAllocationService::toMinorUnits((string) $reservation->price_total);
-            $reservation->forceFill([
-                'amount_paid' => PaymentAllocationService::formatMinorUnits($paidMinor),
-                'payment_status' => $this->paymentStatus($depositMinor, $paidMinor, $totalMinor),
-            ]);
 
             $late = false;
             if ($reservation->status === Reservation::STATUS_AWAITING_PAYMENT) {
@@ -244,6 +232,7 @@ class ReservationPaymentService
             }
 
             $reservation->save();
+            app(ServicePaymentNotifier::class)->received($lockedTransaction);
 
             $this->recordEvent($reservation, 'deposit_verified', $lockedTransaction, $late);
             if ($late) {
@@ -287,7 +276,47 @@ class ReservationPaymentService
         });
     }
 
-    private function paymentStatus(int $depositMinor, int $paidMinor, int $totalMinor): string
+    /**
+     * Recompute what has been paid on a reservation, in place.
+     *
+     * An issued invoice's ledger is authoritative once there is one (it already
+     * holds the deposit). Otherwise it is every verified deposit less confirmed
+     * refunds, so a replayed callback can never credit the reservation twice.
+     */
+    public function refreshPaid(Reservation $reservation): int
+    {
+        $invoices = app(ReservationInvoiceService::class);
+        $invoice = $invoices->issuedInvoice($reservation);
+        if ($invoice) {
+            $invoices->creditDeposits($reservation, $invoice);
+            $reservation->refresh();
+
+            return PaymentAllocationService::toMinorUnits((string) $reservation->amount_paid);
+        }
+
+        $sum = fn ($amounts): int => $amounts->sum(fn ($amount): int => PaymentAllocationService::toMinorUnits((string) $amount));
+        $deposits = PaymentTransaction::query()
+            ->where('reservation_id', $reservation->id)
+            ->where('payment_purpose', self::PURPOSE)
+            ->whereIn('status', ['succeeded', 'refunded']);
+        $refunds = RefundRequest::query()
+            ->whereIn('payment_transaction_id', (clone $deposits)->select('id'))
+            ->where('status', RefundRequest::STATUS_CONFIRMED);
+        $paid = max(0, $sum($deposits->pluck('amount')) - $sum($refunds->pluck('amount')));
+
+        $reservation->forceFill([
+            'amount_paid' => PaymentAllocationService::formatMinorUnits($paid),
+            'payment_status' => self::paymentStatus(
+                PaymentAllocationService::toMinorUnits((string) $reservation->deposit_required),
+                $paid,
+                PaymentAllocationService::toMinorUnits((string) $reservation->price_total),
+            ),
+        ]);
+
+        return $paid;
+    }
+
+    public static function paymentStatus(int $depositMinor, int $paidMinor, int $totalMinor): string
     {
         if ($totalMinor > 0 && $paidMinor >= $totalMinor) {
             return Reservation::PAYMENT_PAID;

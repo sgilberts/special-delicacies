@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\ProfileRecordUpdated;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\CustomerAuditLog;
@@ -20,6 +21,7 @@ use App\Services\CompatiblePasswordHasher;
 use App\Services\CustomerAccountBroadcaster;
 use App\Services\GhanaPhoneNumber;
 use App\Services\OrganisationOrderService;
+use App\Services\PhoneOwnership;
 use App\Services\Security\AccountSessionService;
 use App\Services\Security\DeviceRecognitionService;
 use App\Services\TwoFactor\TwoFactorService;
@@ -31,17 +33,27 @@ class CustomerController extends Controller
     {
         $validator = Validator::make($request->all(), [
             'name' => ['required', 'string', 'min:2', 'max:120'],
-            'phone' => ['required', 'string', 'min:5', 'max:30', 'regex:/^[0-9+().\-\s]+$/', 'unique:customers,phone'],
+            'phone' => ['required', 'string', 'min:5', 'max:30', 'regex:/^[0-9+().\-\s]+$/'],
             'email' => ['nullable', 'email', 'max:255', 'unique:customers,email'],
             'password' => ['required', 'string', 'min:10', 'confirmed'],
         ]);
+        // Whether a taken number is *verified* is only said for an otherwise
+        // valid registration, so this is no cheap lookup. Alongside other
+        // mistakes a taken number is reported as any duplicate is.
+        $validator->after(function ($validator) use ($request): void {
+            $phone = $request->input('phone');
+            if ($validator->errors()->isNotEmpty() && ! $validator->errors()->has('phone')
+                && is_string($phone) && app(PhoneOwnership::class)->matching(Customer::class, $phone)->exists()) {
+                $validator->errors()->add('phone', 'The phone has already been taken.');
+            }
+        });
 
         if ($validator->fails()) {
             return response()->json(['success' => false, 'message' => 'The given data was invalid.', 'errors' => $validator->errors()], 422);
         }
 
         try {
-            [$customer, $issued] = DB::transaction(function () use ($validator, $request) {
+            [$customer, $issued] = app(PhoneOwnership::class)->claim(Customer::class, $validator->validated()['phone'], null, fn () => DB::transaction(function () use ($validator, $request) {
                 $customer = Customer::create([
                     'name' => trim($validator->validated()['name']),
                     'phone' => trim($validator->validated()['phone']),
@@ -55,7 +67,7 @@ class CustomerController extends Controller
 
                 $this->audit($request, $customer, 'registered', ['name', 'phone', 'email']);
                 return [$customer, app(ApiTokenSession::class)->issue($customer, 'customer-session', false)];
-            });
+            }));
         } catch (QueryException) {
             return response()->json(['success' => false, 'message' => 'An account with those contact details already exists.'], 409);
         }
@@ -218,7 +230,7 @@ class CustomerController extends Controller
         $customer = $request->user();
         $validator = Validator::make($request->all(), [
             'name' => ['sometimes', 'required', 'string', 'min:2', 'max:120'],
-            'phone' => ['sometimes', 'required', 'string', 'min:5', 'max:30', 'regex:/^[0-9+().\-\s]+$/', 'unique:customers,phone,'.$customer->id],
+            'phone' => ['sometimes', 'required', 'string', 'min:5', 'max:30', 'regex:/^[0-9+().\-\s]+$/'],
             'email' => ['sometimes', 'nullable', 'email', 'max:255', 'unique:customers,email,'.$customer->id],
         ]);
 
@@ -230,7 +242,9 @@ class CustomerController extends Controller
         if (array_key_exists('email', $values) && mb_strtolower(trim((string) $values['email'])) !== mb_strtolower((string) $customer->email)) {
             $customer->email_verified_at = null;
         }
-        if (array_key_exists('phone', $values) && ! GhanaPhoneNumber::sameNumber((string) $values['phone'], (string) $customer->phone)) {
+        $phoneChanged = array_key_exists('phone', $values)
+            && ! GhanaPhoneNumber::sameNumber((string) $values['phone'], (string) $customer->phone);
+        if ($phoneChanged) {
             $customer->phone_verified_at = null;
         }
         foreach (['name', 'phone', 'email'] as $field) {
@@ -240,18 +254,22 @@ class CustomerController extends Controller
                     : (is_string($values[$field]) ? trim($values[$field]) : $values[$field]);
             }
         }
+        $save = fn () => DB::transaction(function () use ($request, $customer, $values): void {
+            $customer->save();
+            $this->audit($request, $customer, 'profile_updated', array_keys($values));
+        });
         try {
-            DB::transaction(function () use ($request, $customer, $values): void {
-                $customer->save();
-                $this->audit($request, $customer, 'profile_updated', array_keys($values));
-            });
+            $phoneChanged
+                ? app(PhoneOwnership::class)->claim(Customer::class, (string) $values['phone'], $customer->id, $save)
+                : $save();
         } catch (QueryException) {
             return response()->json(['success' => false, 'message' => 'An account with those contact details already exists.'], 409);
         }
 
         app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::PROFILE, $customer->id);
+        ProfileRecordUpdated::announce($customer);
 
-        return response()->json(['success' => true, 'message' => 'Profile updated.', 'data' => $this->customerData($customer)]);
+        return response()->json(['success' => true, 'message' => 'Profile updated.', 'data' => $this->customerData($customer->refresh())]);
     }
 
     public function orders(Request $request): JsonResponse

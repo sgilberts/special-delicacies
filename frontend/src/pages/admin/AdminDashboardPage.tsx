@@ -19,6 +19,7 @@ import { useAuth } from "@/app/providers/useAuth";
 import type { OrderRecord } from "@/types/api";
 import { formatCedis, getSpiceTileAccent } from "@/lib/hospitality";
 import PageHeader from "@/components/public/PageHeader";
+import ServiceOverview from "@/components/services/ServiceOverview";
 import {
   CategorySalesBar,
   CompositionDonut,
@@ -129,6 +130,7 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [days, setDays] = useState(14);
+  const [refresh, setRefresh] = useState(0);
 
   const load = useCallback(async (rangeDays: number) => {
     setLoading(true);
@@ -177,7 +179,7 @@ export default function AdminDashboardPage() {
         align="start"
         actions={
           <>
-            <button type="button" onClick={() => void load(days)} className="sd-btn sd-btn--ghost sd-btn--sm" disabled={loading}>
+            <button type="button" onClick={() => { void load(days); setRefresh((count) => count + 1); }} className="sd-btn sd-btn--ghost sd-btn--sm" disabled={loading}>
               <RefreshCw size={15} className={loading ? "animate-spin" : ""} aria-hidden="true" /> Refresh
             </button>
             <Link to="/admin/orders" className="sd-btn sd-btn--primary sd-btn--sm">
@@ -251,6 +253,8 @@ export default function AdminDashboardPage() {
           );
         })}
       </div>
+
+      <ServiceOverview refresh={refresh} />
 
       <section className="sd-panel">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">

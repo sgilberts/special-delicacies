@@ -14,7 +14,8 @@ import {
   X,
   Eye,
 } from "lucide-react";
-import api, { cachedGet } from "@/lib/api";
+import { useProfileRealtime } from "@/hooks/useProfileRealtime";
+import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import type { StaffUser, RoleItem, PaginatedResponse, ApiResponse } from "@/types/api";
 import PasswordInput from "@/components/ui/PasswordInput";
@@ -83,8 +84,8 @@ export default function AdminStaffPage() {
     }
   }, []);
 
-  const fetchStaff = useCallback(async () => {
-    setLoading(true);
+  const fetchStaff = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true);
     setError(null);
     try {
       const params = new URLSearchParams();
@@ -94,7 +95,7 @@ export default function AdminStaffPage() {
       params.append("page", page.toString());
       params.append("per_page", "15");
 
-      const response = await cachedGet<PaginatedResponse<StaffUser>>(`/admin/staff?${params.toString()}`, 10_000);
+      const response = await api.get<PaginatedResponse<StaffUser>>(`/admin/staff?${params.toString()}`);
       if (response.data.success) {
         setStaff(response.data.data);
         setTotalPages(response.data.meta.last_page);
@@ -106,6 +107,9 @@ export default function AdminStaffPage() {
       setLoading(false);
     }
   }, [search, roleFilter, statusFilter, page]);
+
+  // Staff saving their own profile updates this list without a reload.
+  useProfileRealtime("staff", () => { void fetchStaff(true); });
 
   useEffect(() => {
     fetchStaff();

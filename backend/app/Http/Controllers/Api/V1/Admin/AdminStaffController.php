@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Events\ProfileRecordUpdated;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\AuditService;
+use App\Services\GhanaPhoneNumber;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -212,11 +214,21 @@ class AdminStaffController extends Controller
         ];
 
         DB::transaction(function () use ($targetUser, $validated, $currentUser, $oldValues, $request) {
-            $targetUser->update([
+            $targetUser->fill([
                 'name'  => $validated['name'],
                 'email' => strtolower(trim($validated['email'])),
                 'phone' => $validated['phone'] ?? null,
             ]);
+            // A changed contact detail must be verified again, exactly as when
+            // the staff member changes it from their own profile.
+            if (strtolower((string) $oldValues['email']) !== $targetUser->email) {
+                $targetUser->email_verified_at = null;
+            }
+            if (! GhanaPhoneNumber::sameNumber($targetUser->phone, $oldValues['phone'])) {
+                $targetUser->phone_verified_at = null;
+            }
+            $targetUser->save();
+            ProfileRecordUpdated::announce($targetUser);
 
             if (isset($validated['role'])) {
                 $role = Role::where('slug', $validated['role'])->firstOrFail();

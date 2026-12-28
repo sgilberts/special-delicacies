@@ -1,436 +1,221 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import {
-  AlertCircle,
-  ArrowLeft,
-  ArrowRight,
-  BadgeCheck,
-  Info,
-  KeyRound,
-  LifeBuoy,
-  Mail,
-  MailCheck,
-  Shield,
-  Smartphone,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { ArrowLeft, CheckCircle2, KeyRound, MailCheck, ShieldCheck } from "lucide-react";
 import api from "@/lib/api";
 import customerApi from "@/lib/customerApi";
-import PasswordInput from "@/components/ui/PasswordInput";
 import AuthShell from "@/components/auth/AuthShell";
+import NewPasswordStep from "@/components/auth/recovery/NewPasswordStep";
+import RequestPinStep from "@/components/auth/recovery/RequestPinStep";
+import VerifyPinStep from "@/components/auth/recovery/VerifyPinStep";
 import { MotionPage } from "@/components/ui/MotionPrimitives";
+import { useCountdown } from "@/hooks/useCountdown";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import {
+  clearRecovery, deadlineFrom, loadPendingPin, loadResetTransaction, recoveryEndpoints, recoveryFailure, recoveryPaths,
+  savePendingPin, saveResetTransaction,
+  type PendingPin, type RecoveryAccount, type RecoveryChannel, type ResetTransaction,
+} from "@/lib/passwordRecovery";
 
-type Props = { accountType: "customer" | "staff" };
-type Channel = "email" | "phone";
+type Step = "request" | "verify" | "reset";
+type Props = { accountType: RecoveryAccount; step: Step };
 
-export default function PasswordRecoveryPage({ accountType }: Props) {
-  const [params] = useSearchParams();
+const STEP_NUMBER: Record<Step, number> = { request: 1, verify: 2, reset: 3 };
+const STEP_ICON = { request: KeyRound, verify: MailCheck, reset: ShieldCheck };
+
+/**
+ * Forgotten password: request a PIN, verify it, choose a new password. Each
+ * step has its own address, and progress survives a refresh of the same tab.
+ */
+export default function PasswordRecoveryPage({ accountType, step }: Props) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const { content } = useRestaurantContent();
   const isStaff = accountType === "staff";
   const client = isStaff ? api : customerApi;
-  const [channel, setChannel] = useState<Channel>(params.get("method") === "phone" ? "phone" : "email");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-  const [challengeId, setChallengeId] = useState(params.get("challenge") ?? "");
-  const [token, setToken] = useState(params.get("token") ?? "");
-  const [code, setCode] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirmation, setConfirmation] = useState("");
-  const [message, setMessage] = useState("");
+  const paths = recoveryPaths(accountType);
+  const endpoints = recoveryEndpoints(accountType);
+
+  const [pending, setPending] = useState<PendingPin | null>(() => loadPendingPin(sessionStorage, accountType));
+  const [transaction, setTransaction] = useState<ResetTransaction | null>(() => {
+    const challengeId = params.get("challenge");
+    const token = params.get("token");
+    // The emailed link carries its own single-use token.
+    if (challengeId && token) return { challengeId, token, expiresAt: null };
+    return loadResetTransaction(sessionStorage, accountType);
+  });
+  const [busy, setBusy] = useState<"" | "request" | "verify" | "resend" | "reset">("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
-  const [phoneRequestSent, setPhoneRequestSent] = useState(false);
-  const [codeEntry, setCodeEntry] = useState(params.get("method") === "code");
-  const isReset = Boolean(params.get("token") || challengeId || phoneRequestSent || codeEntry);
+  const [notice, setNotice] = useState("");
+  const [blockedUntil, setBlockedUntil] = useState(0);
+  const [done, setDone] = useState(false);
+  const requestWait = useCountdown(blockedUntil);
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  // Take a link token out of the address bar and history straight away.
+  useEffect(() => {
+    if (step !== "reset" || !params.has("token") || !transaction) return;
+    saveResetTransaction(sessionStorage, accountType, transaction);
+    navigate(paths.reset, { replace: true });
+  }, [step, params, transaction, accountType, navigate, paths.reset]);
 
   useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = window.setInterval(() => setCooldown((seconds) => Math.max(0, seconds - 1)), 1000);
-    return () => window.clearInterval(timer);
-  }, [cooldown]);
+    document.title = `${isStaff ? "Staff password" : "Password"} reset | ${content.restaurant_name || "Special Delicacies"}`;
+  }, [isStaff, content.restaurant_name]);
 
-  function errorMessage(err: unknown, fallback: string): string {
-    const response = (err as { response?: { status?: number; data?: { message?: string; errors?: Record<string, string[]> } } }).response;
-    if (response?.status === 429) return "Too many attempts. Please wait a minute before trying again.";
-    const first = Object.values(response?.data?.errors ?? {})[0]?.[0];
-    return first || response?.data?.message || fallback;
+  // The success view has no field to focus, so announce its heading.
+  useEffect(() => {
+    if (done) heading.current?.focus();
+  }, [done]);
+
+  async function sendPin(channel: RecoveryChannel, identifier: string, mode: "request" | "resend"): Promise<boolean> {
+    setBusy(mode); setError(""); setNotice("");
+    try {
+      const response = await client.post<{ data: { expires_in: number; resend_in: number } }>(
+        endpoints.request(channel),
+        { [channel]: identifier },
+      );
+      const { expires_in, resend_in } = response.data.data;
+      const next: PendingPin = { channel, identifier, expiresAt: deadlineFrom(expires_in), resendAt: deadlineFrom(resend_in) };
+      savePendingPin(sessionStorage, accountType, next);
+      setPending(next);
+      if (mode === "request") navigate(paths.verify);
+      else setNotice("A new PIN is on its way. Earlier PINs no longer work.");
+      return true;
+    } catch (cause) {
+      const failure = recoveryFailure(cause, "We could not send a PIN. Check your connection and try again.");
+      setError(failure.message);
+      if (failure.resendIn !== null) {
+        const until = deadlineFrom(failure.resendIn);
+        if (mode === "request") setBlockedUntil(until);
+        else if (pending) {
+          const next = { ...pending, resendAt: until };
+          savePendingPin(sessionStorage, accountType, next);
+          setPending(next);
+        }
+      }
+      return false;
+    } finally { setBusy(""); }
   }
 
-  async function requestRecovery(event: FormEvent) {
-    event.preventDefault();
-    if (cooldown > 0) return;
-    setBusy(true); setError(""); setMessage("");
+  async function verifyPin(pin: string): Promise<boolean> {
+    if (!pending) return false;
+    setBusy("verify"); setError(""); setNotice("");
     try {
-      const url = channel === "email"
-        ? (isStaff ? "/auth/password/forgot" : "/customers/password/forgot")
-        : (isStaff ? "/auth/password/phone/forgot" : "/customers/password/phone/forgot");
-      await client.post(url, channel === "email" ? { email } : { phone });
-      if (channel === "phone") setPhoneRequestSent(true);
-      setCooldown(60);
-      setMessage(channel === "email"
-        ? "If the account can use email recovery, a message with a reset link and a six-digit code will be sent. Check your inbox."
-        : "If the account can use phone recovery and SMS delivery is configured, an SMS will be sent. Enter the reference and code from that message below.");
-    } catch (err) {
-      setError(errorMessage(err, "We could not process the request. Please wait a moment and try again."));
-    } finally { setBusy(false); }
+      const response = await client.post<{ data: { challenge_id: string; token: string; expires_in: number } }>(
+        endpoints.verify,
+        { [pending.channel]: pending.identifier, code: pin },
+      );
+      const { challenge_id, token, expires_in } = response.data.data;
+      const next: ResetTransaction = { challengeId: challenge_id, token, expiresAt: deadlineFrom(expires_in) };
+      saveResetTransaction(sessionStorage, accountType, next);
+      setTransaction(next);
+      navigate(paths.reset, { replace: true });
+      return true;
+    } catch (cause) {
+      setError(recoveryFailure(cause, "We could not check that PIN. Check your connection and try again.").message);
+      return false;
+    } finally { setBusy(""); }
   }
 
-  async function resendPhoneCode() {
-    if (cooldown > 0 || !phone.trim()) return;
-    setBusy(true); setError(""); setMessage("");
+  async function resetPassword(password: string, confirmation: string) {
+    if (!transaction) return;
+    setBusy("reset"); setError("");
     try {
-      const url = isStaff ? "/auth/password/phone/forgot" : "/customers/password/phone/forgot";
-      await client.post(url, { phone });
-      setCooldown(60);
-      setMessage("A new recovery message has been requested. Use the newest reference and code.");
-    } catch (err) {
-      setError(errorMessage(err, "We could not resend the recovery message yet."));
-    } finally { setBusy(false); }
-  }
-
-  async function resetPassword(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError(""); setMessage("");
-    try {
-      const url = channel === "phone"
-        ? (isStaff ? "/auth/password/phone/reset" : "/customers/password/phone/reset")
-        : token
-          ? (isStaff ? "/auth/password/reset" : "/customers/password/reset")
-          : (isStaff ? "/auth/password/email-code/reset" : "/customers/password/email-code/reset");
-      await client.post(url, {
-        challenge_id: challengeId,
-        ...(channel === "phone" ? { code } : token ? { token } : { code }),
+      await client.post(endpoints.reset, {
+        challenge_id: transaction.challengeId,
+        token: transaction.token,
         password,
         password_confirmation: confirmation,
       });
-      setMessage("Password reset successfully. Sign in with your new password.");
-      setPassword(""); setConfirmation(""); setToken(""); setCode("");
-    } catch (err) {
-      setError(errorMessage(err, "The reset details may be invalid or expired. Request a new reset and try again."));
-    } finally { setBusy(false); }
+      clearRecovery(sessionStorage, accountType);
+      setDone(true);
+    } catch (cause) {
+      const response = (cause as { response?: { status?: number; data?: { errors?: Record<string, string[]> } } })?.response;
+      const errors = response?.data?.errors ?? {};
+      // Anything but a password problem means the authorisation has lapsed.
+      if (response?.status === 404 || errors.token || errors.challenge) {
+        clearRecovery(sessionStorage, accountType);
+        setTransaction(null);
+      } else {
+        setError(recoveryFailure(cause, "Your password could not be saved. Try again.").message);
+      }
+    } finally { setBusy(""); }
   }
 
-  function startOver() {
-    setPhoneRequestSent(false);
-    setCodeEntry(false);
-    setChallengeId("");
-    setToken("");
-    setCode("");
-    setPassword("");
-    setConfirmation("");
-    setMessage("");
-    setError("");
-    setCooldown(0);
-    navigate(isStaff ? "/admin/password/forgot" : "/account/password/forgot", { replace: true });
+  function startAgain() {
+    clearRecovery(sessionStorage, accountType);
+    setPending(null); setTransaction(null); setError(""); setNotice("");
+    navigate(paths.request, { replace: true });
   }
 
-  const loginPath = isStaff ? "/admin/login" : "/account/login";
-  const brandName = content.restaurant_name || "Special Delicacies";
+  if (step === "verify" && !pending) return <Navigate to={transaction ? paths.reset : paths.request} replace />;
+
+  const lapsed = step === "reset" && !transaction && !done;
+  const Icon = done ? CheckCircle2 : STEP_ICON[step];
+  const title = done ? "Password updated"
+    : lapsed ? "This reset has expired"
+      : step === "request" ? "Forgot your password?"
+        : step === "verify" ? "Enter your PIN"
+          : "Choose a new password";
+  const intro = done ? `Sign in with your new password.${isStaff ? " You will still need your authenticator code." : " Other devices have been signed out."}`
+    : lapsed ? "For your security, a reset can only be used once and for a short time. Request a new PIN to continue."
+      : step === "request" ? `Enter the email address or phone number on your ${isStaff ? "staff" : "customer"} account. We will send a six-digit PIN.`
+        : step === "verify" ? <>If <strong className="break-all text-[var(--color-text)]">{pending?.identifier}</strong> matches an account, a six-digit PIN has been sent to it.</>
+          : "Your PIN was accepted. Pick a password you do not use anywhere else.";
 
   return (
     <AuthShell
-      backTo={loginPath}
+      backTo={paths.login}
       backLabel="Back to sign in"
-      brandName={brandName}
+      brandName={content.restaurant_name || "Special Delicacies"}
       brandLogo={content.restaurant_logo}
     >
-      <MotionPage className="relative flex min-h-[calc(100vh-64px)] flex-col items-center px-4 py-8 sm:py-12">
-        {/* Ambient culinary glows */}
-        <span className="auth-glow -left-12 -top-12 h-48 w-48 bg-[var(--color-highlight)] opacity-25" aria-hidden="true" />
-        <span className="auth-glow -right-10 top-40 h-44 w-44 bg-[var(--color-primary)] opacity-10" aria-hidden="true" />
-
-        <div className="relative z-10 w-full max-w-md">
-          <div className="mb-5 flex flex-col gap-1.5">
-            <div className="inline-flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-[var(--color-primary)]" aria-hidden="true" />
-              <p className="auth-eyebrow text-[var(--color-primary)]">
-                Security recovery • {brandName}
-              </p>
-            </div>
-            <h1 className="text-[26px] font-extrabold leading-[34px] tracking-[-0.015em] text-[var(--color-text)] sm:text-[30px] sm:leading-[38px]">
-              {isReset ? "Choose a new password" : "Reset your password"}
-            </h1>
-            <p className="text-sm leading-relaxed text-[var(--color-text-secondary)]">
-              {isReset
-                ? "Enter the details from your recovery message, then choose a new password for your account."
-                : "Enter your registered email address or Ghanaian phone number and we’ll send you an instant reset link and OTP code."}
-            </p>
-          </div>
-
-          {message && (
-            <div role="status" className="auth-status auth-status--success mb-4">
-              <MailCheck size={18} aria-hidden="true" className="mt-0.5 shrink-0" />
-              <span>{message}</span>
-            </div>
-          )}
-          {error && (
-            <div role="alert" className="auth-status auth-status--error mb-4">
-              <AlertCircle size={18} aria-hidden="true" className="mt-0.5 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {!isReset && (
-            <div className="auth-card p-5 sm:p-6">
-              <div className="auth-segmented" role="group" aria-label="Choose recovery method">
-                <button
-                  type="button"
-                  onClick={() => setChannel("email")}
-                  aria-pressed={channel === "email"}
-                  className="auth-segmented__option"
-                >
-                  <Mail size={16} aria-hidden="true" />
-                  Email link
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setChannel("phone")}
-                  aria-pressed={channel === "phone"}
-                  className="auth-segmented__option"
-                >
-                  <Smartphone size={16} aria-hidden="true" />
-                  Phone code
-                </button>
-              </div>
-
-              <form onSubmit={requestRecovery} className="mt-5 space-y-4">
-                {channel === "email" ? (
-                  <label className="block">
-                    <span className="mb-1.5 flex items-center justify-between gap-2 text-sm font-semibold text-[var(--color-text)]">
-                      Email address
-                      <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--color-primary)]">
-                        <Shield size={13} aria-hidden="true" />
-                        Secure delivery
-                      </span>
-                    </span>
-                    <span className="relative flex items-center">
-                      <Mail size={20} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--color-text-secondary)]" />
-                      <input
-                        required
-                        type="email"
-                        autoComplete="email"
-                        value={email}
-                        onChange={event => setEmail(event.target.value)}
-                        placeholder="kofi@example.com"
-                        className="pub-input pl-11"
-                      />
-                    </span>
-                  </label>
-                ) : (
-                  <label className="block">
-                    <span className="mb-1.5 flex items-center justify-between gap-2 text-sm font-semibold text-[var(--color-text)]">
-                      Ghana telephone number
-                      <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--color-primary)]">
-                        <Shield size={13} aria-hidden="true" />
-                        Ghanaian dialing OK
-                      </span>
-                    </span>
-                    <span className="relative flex items-center">
-                      <Smartphone size={20} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--color-text-secondary)]" />
-                      <input
-                        required
-                        type="tel"
-                        autoComplete="tel"
-                        value={phone}
-                        onChange={event => setPhone(event.target.value)}
-                        placeholder="024 XXX XXXX"
-                        className="pub-input pl-11"
-                      />
-                    </span>
-                    <span className="auth-helper mt-2">
-                      <Info size={15} aria-hidden="true" className="mt-0.5 shrink-0 text-[var(--color-primary)]" />
-                      <span>Supports MTN, Telecel and AT Ghana networks.</span>
-                    </span>
-                  </label>
-                )}
-
-                <button disabled={busy || cooldown > 0} className="auth-gradient-btn">
-                  {busy ? "Sending…" : cooldown > 0 ? `Resend available in ${cooldown}s` : "Send recovery instructions"}
-                  {!busy && <ArrowRight size={18} aria-hidden="true" />}
-                </button>
-              </form>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setCodeEntry(true);
-                  navigate(`${isStaff ? "/admin/password/reset" : "/account/password/reset"}?method=code`, { replace: true });
-                }}
-                className="mt-3 flex w-full min-h-11 items-center justify-center gap-2 rounded-full border border-[var(--color-border)] text-sm font-semibold text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-secondary)]"
-              >
-                <KeyRound size={18} aria-hidden="true" />
-                I already have a recovery code
-              </button>
-
-              <Link
-                to={loginPath}
-                className="mt-2 flex min-h-11 items-center justify-center gap-2 rounded-full text-sm font-semibold text-[var(--color-primary)] transition-colors hover:bg-[var(--color-surface-secondary)]"
-              >
-                <ArrowLeft size={18} aria-hidden="true" />
-                Back to sign in
-              </Link>
-            </div>
-          )}
-
-          {isReset && (
-            <div className="auth-card p-5 sm:p-6">
-              <form onSubmit={resetPassword} className="space-y-4">
-                {channel === "phone" ? (
-                  <>
-                    <label className="block">
-                      <span className="mb-1.5 block text-sm font-semibold text-[var(--color-text)]">Request reference</span>
-                      <span className="relative flex items-center">
-                        <KeyRound size={20} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--color-text-secondary)]" />
-                        <input
-                          required
-                          value={challengeId}
-                          onChange={event => setChallengeId(event.target.value)}
-                          className="pub-input pl-11"
-                        />
-                      </span>
-                    </label>
-                    <label className="block">
-                      <span className="mb-1.5 block text-sm font-semibold text-[var(--color-text)]">Six-digit code</span>
-                      <span className="relative flex items-center">
-                        <Smartphone size={20} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--color-text-secondary)]" />
-                        <input
-                          required
-                          inputMode="numeric"
-                          pattern="[0-9]{6}"
-                          maxLength={6}
-                          value={code}
-                          onChange={event => setCode(event.target.value)}
-                          className="pub-input pl-11 tracking-[0.2em]"
-                        />
-                      </span>
-                    </label>
-                  </>
-                ) : token ? (
-                  <>
-                    <label className="block">
-                      <span className="mb-1.5 block text-sm font-semibold text-[var(--color-text)]">Reset token</span>
-                      <PasswordInput
-                        required
-                        aria-label="Reset token"
-                        autoComplete="off"
-                        value={token}
-                        onChange={event => setToken(event.target.value)}
-                        className="pub-input"
-                      />
-                    </label>
-                    <input type="hidden" value={challengeId} readOnly />
-                  </>
-                ) : (
-                  <>
-                    <label className="block">
-                      <span className="mb-1.5 block text-sm font-semibold text-[var(--color-text)]">Request reference</span>
-                      <span className="relative flex items-center">
-                        <KeyRound size={20} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--color-text-secondary)]" />
-                        <input
-                          required
-                          value={challengeId}
-                          onChange={event => setChallengeId(event.target.value)}
-                          placeholder="Reference from your recovery email"
-                          className="pub-input pl-11"
-                        />
-                      </span>
-                    </label>
-                    <label className="block">
-                      <span className="mb-1.5 block text-sm font-semibold text-[var(--color-text)]">Six-digit code</span>
-                      <span className="relative flex items-center">
-                        <Mail size={20} aria-hidden="true" className="pointer-events-none absolute left-3.5 text-[var(--color-text-secondary)]" />
-                        <input
-                          required
-                          inputMode="numeric"
-                          pattern="[0-9]{6}"
-                          maxLength={6}
-                          value={code}
-                          onChange={event => setCode(event.target.value)}
-                          className="pub-input pl-11 tracking-[0.2em]"
-                        />
-                      </span>
-                    </label>
-                  </>
-                )}
-
-                <label className="block">
-                  <span className="mb-1.5 flex items-center justify-between gap-2 text-sm font-semibold text-[var(--color-text)]">
-                    New password
-                    <span className="flex items-center gap-1 text-[11px] font-semibold text-[var(--color-primary)]">
-                      <BadgeCheck size={13} aria-hidden="true" />
-                      At least 10 characters
-                    </span>
-                  </span>
-                  <PasswordInput
-                    required
-                    minLength={10}
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={event => setPassword(event.target.value)}
-                    className="pub-input"
-                  />
-                </label>
-
-                <label className="block">
-                  <span className="mb-1.5 block text-sm font-semibold text-[var(--color-text)]">Confirm new password</span>
-                  <PasswordInput
-                    required
-                    minLength={10}
-                    autoComplete="new-password"
-                    value={confirmation}
-                    onChange={event => setConfirmation(event.target.value)}
-                    className="pub-input"
-                  />
-                </label>
-
-                <button disabled={busy} className="auth-gradient-btn">
-                  {busy ? "Updating…" : "Reset password"}
-                  {!busy && <ArrowRight size={18} aria-hidden="true" />}
-                </button>
-              </form>
-
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-                {channel === "phone" ? (
-                  <button
-                    type="button"
-                    onClick={() => void resendPhoneCode()}
-                    disabled={busy || cooldown > 0 || !phone.trim()}
-                    className="font-semibold text-[var(--color-primary)] disabled:opacity-50"
-                  >
-                    {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
-                  </button>
-                ) : (
-                  <button type="button" onClick={startOver} className="font-semibold text-[var(--color-primary)]">
-                    Request a new link
-                  </button>
-                )}
-                <button type="button" onClick={startOver} className="font-semibold text-[var(--color-text-secondary)]">
-                  Start over
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Concierge reassurance */}
-          <div className="auth-helper mt-4 items-center p-4">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--color-surface)] text-[var(--color-primary)] shadow-[var(--shadow-sm)]">
-              <LifeBuoy size={20} aria-hidden="true" />
+      <MotionPage className="sd-container grid min-h-[calc(100vh-64px)] place-items-center py-8 sm:py-12">
+        <section aria-labelledby="recovery-title" className="sd-card w-full max-w-md p-5 sm:p-8">
+          <div className="flex items-center justify-between gap-3">
+            <span className="grid h-11 w-11 place-items-center rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--color-accent)_12%,transparent)] text-[var(--color-accent)]">
+              <Icon size={21} aria-hidden="true" />
             </span>
-            <span>
-              <span className="block text-sm font-bold text-[var(--color-text)]">Need help signing in?</span>
-              <span className="block text-xs text-[var(--color-text-secondary)]">
-                Contact your restaurant administrator for account or access help.
+            {!done && !lapsed && (
+              <span className="text-xs font-semibold text-[var(--color-text-secondary)]">
+                {isStaff ? "Staff · " : ""}Step {STEP_NUMBER[step]} of 3
               </span>
-            </span>
+            )}
           </div>
+          <h1 id="recovery-title" ref={heading} tabIndex={-1} className="sd-headline-lg mt-4 outline-none">{title}</h1>
+          <p className="sd-body mb-6 mt-2 text-[var(--color-text-secondary)]">{intro}</p>
 
-          <p className="mt-5 text-center text-sm">
-            <Link className="font-semibold text-[var(--color-primary)] hover:underline" to={loginPath}>
-              Return to sign in
+          {done ? (
+            <Link to={paths.login} className="sd-btn sd-btn--primary sd-btn--block no-underline">Go to sign in</Link>
+          ) : lapsed ? (
+            <button type="button" onClick={startAgain} className="sd-btn sd-btn--primary sd-btn--block">Request a new PIN</button>
+          ) : step === "request" ? (
+            <RequestPinStep
+              busy={busy === "request"}
+              error={error}
+              waitSeconds={requestWait}
+              onRequest={(channel, identifier) => void sendPin(channel, identifier, "request")}
+            />
+          ) : step === "verify" && pending ? (
+            <VerifyPinStep
+              pending={pending}
+              busy={busy === "verify" || busy === "resend" ? busy : ""}
+              error={error}
+              notice={notice}
+              onVerify={verifyPin}
+              onResend={() => sendPin(pending.channel, pending.identifier, "resend")}
+              onChangeIdentifier={startAgain}
+            />
+          ) : (
+            <NewPasswordStep busy={busy === "reset"} error={error} onReset={(password, confirmation) => void resetPassword(password, confirmation)} />
+          )}
+
+          {!done && (
+            <Link to={paths.login} className="mt-5 flex min-h-11 items-center justify-center gap-2 text-sm font-semibold text-[var(--color-accent)] no-underline hover:underline">
+              <ArrowLeft size={16} aria-hidden="true" /> Back to sign in
             </Link>
-          </p>
-        </div>
+          )}
+        </section>
       </MotionPage>
     </AuthShell>
   );

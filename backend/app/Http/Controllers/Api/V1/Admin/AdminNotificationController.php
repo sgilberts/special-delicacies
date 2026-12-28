@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\StaffNotification;
 use App\Models\User;
 use App\Services\NotificationPresentation;
+use App\Services\ServiceAccess;
 use App\Services\StaffNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -178,6 +179,12 @@ class AdminNotificationController extends Controller
     private function present(StaffNotification $notification, bool $canSeeCustomer, bool $detailed = false): array
     {
         $customer = $canSeeCustomer ? $notification->customer : null;
+        // Permissions can be withdrawn after a notification was recorded, so the
+        // amounts are checked again every time they are shown.
+        $details = $notification->details;
+        $user = auth()->user();
+        $moneyHidden = $details !== null && ! ($user instanceof User && ($user->hasPermission('financials.view')
+            || ServiceAccess::canViewMoney($user, (string) ($details['source'] ?? 'reservation'))));
 
         return [
             'id' => $notification->id,
@@ -185,7 +192,8 @@ class AdminNotificationController extends Controller
             'category_label' => NotificationPresentation::categoryLabel($notification->category),
             'event' => $notification->event,
             'title' => $notification->title,
-            'body' => $notification->body,
+            'body' => $moneyHidden ? 'Payment details require financial access.' : $notification->body,
+            'details' => $moneyHidden ? null : $details,
             'reference' => $notification->subject_reference,
             'action_path' => NotificationPresentation::actionPath(
                 $notification->action_path,

@@ -168,11 +168,14 @@ class CustomerCreditService
             $outstanding = $this->allocations->invoiceOutstandingMinor($document);
             if ($minor > $creditBefore) throw new DomainException('Credit application exceeds the available credit balance.');
             if ($minor > $outstanding) throw new DomainException('Credit application exceeds the invoice outstanding balance.');
-            return CustomerCreditLedgerEntry::query()->create($this->entryData(
+            $application = CustomerCreditLedgerEntry::query()->create($this->entryData(
                 CustomerCreditLedgerEntry::TYPE_APPLICATION, $operationReference, $payer, $document->currency,
                 $minor, $reason, $actor, $creditBefore, $creditBefore - $minor,
                 null, $document->id, null, null, $outstanding, $outstanding - $minor,
             ));
+            app(InvoiceSettlementSync::class)->apply($document);
+
+            return $application;
         }, 3);
 
         if ($entry->wasRecentlyCreated) {

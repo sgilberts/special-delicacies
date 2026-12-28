@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Contracts\ReportsProviderReference;
 use App\Contracts\SmsOtpDelivery;
+use App\Events\ProfileRecordUpdated;
 use App\Exceptions\OtpDeliveryUnavailable;
 use App\Exceptions\OtpCooldownActive;
 use App\Mail\AccountOtpMail;
@@ -26,6 +27,18 @@ use RuntimeException;
 
 class AccountSecurityService
 {
+    /** How long a verified PIN authorises choosing the new password. */
+    public const RESET_TRANSACTION_MINUTES = 10;
+
+    /**
+     * Last-resort duplicate-send guard for recovery challenges. The user-facing
+     * cooldown is PasswordRecoveryLimiter; this stays shorter so a resend that
+     * the limiter allows is never silently dropped here.
+     */
+    private const RECOVERY_DUPLICATE_GUARD_SECONDS = 45;
+
+    private const INVALID_PIN = 'That PIN is incorrect or has expired. Check the newest message, or request a new PIN.';
+
     public function __construct(
         private readonly SmsOtpDelivery $sms,
         private readonly CommunicationSettings $communication,
@@ -42,6 +55,7 @@ class AccountSecurityService
         if ($channel === 'email' && ! filter_var($recipient, FILTER_VALIDATE_EMAIL)) throw ValidationException::withMessages(['email' => ['Add a valid email address before requesting verification.']]);
         $verifiedField = $channel.'_verified_at';
         if ($account->{$verifiedField}) throw ValidationException::withMessages([$channel => ['This contact detail is already verified.']]);
+        if ($channel === 'phone') app(PhoneOwnership::class)->assertNotVerifiedElsewhere($account::class, $recipient, $account->id);
 
         $code = (string) random_int(100000, 999999);
         $challenge = $this->createChallenge($account, 'verification', $channel, $recipient, Hash::make($code));
@@ -60,7 +74,7 @@ class AccountSecurityService
 
     public function verifyContact(Customer|User $account, string $channel, string $challengeId, string $code, Request $request): void
     {
-        $verified = DB::transaction(function () use ($account, $channel, $challengeId, $code, $request): bool {
+        $check = fn (): bool => DB::transaction(function () use ($account, $channel, $challengeId, $code, $request): bool {
             $challenge = $this->lockedChallenge($challengeId);
             $this->assertChallenge($challenge, $account, 'verification', $channel);
             if (! app(CompatiblePasswordHasher::class)->check($code, $challenge->secret_hash)) {
@@ -73,15 +87,17 @@ class AccountSecurityService
             $this->event($account, $channel.'_verified', $channel, $request);
             return true;
         }, 3);
+        $verified = $channel === 'phone'
+            ? app(PhoneOwnership::class)->verify($account::class, (string) $account->phone, $account->id, $check)
+            : $check();
+        if ($verified) ProfileRecordUpdated::announce($account);
         if (! $verified) throw ValidationException::withMessages(['code' => ['The verification code is invalid or expired.']]);
     }
 
     public function requestEmailPasswordReset(string $accountType, string $email, Request $request): void
     {
         $email = mb_strtolower(trim($email));
-        $account = $accountType === 'customer'
-            ? Customer::query()->where('email', $email)->where('is_active', true)->first()
-            : User::query()->where('email', $email)->where('is_active', true)->first();
+        $account = $this->recoveryAccount($accountType, 'email', $email);
         if (! $account || ! filter_var($email, FILTER_VALIDATE_EMAIL)) return;
 
         $plan = $this->communication->recoveryChannels($account, 'email');
@@ -132,16 +148,8 @@ class AccountSecurityService
         } catch (ValidationException) {
             return;
         }
-        $variants = GhanaPhoneNumber::lookupVariants($normalized);
-        $model = $accountType === 'staff' ? User::class : Customer::class;
-        $accounts = $model::query()->where('is_active', true)
-            ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', ''), '.', '') IN (?, ?, ?)", $variants)
-            ->limit(2)
-            ->get();
-        // Normalized phone formats can collide even when the stored strings differ.
-        // Refuse delivery when the destination cannot be tied to exactly one account.
-        if ($accounts->count() !== 1) return;
-        $account = $accounts->first();
+        $account = $this->recoveryAccount($accountType, 'phone', $normalized);
+        if (! $account) return;
 
         $plan = $this->communication->recoveryChannels($account, 'phone');
         if (! $plan['email'] && ! $plan['sms']) {
@@ -190,16 +198,111 @@ class AccountSecurityService
         $completed = DB::transaction(function () use ($accountType, $challengeId, $token, $password, $request): bool {
             $challenge = $this->lockedChallenge($challengeId);
             $account = $this->accountFromChallenge($challenge, $accountType);
-            $this->assertChallenge($challenge, $account, 'password_recovery', 'email');
+            // The token is either the emailed link token or the one issued after
+            // a verified PIN, so a phone recovery completes here as well.
+            $channel = $challenge->channel === 'phone' ? 'phone' : 'email';
+            $this->assertChallenge($challenge, $account, 'password_recovery', $channel);
             if (! app(CompatiblePasswordHasher::class)->check($token, $challenge->secret_hash)) {
                 $this->failedAttempt($challenge);
-                $this->event($account, 'password_recovery_token_rejected', 'email', $request);
+                $this->event($account, 'password_recovery_token_rejected', $channel, $request);
                 return false;
             }
-            $this->completePasswordReset($account, $challenge, $password, $request, 'email');
+            $this->completePasswordReset($account, $challenge, $password, $request, $channel);
             return true;
         }, 3);
         if (! $completed) throw ValidationException::withMessages(['token' => ['The password reset link is invalid or expired.']]);
+    }
+
+    /**
+     * Exchange a correct six-digit PIN for a short-lived reset transaction.
+     *
+     * The PIN is spent on success: its hash and the emailed link token are both
+     * replaced by a fresh random token, so neither can be redeemed afterwards.
+     * Every failure (unknown account, wrong, expired, reused or exhausted PIN)
+     * returns one identical error, so the endpoint cannot confirm an account.
+     *
+     * @return array{challenge_id: string, token: string, expires_in: int}
+     */
+    public function verifyRecoveryPin(string $accountType, string $channel, string $identifier, string $code, Request $request): array
+    {
+        $result = DB::transaction(function () use ($accountType, $channel, $identifier, $code, $request): ?array {
+            $account = $this->recoveryAccount($accountType, $channel, $identifier);
+            $challenge = $account === null ? null : AccountSecurityChallenge::query()
+                ->where($account instanceof Customer ? 'customer_id' : 'user_id', $account->id)
+                ->where('purpose', 'password_recovery')
+                ->where('channel', $channel)
+                ->whereNull('consumed_at')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+            if ($challenge === null) {
+                // Spend comparable time so a missing account is not faster.
+                Hash::make($code);
+                return null;
+            }
+
+            try {
+                $this->assertChallenge($challenge, $account, 'password_recovery', $channel);
+            } catch (ValidationException) {
+                return null;
+            }
+
+            // Email challenges keep the PIN beside the link token; phone
+            // challenges have no link, so the PIN is the secret itself.
+            $pinHash = $channel === 'email' ? $challenge->otp_hash : $challenge->secret_hash;
+            if ($pinHash === null || ! app(CompatiblePasswordHasher::class)->check($code, $pinHash)) {
+                $this->failedAttempt($challenge);
+                $this->event($account, 'password_recovery_code_rejected', $channel, $request);
+                return null;
+            }
+
+            $token = Str::random(64);
+            $challenge->forceFill([
+                'secret_hash' => Hash::make($token),
+                'otp_hash' => null,
+                'failed_attempts' => 0,
+                'expires_at' => now()->addMinutes(self::RESET_TRANSACTION_MINUTES),
+            ])->save();
+            $this->event($account, 'password_recovery_code_verified', $channel, $request);
+
+            return [
+                'challenge_id' => $challenge->public_id,
+                'token' => $token,
+                'expires_in' => self::RESET_TRANSACTION_MINUTES * 60,
+            ];
+        }, 3);
+
+        if ($result === null) throw ValidationException::withMessages(['code' => [self::INVALID_PIN]]);
+
+        return $result;
+    }
+
+    /**
+     * False only when no recovery message could reach anyone (the mailer is not
+     * configured). It never depends on the address, so it reveals no account.
+     */
+    public function emailRecoveryAvailable(): bool
+    {
+        return $this->mailerCanDeliver()
+            || ($this->communication->hasStoredSettings() && $this->communication->smsEnabled());
+    }
+
+    /** The one active account a recovery identifier resolves to, if any. */
+    private function recoveryAccount(string $accountType, string $channel, string $identifier): Customer|User|null
+    {
+        $model = $accountType === 'staff' ? User::class : Customer::class;
+        if ($channel === 'email') {
+            return $model::query()->where('is_active', true)->where('email', mb_strtolower(trim($identifier)))->first();
+        }
+
+        // Normalized phone formats can collide even when the stored strings differ.
+        // Refuse recovery when the number cannot be tied to exactly one account.
+        $accounts = app(PhoneOwnership::class)->matching($model, $identifier)
+            ->where('is_active', true)
+            ->limit(2)
+            ->get();
+
+        return $accounts->count() === 1 ? $accounts->first() : null;
     }
 
     /**
@@ -252,7 +355,7 @@ class AccountSecurityService
 
     private function createChallenge(Customer|User $account, string $purpose, string $channel, string $recipient, string $hash, int $expiresMinutes = 10, ?string $otpHash = null): AccountSecurityChallenge
     {
-        $accountQuery = AccountSecurityChallenge::query()->where('purpose', $purpose)->where('channel', $channel)->where('created_at', '>=', now()->subSeconds(60));
+        $accountQuery = AccountSecurityChallenge::query()->where('purpose', $purpose)->where('channel', $channel)->where('created_at', '>=', now()->subSeconds($purpose === 'password_recovery' ? self::RECOVERY_DUPLICATE_GUARD_SECONDS : 60));
         $account instanceof Customer ? $accountQuery->where('customer_id', $account->id) : $accountQuery->where('user_id', $account->id);
         if ($accountQuery->exists()) throw new OtpCooldownActive('Please wait before requesting another code.');
 
@@ -321,11 +424,17 @@ class AccountSecurityService
 
     private function deliverEmail(string $recipient, object $mail): void
     {
-        $driver = (string) config('mail.default');
-        if ($driver === 'log' || ($driver === 'array' && ! app()->environment('testing'))) {
+        if (! $this->mailerCanDeliver()) {
             throw new OtpDeliveryUnavailable('Email delivery is not configured for secure account messages.');
         }
         Mail::to($recipient)->send($mail);
+    }
+
+    private function mailerCanDeliver(): bool
+    {
+        $driver = (string) config('mail.default');
+
+        return $driver !== 'log' && ($driver !== 'array' || app()->environment('testing'));
     }
 
     private function lockedChallenge(string $challengeId): AccountSecurityChallenge

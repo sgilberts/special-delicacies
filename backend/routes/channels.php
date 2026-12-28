@@ -235,6 +235,15 @@ Broadcast::channel('customer.account.{customerId}', function ($user, int $custom
         && (int) $user->id === $customerId;
 });
 
+// Staff customer and staff-account lists. The permission that opens the page is
+// the one that opens the channel, and only a record id is broadcast.
+Broadcast::channel('profiles.customers', fn ($user) => $user instanceof User
+    && $user->is_active
+    && ($user->hasRole('super-admin') || $user->hasPermission('customers.view')));
+Broadcast::channel('profiles.staff', fn ($user) => $user instanceof User
+    && $user->is_active
+    && ($user->hasRole('super-admin') || $user->hasPermission('staff.view')));
+
 // Login-security channels. Only the account the channel names may subscribe, so
 // a device list, session list or alert never reaches another account. The
 // payload carries a resource name and a record id — never an IP or a location.

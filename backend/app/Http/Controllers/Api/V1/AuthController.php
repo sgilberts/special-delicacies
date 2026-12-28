@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\ProfileRecordUpdated;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
@@ -10,6 +11,7 @@ use App\Models\TwoFactorChallenge;
 use App\Services\ApiTokenSession;
 use App\Services\CompatiblePasswordHasher;
 use App\Services\GhanaPhoneNumber;
+use App\Services\PhoneOwnership;
 use App\Services\Security\AccountSessionService;
 use App\Services\Security\DeviceRecognitionService;
 use App\Services\TwoFactor\TwoFactorService;
@@ -201,7 +203,7 @@ class AuthController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:120'],
             'email' => ['sometimes', 'required', 'email', 'max:255', 'unique:users,email,'.$user->id],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:30', 'unique:users,phone,'.$user->id],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
             'current_password' => ['required_with:new_password', 'string'],
             'new_password' => ['sometimes', 'required', 'string', 'min:8', 'confirmed'],
             'profile_photo' => ['sometimes', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
@@ -214,8 +216,17 @@ class AuthController extends Controller
         if (isset($validated['email']) && mb_strtolower(trim($validated['email'])) !== mb_strtolower((string) $user->email)) {
             $user->email_verified_at = null;
         }
-        if (isset($validated['phone']) && ! GhanaPhoneNumber::sameNumber((string) $validated['phone'], $user->phone)) {
+        if (array_key_exists('phone', $validated)) {
+            $validated['phone'] = trim((string) $validated['phone']) ?: null;
+        }
+        // Clearing the number clears its verification too, not only changing it.
+        $phoneChanged = array_key_exists('phone', $validated)
+            && ! GhanaPhoneNumber::sameNumber($validated['phone'], $user->phone);
+        if ($phoneChanged) {
             $user->phone_verified_at = null;
+        }
+        if (isset($validated['email'])) {
+            $validated['email'] = mb_strtolower(trim($validated['email']));
         }
         foreach (['name', 'email', 'phone'] as $field) {
             if (array_key_exists($field, $validated)) $user->{$field} = $validated[$field];
@@ -230,7 +241,10 @@ class AuthController extends Controller
             if ($user->profile_photo_path) \Illuminate\Support\Facades\Storage::disk('public')->delete($user->profile_photo_path);
             $user->profile_photo_path = $request->file('profile_photo')->store('user-avatars', 'public');
         }
-        $user->save();
+        $phoneChanged && $user->phone !== null
+            ? app(PhoneOwnership::class)->claim(User::class, $user->phone, $user->id, fn () => $user->save())
+            : $user->save();
+        ProfileRecordUpdated::announce($user);
 
         return response()->json(['success' => true, 'message' => 'Profile updated successfully.', 'data' => [
             'id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'phone' => $user->phone,

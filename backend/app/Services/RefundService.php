@@ -7,6 +7,7 @@ use App\Exceptions\ProviderRefundUnavailable;
 use App\Models\PaymentTransaction;
 use App\Models\RefundEvent;
 use App\Models\RefundRequest;
+use App\Models\Reservation;
 use App\Models\User;
 use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -389,6 +390,15 @@ class RefundService
             if ($this->policy->markTransactionRefunded() && $refund->payment) {
                 $remaining = $this->refundableMinor($refund->payment);
                 if ($remaining === 0) $refund->payment->forceFill(['status' => 'refunded'])->save();
+            }
+
+            // A returned deposit no longer counts as paid on its reservation.
+            if ($refund->payment?->payment_purpose === ReservationPaymentService::PURPOSE && $refund->payment->reservation_id) {
+                $reservation = Reservation::query()->lockForUpdate()->find($refund->payment->reservation_id);
+                if ($reservation) {
+                    app(ReservationPaymentService::class)->refreshPaid($reservation);
+                    $reservation->save();
+                }
             }
 
             $this->audit->log($actor, 'stage4c.refund.confirmed', 'Confirmed refund '.$refund->refund_reference.'.', $refund, null, [

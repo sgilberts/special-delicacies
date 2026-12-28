@@ -235,8 +235,9 @@ function App() {
       {/* Customer Authentication (standalone AuthShell layout) */}
       <Route path="/account/login" element={<CustomerLoginPage />} />
       <Route path="/account/register" element={<CustomerRegisterPage />} />
-      <Route path="/account/password/forgot" element={<PasswordRecoveryPage accountType="customer" />} />
-      <Route path="/account/password/reset" element={<PasswordRecoveryPage accountType="customer" />} />
+      <Route path="/account/password/forgot" element={<PasswordRecoveryPage key="customer-request" accountType="customer" step="request" />} />
+      <Route path="/account/password/verify" element={<PasswordRecoveryPage key="customer-verify" accountType="customer" step="verify" />} />
+      <Route path="/account/password/reset" element={<PasswordRecoveryPage key="customer-reset" accountType="customer" step="reset" />} />
 
       {/* Public target of the single-use "was this you?" security e-mail link. */}
       <Route path="/security/login-confirmation/:publicId" element={<LoginConfirmationPage />} />
@@ -244,8 +245,9 @@ function App() {
       {/* Admin Authentication */}
       <Route path="/admin/login" element={<AdminLoginPage />} />
       <Route path="/admin/2fa" element={<AdminTwoFactorPage />} />
-      <Route path="/admin/password/forgot" element={<PasswordRecoveryPage accountType="staff" />} />
-      <Route path="/admin/password/reset" element={<PasswordRecoveryPage accountType="staff" />} />
+      <Route path="/admin/password/forgot" element={<PasswordRecoveryPage key="staff-request" accountType="staff" step="request" />} />
+      <Route path="/admin/password/verify" element={<PasswordRecoveryPage key="staff-verify" accountType="staff" step="verify" />} />
+      <Route path="/admin/password/reset" element={<PasswordRecoveryPage key="staff-reset" accountType="staff" step="reset" />} />
 
       {/* Admin Management Shell */}
       <Route
