@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\PaymentAllocation;
 use App\Models\PaymentAllocationOperation;
 use App\Models\PaymentTransaction;
+use App\Models\RefundRequest;
 use App\Models\Reservation;
 use App\Models\RestaurantSetting;
 use App\Models\User;
@@ -45,6 +46,7 @@ class ReservationInvoiceService
         private readonly PaymentAllocationService $allocations,
         private readonly ReservationNotifier $notifier,
         private readonly AuditService $audit,
+        private readonly FinancialLocks $locks,
     ) {}
 
     /** The invoice currently attached to the reservation (draft or issued). */
@@ -72,11 +74,12 @@ class ReservationInvoiceService
 
     /**
      * Count deposits the customer already paid towards the invoice, so the
-     * balance never asks for the same money twice. Safe to repeat.
+     * balance never asks for the same money twice, less anything refunded.
+     * Safe to repeat.
      */
     public function creditDeposits(Reservation $reservation, CommercialDocument $invoice): void
     {
-        DB::transaction(function () use ($reservation, $invoice): void {
+        $this->locks->run(function () use ($reservation, $invoice): void {
             $deposits = PaymentTransaction::query()
                 ->where('reservation_id', $reservation->id)
                 ->where('payment_purpose', ReservationPaymentService::PURPOSE)
@@ -85,7 +88,6 @@ class ReservationInvoiceService
                 ->whereNotNull('received_at')
                 ->where('currency', $invoice->currency)
                 ->orderBy('id')
-                ->lockForUpdate()
                 ->get();
             foreach ($deposits as $deposit) {
                 // One credit per deposit and invoice: if staff later reverse it,
@@ -94,13 +96,15 @@ class ReservationInvoiceService
                 if (PaymentAllocationOperation::query()->where('operation_reference', $reference)->exists()) {
                     continue;
                 }
-                // Money already being refunded is not available to the invoice.
-                if (app(RefundService::class)->refundableMinor($deposit) < $this->allocations->availableMinorForPayment($deposit->id)) {
+                // Wait for an undecided refund, so the one credit is the final amount.
+                $undecided = RefundRequest::query()->where('payment_transaction_id', $deposit->id)->whereNotIn('status', RefundRequest::TERMINAL);
+                if ($undecided->exists()) {
                     continue;
                 }
                 $this->allocations->settleReceipt($deposit, $invoice, $reference, 'Reservation deposit applied to its invoice.');
             }
-        }, 3);
+            app(InvoiceSettlementSync::class)->apply($invoice->fresh());
+        }, reservation: $reservation->id);
     }
 
     /**
@@ -173,8 +177,8 @@ class ReservationInvoiceService
      */
     public function send(User $actor, Reservation $reservation, Request $request): CommercialDocument
     {
-        return DB::transaction(function () use ($actor, $reservation, $request): CommercialDocument {
-            $locked = Reservation::query()->lockForUpdate()->findOrFail($reservation->id);
+        return $this->locks->run(function () use ($actor, $reservation, $request): CommercialDocument {
+            $locked = Reservation::query()->findOrFail($reservation->id);
             $invoice = $this->activeInvoice($locked);
             if (! $invoice) {
                 throw new DomainException('Prepare an invoice before sending one.');
@@ -213,7 +217,7 @@ class ReservationInvoiceService
 
             $detail = 'Invoice '.$issued->document_number.' for '.$issued->currency.' '.$issued->total
                 .' is ready. The minimum confirmation payment is '.$issued->currency.' '.$issued->minimum_payment_amount.'.';
-            $this->notifier->customer($locked->fresh(), 'invoice_sent', $detail);
+            $this->notifier->afterCommit(fn (ReservationNotifier $notifier) => $notifier->customer($locked->fresh(), 'invoice_sent', $detail));
 
             $this->audit->log($actor, 'reservation.invoice.sent', 'Reservation invoice '.$issued->document_number.' sent', $locked, null, [
                 'invoice_id' => $issued->id,
@@ -222,14 +226,16 @@ class ReservationInvoiceService
             ], $request);
 
             return $issued->fresh(['lines', 'customer', 'organisation']);
-        });
+        }, reservation: $reservation->id);
     }
 
     /** Record the customer's acceptance of the issued invoice revision. */
     public function accept(Customer $customer, Reservation $reservation, Request $request): CommercialDocument
     {
-        return DB::transaction(function () use ($customer, $reservation, $request): CommercialDocument {
-            $invoice = CommercialDocument::query()->lockForUpdate()->findOrFail($this->requireInvoiceFor($customer, $reservation)->id);
+        $invoiceId = $this->requireInvoiceFor($customer, $reservation)->id;
+
+        return $this->locks->run(function () use ($customer, $reservation, $invoiceId, $request): CommercialDocument {
+            $invoice = CommercialDocument::query()->findOrFail($invoiceId);
             if ($invoice->status !== CommercialDocument::STATUS_ISSUED || $invoice->voided_at) {
                 throw new DomainException('This invoice is not open for acceptance.');
             }
@@ -255,11 +261,13 @@ class ReservationInvoiceService
                 'accepted_revision' => $revision,
             ]);
 
-            $this->notifier->staff($reservation, 'invoice_accepted', 'Customer accepted invoice '.$invoice->document_number.'.');
-            $this->notifier->customer($reservation, 'invoice_accepted', 'You accepted invoice '.$invoice->document_number.'.');
+            $this->notifier->afterCommit(function (ReservationNotifier $notifier) use ($reservation, $invoice): void {
+                $notifier->staff($reservation, 'invoice_accepted', 'Customer accepted invoice '.$invoice->document_number.'.');
+                $notifier->customer($reservation, 'invoice_accepted', 'You accepted invoice '.$invoice->document_number.'.');
+            });
 
             return $invoice->fresh(['lines', 'customer', 'organisation']);
-        });
+        }, invoices: [$invoiceId]);
     }
 
     /** Paid, minimum and outstanding figures, derived from active allocations. */
@@ -410,9 +418,9 @@ class ReservationInvoiceService
         // Committed on its own, so a refused amount still leaves the balance right.
         $this->creditDeposits($reservation, $invoice);
 
-        return DB::transaction(function () use ($customer, $reservation, $invoice, $amount): PaymentTransaction {
-            $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($invoice->id);
-            $lockedReservation = Reservation::query()->lockForUpdate()->findOrFail($reservation->id);
+        return $this->locks->run(function () use ($customer, $reservation, $invoice, $amount): PaymentTransaction {
+            $locked = CommercialDocument::query()->findOrFail($invoice->id);
+            $lockedReservation = Reservation::query()->findOrFail($reservation->id);
             if ((int) $locked->reservation_id !== (int) $lockedReservation->id || (int) $locked->customer_id !== (int) $customer->id) {
                 abort(404);
             }
@@ -424,7 +432,7 @@ class ReservationInvoiceService
             }
             // Completion is an operational status: a balance stays payable.
             if (! $lockedReservation->acceptsPayment()) {
-                throw new DomainException('This reservation is closed and cannot take a payment.');
+                throw new DomainException("This reservation is {$lockedReservation->status} and can no longer take a payment.");
             }
 
             $summary = $this->summary($locked);
@@ -492,7 +500,7 @@ class ReservationInvoiceService
                 ],
                 'reporting_date' => now()->toDateString(),
             ]);
-        }, 3);
+        }, invoices: [$invoice->id]);
     }
 
     /**
@@ -585,8 +593,8 @@ class ReservationInvoiceService
      */
     public function applyVerified(PaymentTransaction $transaction, ?string $providerReference = null): PaymentTransaction
     {
-        return DB::transaction(function () use ($transaction, $providerReference): PaymentTransaction {
-            $lockedTransaction = PaymentTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
+        return $this->locks->run(function () use ($transaction, $providerReference): PaymentTransaction {
+            $lockedTransaction = PaymentTransaction::query()->findOrFail($transaction->id);
             if ($lockedTransaction->status === 'succeeded') {
                 return $lockedTransaction->fresh();
             }
@@ -607,8 +615,8 @@ class ReservationInvoiceService
                 'reporting_date' => now()->toDateString(),
             ])->save();
 
-            $invoice = CommercialDocument::query()->lockForUpdate()->findOrFail($lockedTransaction->commercial_document_id);
-            $reservation = Reservation::query()->lockForUpdate()->findOrFail($lockedTransaction->reservation_id);
+            $invoice = CommercialDocument::query()->findOrFail($lockedTransaction->commercial_document_id);
+            $reservation = Reservation::query()->findOrFail($lockedTransaction->reservation_id);
 
             // The ledger update also refreshes the reservation's paid amount and
             // payment status. Payment never completes a reservation: completion
@@ -620,6 +628,9 @@ class ReservationInvoiceService
                 'Reservation invoice payment verified by the payment gateway.',
             );
             $reservation->refresh();
+            // The money is real but the booking is off: keep it on the receipt
+            // for staff to refund or credit, and never revive the booking.
+            $late = ! $reservation->acceptsPayment();
 
             $summary = $this->summary($invoice->fresh());
             $paidMinor = PaymentAllocationService::toMinorUnits($summary['paid_amount']);
@@ -638,7 +649,7 @@ class ReservationInvoiceService
             $reservation->save();
             app(ServicePaymentNotifier::class)->received($lockedTransaction);
 
-            $event = $summary['fully_paid'] ? 'invoice_paid' : 'invoice_payment_received';
+            $event = $late ? 'late_payment' : ($summary['fully_paid'] ? 'invoice_paid' : 'invoice_payment_received');
             $this->recordEvent($reservation, $event, $reservation->status, $reservation->status, 'system', null, null, [
                 'invoice_id' => $invoice->id,
                 'invoice_number' => $invoice->document_number,
@@ -654,13 +665,18 @@ class ReservationInvoiceService
                 ]);
             }
 
-            $this->notifier->customer($reservation, $event, $summary['fully_paid']
-                ? 'Your invoice '.$invoice->document_number.' has been paid in full.'
-                : 'Payment received. Outstanding balance: '.$invoice->currency.' '.$summary['outstanding_amount'].'.');
-            if ($confirmedNow) {
-                $this->notifier->customer($reservation, 'confirmed', 'Your reservation is confirmed.');
-            }
-            $this->notifier->staff($reservation, $event, 'Invoice '.$invoice->document_number.' payment '.$lockedTransaction->transaction_reference.' verified.');
+            $this->notifier->afterCommit(function (ReservationNotifier $notifier) use ($reservation, $invoice, $lockedTransaction, $event, $late, $summary, $confirmedNow): void {
+                $notifier->customer($reservation, $event, match (true) {
+                    $late => "Your payment was received, but this reservation is {$reservation->status}. It has not been applied to the invoice, and our team will contact you about returning it.",
+                    $summary['fully_paid'] => 'Your invoice '.$invoice->document_number.' has been paid in full.',
+                    default => 'Payment received. Outstanding balance: '.$invoice->currency.' '.$summary['outstanding_amount'].'.',
+                });
+                if ($confirmedNow) {
+                    $notifier->customer($reservation, 'confirmed', 'Your reservation is confirmed.');
+                }
+                $notifier->staff($reservation, $event, 'Invoice '.$invoice->document_number.' payment '.$lockedTransaction->transaction_reference.' verified.'
+                    .($late ? " The reservation is {$reservation->status}, so it was not applied. Refund or credit it through the existing workflow." : ''));
+            });
 
             $this->audit->log(null, 'reservation.invoice.payment_verified', 'Reservation invoice payment verified', $reservation, null, [
                 'invoice_id' => $invoice->id,
@@ -674,7 +690,7 @@ class ReservationInvoiceService
             ]);
 
             return $lockedTransaction->fresh();
-        });
+        }, payments: [$transaction->id]);
     }
 
     /** Close a failed or cancelled checkout without touching the invoice. */

@@ -76,6 +76,10 @@ class AccountSecurityService
     {
         $check = fn (): bool => DB::transaction(function () use ($account, $channel, $challengeId, $code, $request): bool {
             $challenge = $this->lockedChallenge($challengeId);
+            // Staff may have changed the contact detail since this page loaded;
+            // a code only ever verifies the detail it was sent to.
+            $account->newQuery()->whereKey($account->getKey())->lockForUpdate()->value('id');
+            $account->refresh();
             $this->assertChallenge($challenge, $account, 'verification', $channel);
             if (! app(CompatiblePasswordHasher::class)->check($code, $challenge->secret_hash)) {
                 $this->failedAttempt($challenge);

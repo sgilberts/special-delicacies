@@ -40,7 +40,7 @@ class InvoiceSettlementSync
         // many payments that took and whenever the last one arrived.
         $orders = Order::query()->where('commercial_document_id', $invoice->id);
         if ($total > 0 && $paid >= $total) {
-            $orders->where('payment_status', Order::PAYMENT_STATUS_PENDING)->update(['payment_status' => Order::PAYMENT_STATUS_PAID]);
+            $orders->where('payment_status', Order::PAYMENT_STATUS_PENDING)->where('status', '!=', Order::STATUS_CANCELLED)->update(['payment_status' => Order::PAYMENT_STATUS_PAID]);
         } else {
             // Reopened by a reversal. An order holding its own verified receipt
             // was paid outside this invoice and stays paid.

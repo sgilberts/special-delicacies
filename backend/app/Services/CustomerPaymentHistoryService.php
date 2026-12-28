@@ -157,7 +157,7 @@ class CustomerPaymentHistoryService
             'status' => 'verified',
             'allocated_amount' => PaymentAllocationService::formatMinorUnits($allocatedMinor),
             'credit_amount' => PaymentAllocationService::formatMinorUnits($creditMinor),
-            'unallocated_amount' => PaymentAllocationService::formatMinorUnits(max(0, $amountMinor - $allocatedMinor - $creditMinor)),
+            'unallocated_amount' => PaymentAllocationService::formatMinorUnits(app(PaymentAllocationService::class)->availableMinorForPayment($payment->id)),
             'payer' => $payment->organisation_id !== null
                 ? ['type' => 'organisation', 'name' => $payment->organisation?->name]
                 : ['type' => 'customer', 'name' => $payment->customer?->name],

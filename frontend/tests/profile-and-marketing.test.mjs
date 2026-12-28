@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { preferencesChanged, preferencesFrom } from "../src/lib/marketingPreferences.ts";
-import { profileSaveFailure } from "../src/lib/profileErrors.ts";
+import { needsPhoneChangeReason, profileSaveFailure } from "../src/lib/profileErrors.ts";
 
 test("checkboxes come from the consent the API reports per channel", () => {
   // The old page read `email_opt_in`, which the API never returned, so a saved
@@ -28,4 +28,13 @@ test("only the verified-number refusal opens the dialog", () => {
   assert.equal(profileSaveFailure(taken, "x").phoneTaken, true);
   assert.deepEqual(profileSaveFailure(ordinary, "x"), { phoneTaken: false, message: "The phone has already been taken." });
   assert.equal(profileSaveFailure(new Error("offline"), "Not saved.").message, "Not saved.");
+});
+
+test("staff are asked for a reason only when the API says the number is verified", () => {
+  const refusal = (code) => ({ response: { data: { code, message: "Refused", errors: { phone: ["Refused"] } } } });
+  assert.equal(needsPhoneChangeReason(refusal("phone_override_reason_required")), true);
+  for (const code of ["phone_override_forbidden", "phone_already_verified", undefined]) {
+    assert.equal(needsPhoneChangeReason(refusal(code)), false);
+  }
+  assert.equal(needsPhoneChangeReason(new Error("Network Error")), false);
 });

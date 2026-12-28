@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\AuditService;
 use App\Services\GhanaPhoneNumber;
+use App\Services\PhoneOwnership;
 use DomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -99,7 +100,7 @@ class AdminStaffController extends Controller
             ], 403);
         }
 
-        $user = DB::transaction(function () use ($validated, $currentUser, $request) {
+        $create = fn () => DB::transaction(function () use ($validated, $currentUser, $request) {
             $user = User::create([
                 'name'      => $validated['name'],
                 'email'     => strtolower(trim($validated['email'])),
@@ -129,6 +130,9 @@ class AdminStaffController extends Controller
 
             return $user->load('roles:id,name,slug');
         });
+        $user = filled($validated['phone'] ?? null)
+            ? app(PhoneOwnership::class)->claim(User::class, $validated['phone'], null, $create)
+            : $create();
 
         return response()->json([
             'success' => true,
@@ -180,6 +184,7 @@ class AdminStaffController extends Controller
             'name'  => ['required', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255', Rule::unique('users', 'email')->ignore($targetUser->id)],
             'phone' => ['nullable', 'string', 'max:30', Rule::unique('users', 'phone')->ignore($targetUser->id)],
+            'phone_change_reason' => ['nullable', 'string', 'max:500'],
             'role'  => ['nullable', 'string', 'exists:roles,slug'],
         ]);
 
@@ -213,7 +218,13 @@ class AdminStaffController extends Controller
             'role'  => $oldRole,
         ];
 
-        DB::transaction(function () use ($targetUser, $validated, $currentUser, $oldValues, $request) {
+        $save = fn () => DB::transaction(function () use ($targetUser, $validated, $currentUser, $oldValues, $request) {
+            User::query()->whereKey($targetUser->id)->lockForUpdate()->value('id');
+            $targetUser->refresh();
+            $oldValues['phone'] = $targetUser->phone;
+            $reason = trim((string) ($validated['phone_change_reason'] ?? ''));
+            $override = app(PhoneOwnership::class)->authorizeStaffChange($currentUser, $targetUser, $validated['phone'] ?? null, $reason);
+
             $targetUser->fill([
                 'name'  => $validated['name'],
                 'email' => strtolower(trim($validated['email'])),
@@ -252,7 +263,21 @@ class AdminStaffController extends Controller
                 $newValues,
                 $request
             );
+            if ($override) {
+                $this->auditService->log(
+                    $currentUser,
+                    'staff.phone_override',
+                    "Replaced the verified phone number of {$targetUser->name}: {$reason}",
+                    $targetUser,
+                    ['phone' => $oldValues['phone']],
+                    ['phone' => $targetUser->phone, 'reason' => $reason],
+                    $request
+                );
+            }
         });
+        filled($validated['phone'] ?? null)
+            ? app(PhoneOwnership::class)->claim(User::class, $validated['phone'], $targetUser->id, $save)
+            : $save();
 
         return response()->json([
             'success' => true,

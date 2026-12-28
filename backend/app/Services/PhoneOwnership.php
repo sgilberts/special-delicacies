@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\PhoneAlreadyVerified;
+use App\Exceptions\VerifiedPhoneProtected;
 use App\Models\Customer;
 use App\Models\User;
 use Closure;
@@ -20,6 +21,8 @@ use Illuminate\Validation\ValidationException;
  */
 class PhoneOwnership
 {
+    public const OVERRIDE_PERMISSION = 'security.phone_override';
+
     /**
      * Run $work once $phone is confirmed free for this account type.
      *
@@ -59,6 +62,29 @@ class PhoneOwnership
 
                 return $work();
             });
+    }
+
+    /**
+     * Whether staff may change this account's number. A verified number belongs
+     * to its holder: replacing it takes a separate permission and a reason, and
+     * the new number still starts unverified. No permission allows taking a
+     * number that another account holds; claim() refuses that for everyone.
+     *
+     * @return bool true when this is an override, which the caller must audit
+     */
+    public function authorizeStaffChange(User $actor, Customer|User $account, ?string $phone, ?string $reason): bool
+    {
+        if ($account->phone_verified_at === null || GhanaPhoneNumber::sameNumber($phone, $account->phone) || $actor->is($account)) {
+            return false;
+        }
+        if (! $actor->hasPermission(self::OVERRIDE_PERMISSION)) {
+            throw VerifiedPhoneProtected::forbidden();
+        }
+        if (mb_strlen(trim((string) $reason)) < 5) {
+            throw VerifiedPhoneProtected::reasonRequired();
+        }
+
+        return true;
     }
 
     /** @param  class-string<Customer|User>  $model */

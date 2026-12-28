@@ -88,7 +88,8 @@ class ServicePaymentNotifier
         }
 
         $received = PaymentAllocationService::toMinorUnits((string) $payment->amount);
-        $applied = $payment->commercial_document_id ? $this->allocations->paymentAllocatedMinorForPayment($payment->id) : $received;
+        $closed = $record instanceof Reservation && ! $record->acceptsPayment();
+        $applied = $payment->commercial_document_id || $closed ? $this->allocations->paymentAllocatedMinorForPayment($payment->id) : $received;
         $completed = $record->status === 'completed';
         $financials = ServiceFinancials::block((string) $payment->currency, $total, $paid, $deposit, $completed);
         $surplus = $received - $applied;
@@ -105,7 +106,7 @@ class ServicePaymentNotifier
         $message = [
             'category' => $category,
             'event' => 'service_payment.'.$financials['status'],
-            'title' => $financials['status_label'].' — '.$type.' '.$record->reference,
+            'title' => ($closed ? 'Payment to review' : $financials['status_label']).' — '.$type.' '.$record->reference,
             'body' => $body,
             'subject' => $record,
             'reference' => $record->reference,
