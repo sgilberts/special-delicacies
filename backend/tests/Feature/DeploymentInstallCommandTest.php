@@ -9,6 +9,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\DeploymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
@@ -26,6 +27,27 @@ class DeploymentInstallCommandTest extends TestCase
             ->assertExitCode(0);
 
         $this->assertNull(RestaurantSetting::getValue(DeploymentService::SETTING_INITIALIZED));
+    }
+
+    /**
+     * Status is the first command an operator runs on a brand-new database,
+     * where the application's own tables do not exist yet.
+     */
+    public function test_status_reports_an_unmigrated_database_without_throwing(): void
+    {
+        Schema::drop('restaurant_settings');
+        Schema::drop('deployment_operations');
+
+        $this->artisan('deploy:install', ['--status' => true])
+            ->expectsOutputToContain('Bootstrap available')
+            ->assertExitCode(0);
+
+        $status = app(DeploymentService::class)->status();
+        $this->assertFalse($status['initialized']);
+        $this->assertFalse($status['management_enabled']);
+        $this->assertTrue($status['bootstrap_available']);
+        $this->assertSame([], $status['operations']);
+        $this->assertCount(count(DeploymentService::SEEDERS), $status['seeders']);
     }
 
     public function test_install_completes_without_an_administrator_account(): void

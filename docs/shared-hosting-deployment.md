@@ -36,4 +36,13 @@ Set `frontend/.env` before building, or rely on the production host fallback in 
 VITE_API_BASE_URL=https://sd-api.ihosteller.com/api/v1
 ```
 
-Build with `cd frontend` and `npm run build`, then upload the contents of `frontend/dist` to the frontend document root. The `/deployment-settings` page can save a browser-local API URL override and test API reachability; use the server `.env` for persistent CORS and Laravel settings.
+Build with `cd frontend` and `npm run build`, then upload the contents of `frontend/dist` to the frontend document root. Use the server `.env` for persistent CORS and Laravel settings; the browser no longer offers a public deployment/API-URL override page.
+
+## Backend installation and deployment management
+
+Initialise the database from the hosting shell with `php artisan deploy:install`
+(`--status` first to see what is missing), then enable **Deployment Management** in the
+administrator Settings page when the Super Administrator needs the deployment panel.
+Both paths run only `migrate` and the approved seeders, never a reset or wipe. Full
+details, including how the feature switch answers 404 while it is off, are in
+[DEPLOYMENT-INSTALLATION-AND-MANAGEMENT.md](DEPLOYMENT-INSTALLATION-AND-MANAGEMENT.md).

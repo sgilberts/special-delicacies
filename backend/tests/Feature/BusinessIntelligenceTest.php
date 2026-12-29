@@ -310,7 +310,10 @@ class BusinessIntelligenceTest extends TestCase
             'request_type' => CateringRequest::TYPE_EVENT,
             'status' => CateringRequest::STATUS_CONFIRMED,
             'event_name' => 'Confirmed corporate lunch',
-            'event_date' => today()->addDays(3)->toDateString(),
+            // Keep the event inside the current month whatever day the suite
+            // runs: the `this_month` window ends on the last day of the month,
+            // so `today()->addDays(3)` fell into the next month near month end.
+            'event_date' => today()->endOfMonth()->toDateString(),
             'guest_count' => 50,
             'contact_name' => 'Event Contact',
             'contact_phone' => '0244000999',
@@ -322,7 +325,7 @@ class BusinessIntelligenceTest extends TestCase
             'request_type' => CateringRequest::TYPE_EVENT,
             'status' => CateringRequest::STATUS_RECEIVED,
             'event_name' => 'Unconfirmed enquiry',
-            'event_date' => today()->addDays(3)->toDateString(),
+            'event_date' => today()->endOfMonth()->toDateString(),
             'guest_count' => 200,
             'contact_name' => 'Enquiry Contact',
             'contact_phone' => '0244000100',
