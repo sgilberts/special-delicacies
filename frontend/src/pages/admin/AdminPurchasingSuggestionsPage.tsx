@@ -5,22 +5,20 @@ import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { apiMessage } from "@/lib/inventory";
 import {
-  EmptyState,
   ErrorBanner,
   LoadingState,
   PageHeader,
   Panel,
   StatCard,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
 } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import { Metric, WarningsPanel } from "@/components/intelligence/IntelligenceUi";
-import { HORIZON_OPTIONS, downloadIntelligenceExport, type PurchasingResult } from "@/lib/intelligence";
+import { HORIZON_OPTIONS, downloadIntelligenceExport, type PurchasingResult, type PurchasingSuggestion } from "@/lib/intelligence";
 
 // Phase 27 — advisory purchasing suggestions. Nothing here raises a
 // requisition or a purchase order; procurement records stay authoritative.
@@ -67,6 +65,87 @@ export default function AdminPurchasingSuggestionsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The suggestions arrive complete in one response, so the shared table sorts and pages them.
+  const suggestionColumns: DataTableColumn<PurchasingSuggestion>[] = [
+    {
+      key: "ingredient",
+      label: "Ingredient",
+      cardTitle: true,
+      sortValue: (row) => row.name,
+      sortType: "text",
+      render: (row) => (
+        <>
+          <span className="font-medium">{row.name}</span>
+          <span className="block text-[11px] text-[var(--color-text-secondary)]">
+            {row.sku} · {row.base_unit ?? "unit not set"}
+          </span>
+          {row.below_minimum && (
+            <span className="mt-1 block">
+              <StatusPill label="Below minimum" tone="warning" />
+            </span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "expected_requirement",
+      label: "Expected requirement",
+      align: "right",
+      sortValue: (row) => row.expected_requirement,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.expected_requirement}</span>,
+    },
+    {
+      key: "available",
+      label: "Available",
+      align: "right",
+      sortValue: (row) => row.available_stock,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.available_stock}</span>,
+    },
+    {
+      key: "incoming",
+      label: "Incoming",
+      align: "right",
+      sortValue: (row) => row.incoming_stock,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.incoming_stock}</span>,
+    },
+    {
+      key: "suggested_quantity",
+      label: "Suggested quantity",
+      align: "right",
+      sortValue: (row) => row.suggested_quantity,
+      sortType: "number",
+      render: (row) => <span className="font-semibold tabular-nums text-[var(--color-accent)]">{row.suggested_quantity}</span>,
+    },
+    {
+      key: "days_of_cover",
+      label: "Days of cover",
+      align: "right",
+      sortValue: (row) => row.days_of_cover,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.days_of_cover === null ? "—" : `${row.days_of_cover} days`}</span>,
+    },
+    {
+      key: "suppliers",
+      label: "Suppliers",
+      hideBelow: "lg",
+      sortValue: (row) => row.suppliers.map((supplier) => supplier.name).join(", "),
+      sortType: "text",
+      render: (row) => (
+        <>
+          {row.suppliers.length === 0 ? (
+            <span className="text-[var(--color-text-secondary)]">No supplier linked</span>
+          ) : (
+            row.suppliers.map((supplier) => supplier.name).join(", ")
+          )}
+          <span className="block text-[11px] text-[var(--color-text-secondary)]">{row.supplier_lead_time.message}</span>
+        </>
+      ),
+    },
+  ];
 
   return (
     <div>
@@ -118,51 +197,14 @@ export default function AdminPurchasingSuggestionsPage() {
 
           <Panel className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">Suggested purchases</h2>
-            {data.suggestions.length === 0 ? (
-              <EmptyState message="Current stock and incoming deliveries cover the forecast requirement for this horizon." />
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Ingredient</Th>
-                    <Th>Expected requirement</Th>
-                    <Th>Available</Th>
-                    <Th>Incoming</Th>
-                    <Th>Suggested quantity</Th>
-                    <Th>Days of cover</Th>
-                    <Th>Suppliers</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {data.suggestions.map((row) => (
-                    <tr key={row.stock_item_id}>
-                      <Td>
-                        <span className="font-medium">{row.name}</span>
-                        <span className="block text-[11px] text-[var(--color-text-secondary)]">{row.sku} · {row.base_unit ?? "unit not set"}</span>
-                        {row.below_minimum && (
-                          <span className="mt-1 block">
-                            <StatusPill label="Below minimum" tone="warning" />
-                          </span>
-                        )}
-                      </Td>
-                      <Td>{row.expected_requirement}</Td>
-                      <Td>{row.available_stock}</Td>
-                      <Td>{row.incoming_stock}</Td>
-                      <Td className="font-semibold text-[var(--color-accent)]">{row.suggested_quantity}</Td>
-                      <Td>{row.days_of_cover === null ? "—" : `${row.days_of_cover} days`}</Td>
-                      <Td>
-                        {row.suppliers.length === 0 ? (
-                          <span className="text-[var(--color-text-secondary)]">No supplier linked</span>
-                        ) : (
-                          row.suppliers.map((supplier) => supplier.name).join(", ")
-                        )}
-                        <span className="block text-[11px] text-[var(--color-text-secondary)]">{row.supplier_lead_time.message}</span>
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
+            <DataTable
+              columns={suggestionColumns}
+              rows={data.suggestions}
+              rowKey={(row) => row.stock_item_id}
+              caption="Suggested purchases"
+              emptyLabel="Current stock and incoming deliveries cover the forecast requirement for this horizon."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
 
           {data.suggestions.length > 0 && (

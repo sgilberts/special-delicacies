@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\Voucher;
 use App\Models\VoucherRedemption;
@@ -20,6 +21,8 @@ use Illuminate\Http\Request;
  */
 class VoucherController extends Controller
 {
+    use SortsListings;
+
     public function __construct(
         private readonly VoucherService $vouchers,
         private readonly CustomerManagementService $customers,
@@ -34,7 +37,7 @@ class VoucherController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        $query = Voucher::query()->orderByDesc('created_at')->orderByDesc('id');
+        $query = Voucher::query();
 
         if (filled($validated['search'] ?? null)) {
             $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], (string) $validated['search']).'%';
@@ -47,6 +50,13 @@ class VoucherController extends Controller
         if (($validated['status'] ?? '') === 'inactive') {
             $query->where('is_active', false);
         }
+
+        $this->applySort($query, $request, [
+            'code' => 'code',
+            'value' => 'discount_value',
+            'limits' => 'usage_limit_total',
+            'status' => 'is_active',
+        ], 'created_at');
 
         $page = $query->paginate(max(1, min((int) ($validated['per_page'] ?? 20), 100)));
 

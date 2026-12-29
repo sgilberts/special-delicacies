@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
 import { applyFavicon, assetUrl, versionedAssetUrl } from "@/lib/assetUrl";
+import { applyBrandedMetadata } from "@/lib/documentMetadata";
 import echo from "@/lib/echo";
 import {
   faviconSource,
@@ -120,6 +121,7 @@ export function useRestaurantContent() {
           cachedContent = data;
           const iconSource = faviconSource(data);
           applyFavicon(iconSource, data.branding_version);
+          applyBrandedMetadata(data.restaurant_name);
           writeCachedBranding(data, {
             logo: assetUrl(data.restaurant_logo),
             favicon: versionedAssetUrl(iconSource, data.branding_version),

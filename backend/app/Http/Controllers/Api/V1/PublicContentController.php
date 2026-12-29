@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Services\RestaurantBranding;
 use App\Http\Controllers\Controller;
 use App\Models\RestaurantSetting;
 use Illuminate\Http\JsonResponse;
@@ -39,8 +40,10 @@ class PublicContentController extends Controller
             <=> [(int) ($b['hero_sort_order'] ?? $b['display_order']), (int) ($b['id'] ?? 0)]
         );
 
+        $restaurantName = app(RestaurantBranding::class)->name();
+
         $publicData = [
-            'restaurant_name' => $settings['restaurant_name'] ?? 'Special Delicacies',
+            'restaurant_name' => $restaurantName,
             'restaurant_phone' => $settings['restaurant_phone'] ?? '+233 30 123 4567',
             'restaurant_email' => $settings['restaurant_email'] ?? 'contact@special-delicacies.local',
             'restaurant_address' => $settings['restaurant_address'] ?? '100 Gourmet Boulevard, Culinary Quarter',
@@ -52,10 +55,10 @@ class PublicContentController extends Controller
             'delivery_enabled' => filter_var($settings['delivery_enabled'] ?? true, FILTER_VALIDATE_BOOLEAN),
             'restaurant_logo' => $settings['restaurant_logo'] ?? null,
             'favicon_url' => $settings['favicon_url'] ?? null,
-            'hero_title' => $settings['hero_title'] ?? 'Special Delicacies',
+            'hero_title' => $settings['hero_title'] ?? $restaurantName,
             'hero_subtitle' => $settings['hero_subtitle'] ?? 'Fine Dining & Takeaway Experience',
             'hero_announcement' => $settings['hero_announcement'] ?? 'Authentic culinary craftsmanship, served daily',
-            'about_story' => $settings['about_story'] ?? 'Special Delicacies was founded with a singular conviction: that exceptional food brings communities together. What began as a humble dream has grown into a destination where guests can delight in authentic, thoughtfully prepared meals made from the freshest ingredients.',
+            'about_story' => $settings['about_story'] ?? $restaurantName.' was founded with a singular conviction: that exceptional food brings communities together. What began as a humble dream has grown into a destination where guests can delight in authentic, thoughtfully prepared meals made from the freshest ingredients.',
             'about_mission' => $settings['about_mission'] ?? 'Quality Food, Community First, Excellence Always',
             'social_facebook' => $settings['social_facebook'] ?? null,
             'social_instagram' => $settings['social_instagram'] ?? null,

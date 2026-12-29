@@ -21,10 +21,22 @@ use Illuminate\Support\Facades\DB;
  */
 class CostCentreService
 {
+    /** List sort key => SQL expression. Nothing else can be sorted on. */
+    public const SORTS = [
+        'code' => 'code',
+        'name' => 'name',
+        'description' => 'description',
+        'status' => 'is_active',
+        'updated_at' => 'updated_at',
+    ];
+
     public function __construct(private readonly AuditService $audit) {}
 
-    /** @param array<string, mixed> $filters */
-    public function list(array $filters = []): LengthAwarePaginator
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  array{column: string, direction: string}|null  $sort  a whitelisted sort, or null for the default order
+     */
+    public function list(array $filters = [], ?array $sort = null): LengthAwarePaginator
     {
         $query = CostCentre::query()->withCount('events');
 
@@ -40,7 +52,13 @@ class CostCentreService
                 ->orWhere('description', 'like', $term));
         }
 
-        return $query->orderBy('name')
+        if ($sort !== null) {
+            $query->orderByRaw($sort['column'].' '.$sort['direction'])->orderBy('id', $sort['direction']);
+        } else {
+            $query->orderBy('name');
+        }
+
+        return $query
             ->paginate(max(1, min((int) ($filters['per_page'] ?? 25), 100)))
             ->through(fn (CostCentre $centre): array => $this->present($centre));
     }

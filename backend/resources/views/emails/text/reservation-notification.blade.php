@@ -1,4 +1,4 @@
-@php($brandName = $brand['name'] ?? 'Special Delicacies')
+@php($brandName = $brand['name'] ?? app(\App\Services\RestaurantBranding::class)->name())
 {{ $brandName }} — {{ $eventLabel }} ({{ $reservation->reference }})
 
 {{ $audience === 'staff' ? 'Hello team,' : 'Hello ' . $reservation->contact_name . ',' }}

@@ -5,7 +5,7 @@ import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -96,6 +96,7 @@ export default function AdminContractsPage() {
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [type, setType] = useState("");
@@ -119,6 +120,7 @@ export default function AdminContractsPage() {
         status: status || undefined,
         type: type || undefined,
         per_page: pageSize,
+        ...serverSortParams(sort),
       });
       setRows(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
@@ -127,7 +129,7 @@ export default function AdminContractsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, search, status, type]);
+  }, [page, pageSize, sort, search, status, type]);
 
   useEffect(() => {
     void load();
@@ -182,14 +184,20 @@ export default function AdminContractsPage() {
     setPage(1);
   };
 
-  // Contracts are paginated by the API, which takes no sort parameter, so the
-  // shared table keeps the server pager and offers no sortable headers. The
-  // contract value stays visible and right aligned on every screen.
+  const handleSortChange = (next: SortState) => {
+    setSort(next);
+    setPage(1);
+  };
+
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
+  // The contract value stays visible and right aligned on every screen.
   const columns: DataTableColumn<ContractRow>[] = [
     {
       key: "contract",
       label: "Contract",
       cardTitle: true,
+      sortValue: (row) => row.title,
+      sortType: "text",
       render: (row) => (
         <>
           <div className="font-semibold text-[var(--color-text)]">{row.title}</div>
@@ -208,12 +216,16 @@ export default function AdminContractsPage() {
       key: "type",
       label: "Type",
       hideBelow: "md",
+      sortValue: (row) => row.contract_type,
+      sortType: "text",
       render: (row) => humanize(row.contract_type),
     },
     {
       key: "duration",
       label: "Duration",
       hideBelow: "md",
+      sortValue: (row) => row.start_date,
+      sortType: "date",
       render: (row) => (
         <>
           <div>{formatDate(row.start_date)}</div>
@@ -226,12 +238,16 @@ export default function AdminContractsPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (row) => row.status,
+      sortType: "status",
       render: (row) => <StatusPill label={humanize(row.status)} tone={statusTone(row.status)} />,
     },
     {
       key: "billing",
       label: "Billing",
       hideBelow: "lg",
+      sortValue: (row) => row.billing_frequency,
+      sortType: "text",
       render: (row) => humanize(row.billing_frequency),
     },
     {
@@ -244,6 +260,8 @@ export default function AdminContractsPage() {
       key: "value",
       label: "Value",
       align: "right",
+      sortValue: (row) => row.contract_value,
+      sortType: "currency",
       render: (row) => (
         <span className="tabular-nums">
           {row.contract_value ? `${row.currency} ${Number(row.contract_value).toLocaleString()}` : "—"}
@@ -338,10 +356,10 @@ export default function AdminContractsPage() {
               pageCount: meta?.last_page ?? 1,
               total: meta?.total ?? 0,
               pageSize,
-              sort: null,
+              sort,
               onPage: setPage,
               onPageSizeChange: handlePageSizeChange,
-              onSort: () => undefined,
+              onSort: handleSortChange,
               busy: loading,
             }}
           />

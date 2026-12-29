@@ -3,25 +3,78 @@ import { Loader2, PackageMinus, RefreshCw } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import { useToast } from "@/components/ui/useToast";
 import { apiMessage, formatDateTime, formatQuantity, type PageMeta } from "@/lib/inventory";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
-  LoadingState,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
 } from "@/components/inventory/InventoryUi";
 import { label, type BatchOption, type IssueCatalogue, type IssueRow } from "@/lib/recipes";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+
+// Job, ingredient, location, batch, movement and issuer come from related
+// records, so the API sorts only on the issue's own columns. Quantities may be
+// in different units, so that column sorts on the converted base quantity.
+const issueColumns: DataTableColumn<IssueRow>[] = [
+  {
+    key: "job",
+    label: "Job",
+    cardTitle: true,
+    render: (issue) => (
+      <>
+        <p className="font-semibold text-[var(--color-text)]">{issue.production_job?.reference ?? "—"}</p>
+        <p className="text-xs text-[var(--color-text-secondary)]">{issue.production_job ? label(issue.production_job.status) : ""}</p>
+      </>
+    ),
+  },
+  {
+    key: "ingredient",
+    label: "Ingredient",
+    render: (issue) => (
+      <>
+        {issue.item?.name ?? "—"}
+        <p className="text-xs text-[var(--color-text-secondary)]">Recipe v{issue.recipe_version_number ?? "—"}</p>
+      </>
+    ),
+  },
+  {
+    key: "base_quantity",
+    label: "Quantity",
+    align: "right",
+    sortValue: (issue) => issue.base_quantity,
+    sortType: "number",
+    render: (issue) => (
+      <>
+        {formatQuantity(issue.quantity, issue.unit)}
+        <p className="text-xs text-[var(--color-text-secondary)]">{formatQuantity(issue.base_quantity, issue.base_unit)}</p>
+      </>
+    ),
+  },
+  { key: "location", label: "Location", hideBelow: "md", render: (issue) => issue.location ?? "—" },
+  { key: "batch", label: "Batch", render: (issue) => issue.batch ?? "—" },
+  {
+    key: "movement",
+    label: "Movement",
+    hideBelow: "lg",
+    render: (issue) => (issue.movement_reference ? <StatusPill label={issue.movement_reference} tone="info" /> : "—"),
+  },
+  { key: "issued_by", label: "Issued by", hideBelow: "lg", render: (issue) => issue.issued_by?.name ?? "—" },
+  {
+    key: "created_at",
+    label: "When",
+    cellClassName: "text-xs",
+    sortValue: (issue) => issue.created_at,
+    sortType: "date",
+    render: (issue) => formatDateTime(issue.created_at),
+  },
+];
 
 function newKey(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
@@ -37,6 +90,8 @@ export default function AdminProductionIssuesPage() {
   const [issues, setIssues] = useState<IssueRow[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [catalogueError, setCatalogueError] = useState("");
@@ -60,7 +115,9 @@ export default function AdminProductionIssuesPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await api.get("/admin/production-ingredient-issues", { params: { page } });
+      const response = await api.get("/admin/production-ingredient-issues", {
+        params: { page, per_page: pageSize, ...serverSortParams(sort) },
+      });
       setIssues(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
     } catch (cause) {
@@ -68,7 +125,7 @@ export default function AdminProductionIssuesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [page, pageSize, sort]);
 
   useEffect(() => {
     void loadIssues();
@@ -301,54 +358,25 @@ export default function AdminProductionIssuesPage() {
 
       <Panel>
         <h2 className="mb-3 text-sm font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">Recorded issues</h2>
-        {loading ? (
-          <LoadingState label="Loading issues…" />
-        ) : issues.length === 0 ? (
-          <EmptyState message="No ingredient has been issued to a production job yet." />
-        ) : (
-          <>
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Job</Th>
-                  <Th>Ingredient</Th>
-                  <Th>Quantity</Th>
-                  <Th>Location</Th>
-                  <Th>Batch</Th>
-                  <Th>Movement</Th>
-                  <Th>Issued by</Th>
-                  <Th>When</Th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {issues.map((issue) => (
-                  <tr key={issue.id}>
-                    <Td>
-                      <p className="font-semibold text-[var(--color-text)]">{issue.production_job?.reference ?? "—"}</p>
-                      <p className="text-xs text-[var(--color-text-secondary)]">{issue.production_job ? label(issue.production_job.status) : ""}</p>
-                    </Td>
-                    <Td>
-                      {issue.item?.name ?? "—"}
-                      <p className="text-xs text-[var(--color-text-secondary)]">Recipe v{issue.recipe_version_number ?? "—"}</p>
-                    </Td>
-                    <Td>
-                      {formatQuantity(issue.quantity, issue.unit)}
-                      <p className="text-xs text-[var(--color-text-secondary)]">{formatQuantity(issue.base_quantity, issue.base_unit)}</p>
-                    </Td>
-                    <Td>{issue.location ?? "—"}</Td>
-                    <Td>{issue.batch ?? "—"}</Td>
-                    <Td>
-                      {issue.movement_reference ? <StatusPill label={issue.movement_reference} tone="info" /> : "—"}
-                    </Td>
-                    <Td>{issue.issued_by?.name ?? "—"}</Td>
-                    <Td className="text-xs">{formatDateTime(issue.created_at)}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableShell>
-            <Pager meta={meta} onPage={setPage} />
-          </>
-        )}
+        <DataTable
+          columns={issueColumns}
+          rows={issues}
+          rowKey={(issue) => issue.id}
+          caption="Recorded ingredient issues"
+          loading={loading}
+          emptyLabel="No ingredient has been issued to a production job yet."
+          server={{
+            page,
+            pageCount: Math.max(1, meta?.last_page ?? 1),
+            total: meta?.total ?? issues.length,
+            pageSize,
+            sort,
+            onPage: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+            onSort: (next) => { setSort(next); setPage(1); },
+            busy: loading,
+          }}
+        />
       </Panel>
     </div>
   );

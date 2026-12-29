@@ -57,7 +57,7 @@ class AdminAuditLogController extends Controller
             'action' => 'action',
         ], 'created_at', 'desc');
 
-        $logs = $query->paginate($request->integer('per_page', 25));
+        $logs = $query->paginate($this->listingPageSize($request, 25));
 
         return response()->json([
             'success' => true,

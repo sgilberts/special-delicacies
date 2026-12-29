@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\CommercialDocument;
 use App\Models\PaymentAllocation;
@@ -9,17 +10,24 @@ use App\Models\PaymentAllocationOperation;
 use App\Models\PaymentTransaction;
 use App\Services\PaymentAllocationService;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class PaymentAllocationController extends Controller
 {
+    use SortsListings;
+
     public function __construct(private readonly PaymentAllocationService $allocations) {}
 
     public function payments(Request $request): JsonResponse
     {
         $validated = $request->validate(['search' => ['nullable', 'string', 'max:150'], 'per_page' => ['nullable', 'integer', 'min:1', 'max:100']]);
-        $page = $this->allocations->eligiblePayments($validated);
+        $page = $this->allocations->eligiblePayments($validated, fn (Builder $query) => $this->applySort($query, $request, [
+            'receipt' => 'transaction_reference',
+            'received' => 'received_at',
+            'amount' => 'amount',
+        ], 'received_at'));
         return response()->json(['success' => true, 'data' => $page->items(), 'meta' => $this->pageMeta($page)]);
     }
 
@@ -66,7 +74,7 @@ class PaymentAllocationController extends Controller
     {
         abort_unless(PaymentTransaction::query()->whereKey($paymentId)->where('payment_purpose', 'invoice')->whereNull('order_id')->exists(), 404);
         $validated = $request->validate(['per_page' => ['nullable', 'integer', 'min:1', 'max:100']]);
-        $page = $this->allocations->eligibleInvoices($paymentId);
+        $page = $this->allocations->eligibleInvoices($paymentId, (int) ($validated['per_page'] ?? 50));
         return response()->json(['success' => true, 'data' => $page->items(), 'meta' => $this->pageMeta($page)]);
     }
 

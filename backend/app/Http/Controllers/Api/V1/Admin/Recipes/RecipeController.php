@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin\Recipes;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\MenuItem;
 use App\Models\Recipe;
@@ -26,6 +27,8 @@ use Illuminate\Http\Request;
  */
 class RecipeController extends Controller
 {
+    use SortsListings;
+
     public function __construct(
         private readonly RecipeService $recipes,
         private readonly RecipeVersionService $versions,
@@ -64,7 +67,12 @@ class RecipeController extends Controller
             $query->notArchived();
         }
 
-        $page = $query->orderBy('name')->paginate(max(1, min($request->integer('per_page', 25), 100)));
+        $this->applySort($query, $request, [
+            'name' => 'name',
+            'status' => 'status',
+        ], 'name', 'asc');
+
+        $page = $query->paginate(max(1, min($request->integer('per_page', 25), 100)));
         $showCost = $request->user()->hasPermission('recipes.view_costs');
 
         return response()->json([

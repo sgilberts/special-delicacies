@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Queue\Events\JobProcessing;
 use App\Contracts\SmsOtpDelivery;
 use App\Services\Communication\CommunicationSettings;
 use App\Services\Intelligence\Assistant\Contracts\AssistantNarrator;
@@ -51,6 +54,22 @@ class AppServiceProvider extends ServiceProvider
         } catch (\Throwable) {
             // Fall back to environment mail configuration when settings are not yet ready.
         }
+
+        // A queue worker boots once and then runs for hours. Re-read the sender
+        // name and SMTP settings before each job, and drop mailers built with the
+        // old ones, so queued mail carries the branding current when it is sent.
+        Event::listen(JobProcessing::class, function (JobProcessing $event): void {
+            if ($event->connectionName === 'sync') {
+                return;
+            }
+
+            try {
+                $this->app->make(CommunicationSettings::class)->applyMailConfiguration();
+                Mail::forgetMailers();
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        });
     }
 
     /**

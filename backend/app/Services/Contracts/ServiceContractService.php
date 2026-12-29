@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\DB;
  */
 class ServiceContractService
 {
+    use SortsContractListings;
+
     public function __construct(
         private readonly AuditService $audit,
         private readonly PaymentAllocationService $allocations,
@@ -77,10 +79,20 @@ class ServiceContractService
 
         $perPage = max(1, min((int) ($filters['per_page'] ?? 25), 100));
 
+        if (! $this->applyRequestedSort($query, $filters, [
+            'contract' => 'title',
+            'type' => 'contract_type',
+            'duration' => 'start_date',
+            'status' => 'status',
+            'billing' => 'billing_frequency',
+            'value' => 'contract_value',
+        ])) {
+            $query->orderByRaw("CASE status WHEN 'active' THEN 0 WHEN 'approved' THEN 1 WHEN 'submitted' THEN 2 ELSE 3 END")
+                ->orderByDesc('start_date')
+                ->orderByDesc('id');
+        }
+
         return $query
-            ->orderByRaw("CASE status WHEN 'active' THEN 0 WHEN 'approved' THEN 1 WHEN 'submitted' THEN 2 ELSE 3 END")
-            ->orderByDesc('start_date')
-            ->orderByDesc('id')
             ->paginate($perPage)
             ->through(fn (ServiceContract $contract): array => $this->presentRow($contract));
     }

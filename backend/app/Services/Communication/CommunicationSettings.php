@@ -444,7 +444,7 @@ class CommunicationSettings
             'smtp_username' => $values['smtp_username'] ?? '',
             'smtp_password_configured' => filled($this->get('smtp_password')),
             'mail_from_address' => $values['mail_from_address'] ?? '',
-            'mail_from_name' => $values['mail_from_name'] ?? 'Special Delicacies',
+            'mail_from_name' => $values['mail_from_name'] ?? '',
             'arkesel_enabled' => $this->bool('arkesel_enabled'),
             'arkesel_api_key_configured' => filled($this->get('arkesel_api_key')),
             'arkesel_sender_id' => $values['arkesel_sender_id'] ?? '',

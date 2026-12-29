@@ -2,6 +2,7 @@
 
 namespace App\Services\TwoFactor;
 
+use App\Services\RestaurantBranding;
 use App\Mail\TwoFactorSecurityAlertMail;
 use App\Models\AccountSecurityEvent;
 use App\Models\Customer;
@@ -109,7 +110,7 @@ class TwoFactorService
 
         $holder = $this->accountLabel($account);
         $url = $this->engine->getQRCodeUrl(
-            (string) config('two-factor.issuer', config('app.name')),
+            (string) (config('two-factor.issuer') ?: app(RestaurantBranding::class)->name()),
             $holder,
             $secret,
         );

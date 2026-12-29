@@ -2,21 +2,28 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\PaymentReceiptIntent;
 use App\Services\CustomerCreditService;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class CustomerCreditController extends Controller
 {
+    use SortsListings;
+
     public function __construct(private readonly CustomerCreditService $credit) {}
 
     public function receipts(Request $request): JsonResponse
     {
         $validated = $request->validate(['search' => ['nullable', 'string', 'max:150'], 'per_page' => ['nullable', 'integer', 'min:1', 'max:100']]);
-        $page = $this->credit->eligibleReceipts($validated);
+        $page = $this->credit->eligibleReceipts($validated, fn (Builder $query) => $this->applySort($query, $request, [
+            'receipt' => 'transaction_reference',
+            'verified' => 'verified_at',
+        ], 'received_at'));
         return response()->json(['success' => true, 'data' => $page->items(), 'meta' => [
             'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total(),
         ]]);
@@ -88,7 +95,11 @@ class CustomerCreditController extends Controller
             'customer_id' => ['nullable', 'integer', 'min:1'], 'organisation_id' => ['nullable', 'integer', 'min:1'],
             'currency' => ['nullable', 'string', 'size:3'], 'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
-        $page = $this->credit->staffLedger($validated);
+        $page = $this->credit->staffLedger($validated, fn (Builder $query) => $this->applySort($query, $request, [
+            'date' => 'created_at',
+            'reason' => 'reason',
+            'balance' => 'credit_balance_after',
+        ], 'created_at'));
         return response()->json(['success' => true, 'data' => $page->items(), 'meta' => [
             'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total(),
         ]]);

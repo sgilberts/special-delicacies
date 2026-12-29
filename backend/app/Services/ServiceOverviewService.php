@@ -61,7 +61,7 @@ class ServiceOverviewService
         return $sections;
     }
 
-    /** @param  array{state?: ?string, financial_status?: ?string, outstanding?: ?bool, search?: ?string, per_page?: ?int}  $filters */
+    /** @param  array{state?: ?string, financial_status?: ?string, outstanding?: ?bool, search?: ?string, sort?: ?string, direction?: ?string, per_page?: ?int}  $filters */
     public function listing(User $user, string $kind, array $filters): LengthAwarePaginator
     {
         $sources = $this->visible($user, $kind);
@@ -96,16 +96,46 @@ class ServiceOverviewService
                     ->whereRaw("invoice_number LIKE ? ESCAPE '!'", [$term])));
         }
 
-        // Upcoming first, soonest at the top; then past records, newest first.
-        $today = today()->toDateString();
+        if (! $this->applyRequestedSort($query, $user, $sources, $filters)) {
+            // Upcoming first, soonest at the top; then past records, newest first.
+            $today = today()->toDateString();
+            $query->orderByRaw('CASE WHEN scheduled_on >= ? THEN 0 ELSE 1 END', [$today])
+                ->orderByRaw('CASE WHEN scheduled_on >= ? THEN scheduled_on END', [$today])
+                ->orderByDesc('scheduled_on')
+                ->orderByDesc('record_id');
+        }
 
         return $query
-            ->orderByRaw('CASE WHEN scheduled_on >= ? THEN 0 ELSE 1 END', [$today])
-            ->orderByRaw('CASE WHEN scheduled_on >= ? THEN scheduled_on END', [$today])
-            ->orderByDesc('scheduled_on')
-            ->orderByDesc('record_id')
-            ->paginate(max(1, min((int) ($filters['per_page'] ?? 10), 50)))
+            ->paginate(max(1, min((int) ($filters['per_page'] ?? 10), 100)))
             ->through(fn (object $row) => $this->present($row, $user));
+    }
+
+    /**
+     * Order by a whitelisted key; false keeps the default order. Ordering by an
+     * amount would reveal it, so a money key needs access to every listed amount.
+     *
+     * @param  array<int, string>  $sources
+     * @param  array{sort?: ?string, direction?: ?string}  $filters
+     */
+    private function applyRequestedSort(Builder $query, User $user, array $sources, array $filters): bool
+    {
+        $key = $filters['sort'] ?? '';
+        $direction = strtolower((string) ($filters['direction'] ?? '')) === 'desc' ? 'desc' : 'asc';
+
+        if (isset(self::SORTS[$key])) {
+            foreach (self::SORTS[$key] as $column) {
+                $query->orderBy($column, $direction);
+            }
+        } elseif (isset(self::MONEY_SORTS[$key]) && array_filter($sources, fn (string $source) => ! ServiceAccess::canViewMoney($user, $source)) === []) {
+            $query->orderByRaw(self::MONEY_SORTS[$key].' '.$direction);
+        } else {
+            return false;
+        }
+
+        // Record ids repeat across sources, so the source completes the tiebreak.
+        $query->orderBy('record_id', $direction)->orderBy('source', $direction);
+
+        return true;
     }
 
     /** Verified and attempted payments for one record. */
@@ -157,6 +187,26 @@ class ServiceOverviewService
         ServiceFinancials::FULLY_PAID => self::TOTAL.' > 0 AND '.self::PAID.' >= '.self::TOTAL,
         ServiceFinancials::DEPOSIT_PAID => self::PAID.' > 0 AND '.self::PAID.' < '.self::TOTAL.' AND '.self::PAID." = ROUND(deposit * 100) AND state <> 'completed'",
         ServiceFinancials::PARTIALLY_PAID => self::PAID.' > 0 AND '.self::PAID.' < '.self::TOTAL.' AND ('.self::PAID." <> ROUND(deposit * 100) OR state = 'completed')",
+    ];
+
+    /** List sort key => columns of the shared record shape. */
+    private const SORTS = [
+        'reference' => ['reference'],
+        'customer' => ['customer'],
+        'scheduled_on' => ['scheduled_on', 'scheduled_time'],
+        'status' => ['status'],
+    ];
+
+    /** Sort keys that need access to a record's money; the values match what `present()` shows. */
+    private const MONEY_SORTS = [
+        'paid' => self::PAID,
+        'outstanding' => "CASE WHEN state <> 'closed' AND ".self::TOTAL.' > '.self::PAID.' THEN '.self::TOTAL.' - '.self::PAID.' ELSE 0 END',
+        'financial_status' => 'CASE WHEN '.self::FINANCIAL_CONDITIONS[ServiceFinancials::REFUNDED]." THEN 'Refunded'"
+            .' WHEN '.self::FINANCIAL_CONDITIONS[ServiceFinancials::NOT_BILLED]." THEN 'Not billed yet'"
+            .' WHEN '.self::FINANCIAL_CONDITIONS[ServiceFinancials::UNPAID]." THEN 'Unpaid'"
+            .' WHEN '.self::FINANCIAL_CONDITIONS[ServiceFinancials::FULLY_PAID]." THEN 'Fully paid'"
+            .' WHEN '.self::FINANCIAL_CONDITIONS[ServiceFinancials::DEPOSIT_PAID]." THEN 'Deposit paid'"
+            ." ELSE 'Partially paid' END",
     ];
 
     private function money(string $kind, array $sources): ?array

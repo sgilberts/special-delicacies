@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin\Procurement;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\PurchaseRequisition;
 use App\Services\Procurement\PurchaseRequisitionService;
@@ -14,6 +15,8 @@ use Illuminate\Http\Request;
  */
 class PurchaseRequisitionController extends Controller
 {
+    use SortsListings;
+
     public function __construct(private readonly PurchaseRequisitionService $requisitions) {}
 
     public function index(Request $request): JsonResponse
@@ -35,7 +38,15 @@ class PurchaseRequisitionController extends Controller
             $query->where(fn ($inner) => $inner->where('reference', 'like', $term)->orWhere('reason', 'like', $term));
         }
 
-        $page = $query->orderByDesc('id')->paginate(max(1, min($request->integer('per_page', 25), 100)));
+        $this->applySort($query, $request, [
+            'reference' => 'reference',
+            'status' => 'status',
+            'reason' => 'reason',
+            'required_date' => 'required_date',
+            'lines_count' => 'lines_count',
+        ], 'id');
+
+        $page = $query->paginate(max(1, min($request->integer('per_page', 25), 100)));
 
         return response()->json([
             'success' => true,

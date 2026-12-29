@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\MailBranding;
+use App\Services\RestaurantBranding;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -24,6 +26,18 @@ class RestaurantSetting extends Model
         'hubtel_client_id',
         'hubtel_client_secret',
     ];
+
+    /** Branding is memoised per request; any saved or removed setting makes that copy stale. */
+    protected static function booted(): void
+    {
+        $forgetBranding = static function (): void {
+            app()->forgetInstance(MailBranding::class);
+            app()->forgetInstance(RestaurantBranding::class);
+        };
+
+        static::saved($forgetBranding);
+        static::deleted($forgetBranding);
+    }
 
     public static function isSecret(string $key): bool
     {

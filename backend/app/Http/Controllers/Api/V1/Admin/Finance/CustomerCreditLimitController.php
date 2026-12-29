@@ -22,7 +22,7 @@ class CustomerCreditLimitController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        return $this->paginated($this->limits->list($request->query()), [
+        return $this->paginated($this->limits->list($request->query(), $this->requestedSort($request, CustomerCreditLimitService::SORTS)), [
             'enforcement' => $this->limits->enforcement(),
             'definitions' => $this->limits->definitions(),
         ]);

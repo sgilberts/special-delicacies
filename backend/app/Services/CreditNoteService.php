@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\CustomerCreditLedgerEntry;
 use App\Models\Organisation;
 use App\Models\User;
+use Closure;
 use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Request;
@@ -47,12 +48,12 @@ class CreditNoteService
             });
     }
 
-    public function list(array $filters = []): LengthAwarePaginator
+    public function list(array $filters = [], ?Closure $order = null): LengthAwarePaginator
     {
         $query = CommercialDocument::query()
             ->with(['customer:id,name', 'organisation:id,name', 'relatedDocument:id,document_number'])
-            ->where('document_type', CommercialDocument::TYPE_CREDIT_NOTE)
-            ->latest('id');
+            ->where('document_type', CommercialDocument::TYPE_CREDIT_NOTE);
+        $order ? $order($query) : $query->latest('id');
         if (filled($filters['status'] ?? null)) $query->where('status', $filters['status']);
 
         return $query->paginate(max(1, min((int) ($filters['per_page'] ?? 25), 100)))

@@ -63,7 +63,7 @@ class AdminStaffController extends Controller
             'created' => 'created_at',
         ], 'name', 'asc');
 
-        $staff = $query->paginate($request->integer('per_page', 15));
+        $staff = $query->paginate($this->listingPageSize($request, 15));
 
         return response()->json([
             'success' => true,

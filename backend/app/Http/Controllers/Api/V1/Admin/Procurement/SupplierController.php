@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin\Procurement;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\GoodsReceipt;
 use App\Models\PurchaseOrder;
@@ -22,6 +23,8 @@ use Illuminate\Validation\Rule;
  */
 class SupplierController extends Controller
 {
+    use SortsListings;
+
     public function __construct(private readonly AuditService $audit) {}
 
     public function index(Request $request): JsonResponse
@@ -45,7 +48,14 @@ class SupplierController extends Controller
             $query->whereHas('categories', fn ($category) => $category->where('stock_categories.id', $categoryId));
         }
 
-        $page = $query->orderBy('name')->paginate(max(1, min($request->integer('per_page', 25), 100)));
+        $this->applySort($query, $request, [
+            'code' => 'code',
+            'supplier' => 'name',
+            'contact' => 'contact_person',
+            'status' => 'is_active',
+        ], 'name', 'asc');
+
+        $page = $query->paginate(max(1, min($request->integer('per_page', 25), 100)));
 
         return response()->json([
             'success' => true,

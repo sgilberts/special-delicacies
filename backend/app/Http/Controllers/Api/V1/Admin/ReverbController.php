@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Services\RestaurantBranding;
 use App\Events\ReverbPing;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -267,7 +268,7 @@ class ReverbController extends Controller
             ], Response::HTTP_SERVICE_UNAVAILABLE);
         }
 
-        $note = strip_tags(trim((string) $request->input('note', 'Admin test ping from Special Delicacies management console')));
+        $note = strip_tags(trim((string) $request->input('note', 'Admin test ping from '.app(RestaurantBranding::class)->name().' management console')));
         $note = substr($note, 0, 200);
 
         try {

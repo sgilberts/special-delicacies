@@ -3,10 +3,39 @@ import { Plus } from "lucide-react";
 import api from "@/lib/api";
 import type { DeliveryZone } from "@/types/api";
 import { formatCedis } from "@/lib/hospitality";
-import { PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonPrimary, inputClass } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { PageHeader, Panel, StatusPill, buttonPrimary, inputClass } from "@/components/inventory/InventoryUi";
+
+// Every zone is loaded at once, so the table sorts and pages in the browser.
+const columns: DataTableColumn<DeliveryZone>[] = [
+  { key: "name", label: "Zone", cardTitle: true, cellClassName: "font-semibold", sortValue: (zone) => zone.name, sortType: "text", render: (zone) => zone.name },
+  {
+    key: "coverage",
+    label: "Coverage",
+    sortValue: (zone) => zone.description,
+    sortType: "text",
+    render: (zone) => <span className="text-[var(--color-text-secondary)]">{zone.description || "—"}</span>,
+  },
+  {
+    key: "fee",
+    label: "Fee",
+    align: "right",
+    sortValue: (zone) => zone.delivery_fee,
+    sortType: "currency",
+    render: (zone) => <span className="tabular-nums font-bold">{formatCedis(zone.delivery_fee)}</span>,
+  },
+  {
+    key: "status",
+    label: "Status",
+    sortValue: (zone) => (zone.is_active ? "Active" : "Paused"),
+    sortType: "status",
+    render: (zone) => <StatusPill label={zone.is_active ? "Active" : "Paused"} tone={zone.is_active ? "success" : "neutral"} />,
+  },
+];
 
 export default function AdminDeliveryZonesPage() {
   const [zones, setZones] = useState<DeliveryZone[]>([]);
+  const [loading, setLoading] = useState(true);
   const [name, setName] = useState("");
   const [fee, setFee] = useState("25");
   const [description, setDescription] = useState("");
@@ -17,7 +46,7 @@ export default function AdminDeliveryZonesPage() {
   };
 
   useEffect(() => {
-    void load();
+    void load().finally(() => setLoading(false));
   }, []);
 
   const addZone = async (e: FormEvent) => {
@@ -42,48 +71,14 @@ export default function AdminDeliveryZonesPage() {
         </form>
       </Panel>
       <Panel>
-        <div className="hidden md:block">
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Zone</Th>
-                <Th>Coverage</Th>
-                <Th>Fee</Th>
-                <Th>Status</Th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
-              {zones.map((z) => (
-                <tr key={z.id} className="hover:bg-[var(--color-surface-secondary)]/50">
-                  <Td className="font-semibold">{z.name}</Td>
-                  <Td className="text-[var(--color-text-secondary)]">{z.description || "—"}</Td>
-                  <Td className="tabular-nums font-bold">{formatCedis(z.delivery_fee)}</Td>
-                  <Td>
-                    <StatusPill label={z.is_active ? "Active" : "Paused"} tone={z.is_active ? "success" : "neutral"} />
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
-        </div>
-
-        <div className="space-y-2.5 md:hidden">
-          {zones.map((z) => (
-            <div key={z.id} className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-display text-sm font-bold text-[var(--color-text)]">{z.name}</p>
-                  <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">{z.description || "—"}</p>
-                </div>
-                <StatusPill label={z.is_active ? "Active" : "Paused"} tone={z.is_active ? "success" : "neutral"} />
-              </div>
-              <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-2 text-xs">
-                <span className="text-[var(--color-text-secondary)]">Flat Rider Fee</span>
-                <span className="font-display tabular-nums font-bold text-[var(--color-text)]">{formatCedis(z.delivery_fee)}</span>
-              </div>
-            </div>
-          ))}
-        </div>
+        <DataTable
+          columns={columns}
+          rows={zones}
+          rowKey={(zone) => zone.id}
+          caption="Delivery zones"
+          loading={loading}
+          emptyLabel="No delivery zones to show."
+        />
       </Panel>
     </div>
   );

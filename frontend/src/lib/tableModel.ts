@@ -10,6 +10,18 @@ export const PAGE_SIZE_OPTIONS = [5, 10, 20, 25, 50, 100] as const;
 export type PageSizeOption = (typeof PAGE_SIZE_OPTIONS)[number];
 export const DEFAULT_PAGE_SIZE: PageSizeOption = 10;
 
+/** Breakpoints a column may be hidden below; the CSS in index.css uses the same widths. */
+export const HIDE_BELOW_WIDTHS = { sm: 640, md: 768, lg: 1024, xl: 1280 } as const;
+export type HideBelow = keyof typeof HIDE_BELOW_WIDTHS;
+
+/** The widest breakpoint at which any of these columns is still hidden. */
+export function widestHideBelow(columns: readonly { hideBelow?: HideBelow }[]): HideBelow | null {
+  return columns.reduce<HideBelow | null>((widest, { hideBelow }) => {
+    if (!hideBelow) return widest;
+    return widest === null || HIDE_BELOW_WIDTHS[hideBelow] > HIDE_BELOW_WIDTHS[widest] ? hideBelow : widest;
+  }, null);
+}
+
 export type SortDirection = "asc" | "desc";
 export type SortType = "text" | "number" | "currency" | "date" | "status" | "reference";
 export type SortState = { key: string; direction: SortDirection } | null;

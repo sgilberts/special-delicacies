@@ -86,6 +86,12 @@ class AdminCommunicationSettingsController extends Controller
             'hubtel_sender_id' => ['nullable', 'string', 'max:32'],
         ]);
 
+        // A sender name equal to the restaurant's own name is not an override:
+        // storing it would freeze the From name at today's value after a rename.
+        if (trim((string) ($validated['mail_from_name'] ?? '')) === app(RestaurantBranding::class)->name()) {
+            $validated['mail_from_name'] = '';
+        }
+
         $before = $this->settings->summary();
 
         DB::transaction(function () use ($validated, $request, $before): void {

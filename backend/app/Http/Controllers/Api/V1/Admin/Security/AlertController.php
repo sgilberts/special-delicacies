@@ -24,8 +24,15 @@ class AlertController extends SecurityAdminController
         $presenter = $this->presenter();
 
         $query = AccountSecurityAlert::query()
-            ->with(['account', 'device', 'event'])
-            ->orderByDesc('created_at');
+            ->with(['account', 'device', 'event']);
+
+        $this->selectRiskRank($query);
+        $this->applySort($query, $request, [
+            'created_at' => 'created_at',
+            'title' => 'title',
+            'status' => 'status',
+            'risk_level' => 'risk_rank',
+        ], 'created_at');
 
         $this->applyAudience($query, $request);
         $this->applyFilters($query, $request);

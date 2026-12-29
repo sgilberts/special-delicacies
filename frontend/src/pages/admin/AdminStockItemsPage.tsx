@@ -16,7 +16,7 @@ import {
 } from "@/lib/inventory";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -71,6 +71,7 @@ export default function AdminStockItemsPage() {
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -115,6 +116,7 @@ export default function AdminStockItemsPage() {
         params: {
           page,
           per_page: pageSize,
+          ...serverSortParams(sort),
           ...(search ? { search } : {}),
           ...(categoryFilter ? { category_id: categoryFilter } : {}),
           ...(statusFilter ? { status: statusFilter } : {}),
@@ -127,7 +129,7 @@ export default function AdminStockItemsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, search, categoryFilter, statusFilter]);
+  }, [page, pageSize, sort, search, categoryFilter, statusFilter]);
 
   useEffect(() => {
     void loadCatalogue();
@@ -139,6 +141,11 @@ export default function AdminStockItemsPage() {
 
   const handlePageSizeChange = (size: PageSizeOption) => {
     setPageSize(size);
+    setPage(1);
+  };
+
+  const handleSortChange = (next: SortState) => {
+    setSort(next);
     setPage(1);
   };
 
@@ -267,18 +274,22 @@ export default function AdminStockItemsPage() {
 
   const activeCategories = useMemo(() => categories.filter((category) => category.is_active), [categories]);
 
-  // The items list is paginated by the API, so no header claims a sort it cannot do.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const itemColumns: DataTableColumn<StockItemSummary>[] = [
     {
       key: "sku",
       label: "SKU",
       hideBelow: "md",
+      sortValue: (item) => item.sku,
+      sortType: "reference",
       render: (item) => <span className="font-mono text-xs">{item.sku}</span>,
     },
     {
       key: "item",
       label: "Item",
       cardTitle: true,
+      sortValue: (item) => item.name,
+      sortType: "text",
       render: (item) => <span className="font-semibold">{item.name}</span>,
     },
     {
@@ -297,6 +308,8 @@ export default function AdminStockItemsPage() {
       key: "minimum",
       label: "Minimum",
       align: "right",
+      sortValue: (item) => item.minimum_stock_quantity,
+      sortType: "number",
       render: (item) => <span className="tabular-nums">{formatQuantity(item.minimum_stock_quantity)}</span>,
     },
     {
@@ -312,6 +325,8 @@ export default function AdminStockItemsPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (item) => item.is_active ? "Active" : "Inactive",
+      sortType: "status",
       render: (item) => <StatusPill label={item.is_active ? "Active" : "Inactive"} tone={item.is_active ? "success" : "neutral"} />,
     },
     {
@@ -555,10 +570,10 @@ export default function AdminStockItemsPage() {
               pageCount: meta?.last_page ?? 1,
               total: meta?.total ?? items.length,
               pageSize,
-              sort: null,
+              sort,
               onPage: setPage,
               onPageSizeChange: handlePageSizeChange,
-              onSort: () => undefined,
+              onSort: handleSortChange,
               busy: loading,
             }}
           />

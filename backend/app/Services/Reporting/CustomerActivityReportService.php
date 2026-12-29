@@ -16,13 +16,24 @@ use Illuminate\Support\Facades\DB;
  */
 class CustomerActivityReportService extends BaseReportService
 {
+    /** On-screen sort key => column or select alias. */
+    public const SORTS = [
+        'name' => 'c.name',
+        'email' => 'c.email',
+        'phone' => 'c.phone',
+        'catering_requests' => 'catering_requests',
+        'reservations' => 'reservations',
+        'documents' => 'documents',
+        'created_at' => 'c.created_at',
+    ];
+
     /**
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
     public function build(ReportPeriod $period, array $filters, int $page, int $perPage, bool $includeFinancial): array
     {
-        $paginated = $this->paginated($this->query($period, $filters), $page, $perPage);
+        $paginated = $this->paginated($this->sorted($this->query($period, $filters), $filters, self::SORTS, 'c.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),

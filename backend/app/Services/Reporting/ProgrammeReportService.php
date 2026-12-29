@@ -16,6 +16,16 @@ use Illuminate\Support\Facades\DB;
  */
 class ProgrammeReportService extends BaseReportService
 {
+    /** On-screen sort key => column or select alias. */
+    public const SORTS = [
+        'reference' => 'o.reference',
+        'status' => 'o.status',
+        'days_in_period' => 'days_in_period',
+        'meal_quantity' => 'meal_quantity',
+        'deliveries' => 'deliveries_completed',
+        'total' => 'o.total',
+    ];
+
     /**
      * @var array<string, array{orders: string, days: string, items: string, day_fk: string, order_fk: string, source: string, label: string}>
      */
@@ -47,7 +57,7 @@ class ProgrammeReportService extends BaseReportService
     public function build(string $kind, ReportPeriod $period, array $filters, int $page, int $perPage): array
     {
         $config = self::PROGRAMMES[$kind];
-        $paginated = $this->paginated($this->query($kind, $period, $filters), $page, $perPage);
+        $paginated = $this->paginated($this->sorted($this->query($kind, $period, $filters), $filters, self::SORTS, 'o.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),

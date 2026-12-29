@@ -12,6 +12,26 @@ namespace App\Services\Reporting;
 abstract class BaseReportService
 {
     /**
+     * Apply the requested on-screen sort, or keep the report's own order when the
+     * key is not one the report offers. Only a value of `$columns` can reach the
+     * query. The CSV export never calls this, so its order does not change.
+     *
+     * @param  array<string, mixed>  $filters
+     * @param  array<string, string>  $columns  request sort key => column or select alias
+     */
+    protected function sorted(mixed $query, array $filters, array $columns, string $primaryKey): mixed
+    {
+        $column = $columns[$filters['sort'] ?? ''] ?? null;
+        if ($column === null) {
+            return $query;
+        }
+
+        $direction = strtolower((string) ($filters['direction'] ?? '')) === 'desc' ? 'desc' : 'asc';
+
+        return $query->reorder()->orderByRaw($column.' '.$direction)->orderBy($primaryKey, $direction);
+    }
+
+    /**
      * @return array{rows: list<array<string, mixed>>, pagination: array<string, int>}
      */
     protected function paginated(mixed $query, int $page, int $perPage): array

@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\CustomerCreditLedgerEntry;
 use App\Models\Organisation;
 use App\Models\User;
+use Closure;
 use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -56,11 +57,11 @@ class CustomerCreditReversalService
         ];
     }
 
-    public function requests(array $filters = []): LengthAwarePaginator
+    public function requests(array $filters = [], ?Closure $order = null): LengthAwarePaginator
     {
         $query = CreditReversalRequest::query()
-            ->with(['ledgerEntry:id,operation_reference,entry_type,amount,currency,created_at', 'customer:id,name', 'organisation:id,name', 'requester:id,name', 'approver:id,name'])
-            ->latest('requested_at')->latest('id');
+            ->with(['ledgerEntry:id,operation_reference,entry_type,amount,currency,created_at', 'customer:id,name', 'organisation:id,name', 'requester:id,name', 'approver:id,name']);
+        $order ? $order($query) : $query->latest('requested_at')->latest('id');
         if (filled($filters['status'] ?? null)) $query->where('status', $filters['status']);
         if (isset($filters['customer_id'])) $query->where('customer_id', $filters['customer_id']);
         if (isset($filters['organisation_id'])) $query->where('organisation_id', $filters['organisation_id']);

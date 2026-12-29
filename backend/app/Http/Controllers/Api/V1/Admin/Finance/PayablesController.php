@@ -28,7 +28,7 @@ class PayablesController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        return $this->paginated($this->payables->invoices($request->query()), [
+        return $this->paginated($this->payables->invoices($request->query(), $this->requestedSort($request, PayablesService::INVOICE_SORTS)), [
             'policy' => $this->payables->policy(),
             'definitions' => $this->payables->definitions(),
         ]);
@@ -36,7 +36,7 @@ class PayablesController extends Controller
 
     public function suppliers(Request $request): JsonResponse
     {
-        return $this->paginated($this->payables->suppliers($request->query()), [
+        return $this->paginated($this->payables->suppliers($request->query(), $this->requestedSort($request, PayablesService::SUPPLIER_SORTS)), [
             'policy' => $this->payables->policy(),
         ]);
     }

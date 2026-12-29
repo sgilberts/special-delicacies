@@ -23,8 +23,13 @@ class DeviceController extends SecurityAdminController
         $presenter = $this->presenter();
 
         $query = AccountDevice::query()
-            ->with('account')
-            ->orderByDesc('last_seen_at');
+            ->with('account');
+
+        $this->applySort($query, $request, [
+            'last_seen_at' => 'last_seen_at',
+            'first_seen_at' => 'first_seen_at',
+            'os' => 'os_family',
+        ], 'last_seen_at');
 
         $this->applyAudience($query, $request);
 

@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  */
 class RecurringScheduleService
 {
+    use SortsContractListings;
+
     /** D26-14 safe default: a rolling 14-day generation window. */
     public const DEFAULT_WINDOW_DAYS = 14;
 
@@ -215,7 +217,17 @@ class RecurringScheduleService
                 ->orWhere('meal_type', 'like', $term));
         }
 
-        return $query->orderBy('service_date')->orderBy('id')
+        if (! $this->applyRequestedSort($query, $filters, [
+            'service_date' => 'service_date',
+            'meal' => 'meal_type',
+            'planned' => 'planned_quantity',
+            'confirmed' => 'confirmed_quantity',
+            'status' => 'confirmation_status',
+        ])) {
+            $query->orderBy('service_date')->orderBy('id');
+        }
+
+        return $query
             ->paginate(max(1, min((int) ($filters['per_page'] ?? 25), 100)))
             ->through(fn (RecurringServiceOccurrence $occurrence): array => $this->present($occurrence));
     }

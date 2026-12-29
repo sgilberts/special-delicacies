@@ -125,7 +125,7 @@ const ROUTE_MODULES: Record<string, ModuleLoader> = {
  */
 const ROUTE_DATA: Record<string, { url: string; ttlMs?: number }> = {
   "/admin": { url: "/admin/dashboard/stats?period=today", ttlMs: 20_000 },
-  "/admin/orders": { url: "/admin/orders?page=1&per_page=20", ttlMs: 10_000 },
+  "/admin/orders": { url: "/admin/orders?page=1&per_page=10", ttlMs: 10_000 },
   "/admin/reservations": { url: "/admin/reservations?page=1", ttlMs: 10_000 },
   "/admin/customers": { url: "/admin/customers?page=1", ttlMs: 20_000 },
   "/admin/financials": { url: "/admin/financials/snapshot", ttlMs: 20_000 },

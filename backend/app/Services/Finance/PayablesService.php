@@ -21,6 +21,27 @@ use Illuminate\Support\Facades\DB;
  */
 class PayablesService
 {
+    /** Invoice list sort key => SQL expression. */
+    public const INVOICE_SORTS = [
+        'reference' => 'si.reference',
+        'supplier' => 's.name',
+        'invoice_number' => 'si.invoice_number',
+        'invoice_date' => 'si.invoice_date',
+        'due_date' => 'si.due_date',
+        'amount' => 'si.amount',
+        'purchase_order_reference' => 'po.reference',
+    ];
+
+    /** Supplier totals sort key => grouped column or select alias. */
+    public const SUPPLIER_SORTS = [
+        'supplier' => 's.name',
+        'currency' => 'si.currency',
+        'invoice_count' => 'invoice_count',
+        'recorded_total' => 'recorded_total',
+        'due_passed_total' => 'due_passed_total',
+        'latest_invoice_date' => 'latest_invoice_date',
+    ];
+
     /** @param array<string, mixed> $filters */
     public function summary(array $filters = []): array
     {
@@ -52,8 +73,11 @@ class PayablesService
         ];
     }
 
-    /** @param array<string, mixed> $filters */
-    public function invoices(array $filters = []): LengthAwarePaginator
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  array{column: string, direction: string}|null  $sort  a whitelisted sort, or null for the default order
+     */
+    public function invoices(array $filters = [], ?array $sort = null): LengthAwarePaginator
     {
         $asOf = $this->asOf($filters);
 
@@ -64,9 +88,13 @@ class PayablesService
                 'si.id', 'si.reference', 'si.invoice_number', 'si.invoice_date', 'si.due_date',
                 'si.currency', 'si.amount', 'si.document_reference',
                 's.name as supplier_name', 'po.reference as purchase_order_reference', 'gr.reference as goods_receipt_reference',
-            ])
-            ->orderByDesc('si.invoice_date')
-            ->orderByDesc('si.id');
+            ]);
+
+        if ($sort !== null) {
+            $query->orderByRaw($sort['column'].' '.$sort['direction'])->orderBy('si.id', $sort['direction']);
+        } else {
+            $query->orderByDesc('si.invoice_date')->orderByDesc('si.id');
+        }
 
         return $query->paginate(max(1, min((int) ($filters['per_page'] ?? 20), 100)))
             ->through(fn ($row): array => [
@@ -86,8 +114,13 @@ class PayablesService
             ]);
     }
 
-    /** Supplier-level recorded totals, one row per supplier and currency. */
-    public function suppliers(array $filters = []): LengthAwarePaginator
+    /**
+     * Supplier-level recorded totals, one row per supplier and currency.
+     *
+     * @param  array<string, mixed>  $filters
+     * @param  array{column: string, direction: string}|null  $sort  a whitelisted sort, or null for the default order
+     */
+    public function suppliers(array $filters = [], ?array $sort = null): LengthAwarePaginator
     {
         $asOf = $this->asOf($filters);
 
@@ -97,9 +130,18 @@ class PayablesService
             ->selectRaw('COUNT(*) as invoice_count')
             ->selectRaw('MAX(si.invoice_date) as latest_invoice_date')
             ->selectRaw('ROUND(SUM(CASE WHEN si.due_date IS NOT NULL AND si.due_date < ? THEN si.amount ELSE 0 END), 2) as due_passed_total', [$asOf])
-            ->groupBy('si.supplier_id', 'si.currency', 's.name')
-            ->orderBy('s.name')
-            ->orderBy('si.currency');
+            ->groupBy('si.supplier_id', 'si.currency', 's.name');
+
+        if ($sort !== null) {
+            $query->orderByRaw($sort['column'].' '.$sort['direction']);
+        }
+
+        $query->orderBy('s.name')->orderBy('si.currency');
+
+        if ($sort !== null) {
+            // Only grouped columns may break ties here: a row is a group, not an invoice.
+            $query->orderBy('si.supplier_id');
+        }
 
         return $query->paginate(max(1, min((int) ($filters['per_page'] ?? 20), 100)))
             ->through(fn ($row): array => [

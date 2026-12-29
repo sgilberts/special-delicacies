@@ -5,7 +5,7 @@ import { STAFF_NOTIFICATIONS_UPDATED_EVENT } from "@/lib/notifications";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { PageHeader, StatusPill, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import PaymentHistoryDialog from "@/components/services/PaymentHistoryDialog";
 import ServiceFinancialCard from "@/components/services/ServiceFinancialCard";
 import type { ServiceFinancials } from "@/types/services";
@@ -67,6 +67,7 @@ export default function AdminCateringPage() {
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -82,7 +83,7 @@ export default function AdminCateringPage() {
     setLoading(true);
     setError("");
     try {
-      const params: Record<string, string | number> = { page, per_page: pageSize };
+      const params: Record<string, string | number> = { page, per_page: pageSize, ...serverSortParams(sort) };
       if (status !== "all") params.status = status;
       if (search.trim()) params.search = search.trim();
       const response = await api.get<{ data: CateringRow[]; meta: Meta }>("/admin/catering", { params });
@@ -96,7 +97,7 @@ export default function AdminCateringPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, status, search]);
+  }, [page, pageSize, sort, status, search]);
 
   useEffect(() => {
     void load();
@@ -207,13 +208,14 @@ export default function AdminCateringPage() {
     ? ["under_review", "awaiting_clarification", "quotation_preparation", "quotation_issued", "awaiting_payment"].includes(selected.status)
     : false;
 
-  // The catering API does not accept a sort parameter, so no header claims a
-  // sort the backend would not perform.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<CateringRow>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
+      sortValue: (row) => row.reference,
+      sortType: "reference",
       render: (row) => (
         <span data-focus-record={row.id} className="font-mono text-xs font-bold text-[var(--color-accent)]">{row.reference}</span>
       ),
@@ -221,6 +223,8 @@ export default function AdminCateringPage() {
     {
       key: "contact",
       label: "Contact",
+      sortValue: (row) => row.contact_name,
+      sortType: "text",
       render: (row) => (
         <>
           <p className="font-semibold">{row.contact_name}</p>
@@ -242,6 +246,8 @@ export default function AdminCateringPage() {
     {
       key: "schedule",
       label: "Date / Guests",
+      sortValue: (row) => row.event_date,
+      sortType: "date",
       render: (row) => (
         <span className="whitespace-nowrap text-xs">
           {row.event_date || "—"} · <strong className="tabular-nums">{row.guest_count ?? "—"}</strong> guests
@@ -252,11 +258,15 @@ export default function AdminCateringPage() {
       key: "request_type",
       label: "Type",
       hideBelow: "lg",
+      sortValue: (row) => row.request_type,
+      sortType: "text",
       render: (row) => <span className="text-xs capitalize">{row.request_type}</span>,
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (row) => row.status,
+      sortType: "status",
       render: (row) => <StatusPill label={label(row.status)} tone={toneFor(row.status)} />,
     },
     {
@@ -324,10 +334,10 @@ export default function AdminCateringPage() {
           pageCount: Math.max(1, meta?.last_page ?? 1),
           total: meta?.total ?? rows.length,
           pageSize,
-          sort: null,
+          sort,
           onPage: setPage,
           onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-          onSort: () => undefined,
+          onSort: (next) => { setSort(next); setPage(1); },
           busy: loading,
         }}
       />

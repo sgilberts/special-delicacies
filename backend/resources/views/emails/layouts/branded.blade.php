@@ -1,6 +1,6 @@
 @php
     $brand = $brand ?? [];
-    $brandName = $brand['name'] ?? 'Special Delicacies';
+    $brandName = $brand['name'] ?? app(\App\Services\RestaurantBranding::class)->name();
     $brandLogo = $brand['logo_url'] ?? null;
     $logoShowsName = (bool) ($brand['logo_shows_name'] ?? false);
     $accent = $brand['accent'] ?? '#BD7048';

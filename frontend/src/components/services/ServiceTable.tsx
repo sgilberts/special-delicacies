@@ -7,7 +7,7 @@ import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { formatCedis } from "@/lib/hospitality";
 import { FINANCIAL_LABELS, financialTone, scheduleLabel } from "@/lib/serviceFinancials";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import type { ServiceKind, ServiceRow, ServiceState } from "@/types/services";
 import PaymentHistoryDialog from "./PaymentHistoryDialog";
 
@@ -31,6 +31,7 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
   const [payment, setPayment] = useState("");
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [history, setHistory] = useState<ServiceRow | null>(null);
 
   // Search once typing pauses rather than on every key.
@@ -48,6 +49,7 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
           ...(query ? { search: query } : {}),
           ...(state ? { state } : {}),
           ...(payment === "outstanding" ? { outstanding: 1 } : payment ? { financial_status: payment } : {}),
+          ...serverSortParams(sort),
         },
       });
       if (!isCurrent()) return;
@@ -57,7 +59,7 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
     } catch {
       if (isCurrent()) setFailed(true);
     }
-  }, [kind, page, perPage, query, state, payment]);
+  }, [kind, page, perPage, query, state, payment, sort]);
 
   useEffect(() => {
     let current = true;
@@ -65,11 +67,15 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
     return () => { current = false; };
   }, [load, refresh]);
 
+  // Each sortable key is one the services API whitelists; the money keys also
+  // need access to the amounts, like the columns they belong to.
   const columns: DataTableColumn<ServiceRow>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
+      sortValue: (row) => row.reference,
+      sortType: "reference",
       render: (row) => (
         <>
           <Link to={row.path} className="inline-block max-w-[9rem] break-all font-mono text-xs font-bold text-[var(--color-accent)] hover:underline max-md:max-w-none">{row.reference}</Link>
@@ -80,6 +86,8 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
     {
       key: "customer",
       label: "Customer",
+      sortValue: (row) => row.customer,
+      sortType: "text",
       render: (row) => (
         <span className="flex flex-col items-end md:items-start">
           <span className="font-semibold">{row.customer ?? "Guest"}</span>
@@ -88,8 +96,10 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
       ),
     },
     {
-      key: "date",
+      key: "scheduled_on",
       label: "Date",
+      sortValue: (row) => row.scheduled_on,
+      sortType: "date",
       render: (row) => (
         <span className="flex flex-col items-end md:items-start">
           <span className="whitespace-nowrap">{scheduleLabel(row.scheduled_on, null)}</span>
@@ -98,8 +108,10 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
       ),
     },
     {
-      key: "service",
+      key: "status",
       label: "Service",
+      sortValue: (row) => row.status,
+      sortType: "status",
       render: (row) => <StatusPill label={row.status.replace(/_/g, " ")} tone={STATE_TONES[row.state]} />,
     },
   ];
@@ -110,6 +122,8 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
         key: "paid",
         label: "Paid of total",
         align: "right",
+        sortValue: (row) => row.financials?.paid,
+        sortType: "currency",
         render: (row) => (row.financials ? (
           row.financials.status === "not_billed" ? "—" : (
             <span className="flex flex-col items-end whitespace-nowrap">
@@ -124,6 +138,8 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
         key: "outstanding",
         label: "Outstanding",
         align: "right",
+        sortValue: (row) => row.financials?.outstanding,
+        sortType: "currency",
         render: (row) => (
           <span className="whitespace-nowrap font-bold tabular-nums">
             {!row.financials || row.financials.status === "not_billed" || row.state === "closed" ? "—" : formatCedis(row.financials.outstanding)}
@@ -131,8 +147,10 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
         ),
       },
       {
-        key: "payment",
+        key: "financial_status",
         label: "Payment",
+        sortValue: (row) => row.financials?.status_label,
+        sortType: "status",
         render: (row) => (row.financials ? (
           <span className="flex flex-col items-end gap-1.5 whitespace-nowrap md:items-start">
             <StatusPill label={row.financials.status_label} tone={financialTone(row.financials.status)} />
@@ -188,10 +206,10 @@ export default function ServiceTable({ kind, money, refresh }: { kind: ServiceKi
           pageCount: Math.max(1, meta?.last_page ?? 1),
           total: meta?.total ?? rows?.length ?? 0,
           pageSize: perPage,
-          sort: null,
+          sort,
           onPage: setPage,
           onPageSizeChange: (size) => { setPerPage(size); setPage(1); },
-          onSort: () => undefined,
+          onSort: (next) => { setSort(next); setPage(1); },
           busy: rows === null,
         }}
       />

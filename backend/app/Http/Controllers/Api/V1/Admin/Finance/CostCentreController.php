@@ -22,7 +22,7 @@ class CostCentreController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        return $this->paginated($this->centres->list($request->query()), [
+        return $this->paginated($this->centres->list($request->query(), $this->requestedSort($request, CostCentreService::SORTS)), [
             'definitions' => [
                 'cost_centre' => 'A configurable unit for attributing financial activity. Phase 25 records the structure only.',
                 'attribution' => 'No income or expense is attributed to a cost centre yet: that needs an approved attribution rule (D25-12).',

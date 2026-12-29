@@ -4,6 +4,9 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
+import { loadAllPages } from "@/lib/loadAllPages";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import type { PaginationMeta } from "@/types/api";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 
 type Receipt = {
@@ -16,14 +19,27 @@ type Invoice = {
   allocated_amount: string; outstanding_balance: string; payment_state: string; customer: string | null; organisation: string | null;
 };
 type AllocationHistory = { operation_reference: string; allocated_at: string; allocated_by: string | null; allocations: { id: number; document_id: number; document_number: string; amount: string; currency: string; reversal: { reason: string; reversed_at: string; reversed_by?: string | null } | null }[] };
-type Page<T> = { data: T[]; meta?: { current_page: number; last_page: number; total: number } };
 type ApiData<T> = { data: T };
+type ReceiptBalance = { id: number; unallocated_amount: string; allocations: AllocationHistory[] };
 type AllocationPreview = {
   payment: { transaction_reference: string; payer: string | null; currency: string; original_amount: string; allocated_amount: string; available_amount: string };
   invoices: { commercial_document_id: number; document_number: string; customer: string | null; organisation: string | null; currency: string; invoice_total: string; allocated_amount: string; proposed_amount: string; resulting_balance: string }[];
   proposed_total: string;
   remaining_unallocated: string;
 };
+type Page<T> = { data: T[]; meta: PaginationMeta };
+
+const EMPTY_META: PaginationMeta = { current_page: 1, last_page: 1, per_page: DEFAULT_PAGE_SIZE, total: 0 };
+
+/** Every invoice the receipt can settle, with the receipt's own balance and history. */
+async function loadReceiptWork(receiptId: number): Promise<{ invoices: Invoice[]; payment: ReceiptBalance }> {
+  const [invoices, payment] = await Promise.all([
+    loadAllPages<Invoice>(`/admin/financials/payment-allocations/payments/${receiptId}/invoices`),
+    api.get<ApiData<ReceiptBalance>>(`/admin/financials/payment-allocations/payments/${receiptId}`),
+  ]);
+  return { invoices, payment: payment.data.data };
+}
+
 const panel = "rounded-2xl border bg-[var(--color-surface)] p-4 text-[var(--color-text)] sm:p-5";
 const input = "min-h-11 w-full rounded-xl border bg-[var(--color-background)] px-3 text-sm text-[var(--color-text)]";
 const money = (currency: string, amount: string) => `${currency} ${amount}`;
@@ -33,7 +49,14 @@ export default function AdminPaymentAllocationsPage() {
   const canManage = hasAnyPermission(user?.permissions, ["financials.allocations.manage"], user?.roles);
   const canReverse = hasAnyPermission(user?.permissions, ["financials.allocations.reverse"], user?.roles);
   const [receipts, setReceipts] = useState<Receipt[]>([]);
-  const [receiptId, setReceiptId] = useState("");
+  // The whole record is kept, so paging, sorting or searching the list never
+  // drops the receipt being allocated or the amounts typed against it.
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [meta, setMeta] = useState<PaginationMeta>(EMPTY_META);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [amounts, setAmounts] = useState<Record<number, string>>({});
   const [history, setHistory] = useState<AllocationHistory[]>([]);
@@ -48,7 +71,7 @@ export default function AdminPaymentAllocationsPage() {
   const [reverseReason, setReverseReason] = useState("");
   const [confirmReverse, setConfirmReverse] = useState(false);
 
-  const receipt = receipts.find((item) => String(item.id) === receiptId) ?? null;
+  const receiptId = receipt?.id ?? null;
   const proposed = useMemo(() => invoices.flatMap((invoice) => {
     const amount = amounts[invoice.id]?.trim();
     if (!amount || !/^\d+(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0) return [];
@@ -56,35 +79,73 @@ export default function AdminPaymentAllocationsPage() {
   }), [amounts, invoices]);
   const canPrepare = !!receipt && proposed.length > 0 && !busy;
 
-  const loadReceipts = useCallback(async () => {
-    setLoading(true); setError("");
-    try {
-      const response = await api.get<Page<Receipt>>(`/admin/financials/payment-allocations/payments?per_page=100${search ? `&search=${encodeURIComponent(search)}` : ""}`);
-      setReceipts(response.data.data);
-      if (receiptId && !response.data.data.some((item) => String(item.id) === receiptId)) { setReceiptId(""); setPreview(null); }
-    } catch (exception: unknown) {
-      setError((exception as { response?: { data?: { message?: string } } }).response?.data?.message || "Could not load eligible payment receipts.");
-    } finally { setLoading(false); }
-  }, [receiptId, search]);
-
-  useEffect(() => { void loadReceipts(); }, [loadReceipts]);
+  const reloadReceipts = useCallback(() => setReloadKey((key) => key + 1), []);
 
   useEffect(() => {
-    if (!receiptId) { setInvoices([]); setHistory([]); setAmounts({}); return; }
+    let active = true;
+    setLoading(true); setError("");
+    api.get<Page<Receipt>>("/admin/financials/payment-allocations/payments", {
+      params: { page, per_page: pageSize, ...(search ? { search } : {}), ...serverSortParams(sort) },
+    }).then(({ data }) => {
+      if (!active) return;
+      // Allocating the last receipt on a page steps back to one that still exists.
+      if (data.data.length === 0 && page > 1) { setPage(Math.max(1, Math.min(page - 1, data.meta.last_page))); return; }
+      setReceipts(data.data); setMeta(data.meta);
+      setReceipt((current) => data.data.find((item) => item.id === current?.id) ?? current);
+    }).catch((exception: unknown) => {
+      if (active) setError((exception as { response?: { data?: { message?: string } } }).response?.data?.message || "Could not load eligible payment receipts.");
+    }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [page, pageSize, sort, search, reloadKey]);
+
+  useEffect(() => {
+    if (receiptId === null) { setInvoices([]); setHistory([]); setAmounts({}); return; }
     let active = true;
     setError(""); setAmounts({}); setPreview(null);
-    Promise.all([
-      api.get<Page<Invoice>>(`/admin/financials/payment-allocations/payments/${receiptId}/invoices?per_page=100`),
-      api.get<ApiData<{ allocations: AllocationHistory[] }>>(`/admin/financials/payment-allocations/payments/${receiptId}`),
-    ]).then(([invoiceResponse, paymentResponse]) => {
+    loadReceiptWork(receiptId).then((work) => {
       if (!active) return;
-      setInvoices(invoiceResponse.data.data);
-      setHistory(paymentResponse.data.data.allocations);
+      setInvoices(work.invoices);
+      setHistory(work.payment.allocations);
     }).catch((exception: unknown) => {
       if (active) setError((exception as { response?: { data?: { message?: string } } }).response?.data?.message || "Could not load invoices for this receipt.");
     });
     return () => { active = false; };
   }, [receiptId]);
+
+  /**
+   * The selected receipt may sit on another page of the list, so its balance is
+   * re-read directly. A receipt with nothing left to allocate is deselected.
+   */
+  const applyReceiptBalance = useCallback((payment: ReceiptBalance) => {
+    if (Number(payment.unallocated_amount) <= 0) { setReceipt((current) => (current?.id === payment.id ? null : current)); setPreview(null); return; }
+    setReceipt((current) => (current?.id === payment.id
+      ? { ...current, unallocated_amount: payment.unallocated_amount }
+      : current));
+  }, []);
+
+  async function refreshReceipts() {
+    reloadReceipts();
+    if (receiptId === null) return;
+    try {
+      const response = await api.get<ApiData<ReceiptBalance>>(`/admin/financials/payment-allocations/payments/${receiptId}`);
+      applyReceiptBalance(response.data.data);
+    } catch (exception: unknown) {
+      setError((exception as { response?: { data?: { message?: string } } }).response?.data?.message || "Could not refresh the selected receipt.");
+    }
+  }
+
+  async function refreshAfterChange(id: number) {
+    reloadReceipts();
+    try {
+      const work = await loadReceiptWork(id);
+      setInvoices(work.invoices); setHistory(work.payment.allocations);
+      applyReceiptBalance(work.payment);
+    } catch {
+      // The change itself was saved; reporting it as failed would invite a repeat.
+      setNotice("");
+      setError("The change was recorded, but the balances shown could not be refreshed. Refresh before continuing.");
+    }
+  }
 
   async function prepareAllocation() {
     if (!receipt || !canPrepare) return;
@@ -113,12 +174,7 @@ export default function AdminPaymentAllocationsPage() {
       });
       setNotice("Allocation recorded. Receipt and invoice balances have been refreshed.");
       setAmounts({}); setReason(""); setPreview(null);
-      await loadReceipts();
-      const [invoiceResponse, paymentResponse] = await Promise.all([
-        api.get<Page<Invoice>>(`/admin/financials/payment-allocations/payments/${receipt.id}/invoices?per_page=100`),
-        api.get<ApiData<{ allocations: AllocationHistory[] }>>(`/admin/financials/payment-allocations/payments/${receipt.id}`),
-      ]);
-      setInvoices(invoiceResponse.data.data); setHistory(paymentResponse.data.data.allocations);
+      await refreshAfterChange(receipt.id);
     } catch (exception: unknown) {
       setError((exception as { response?: { data?: { message?: string } } }).response?.data?.message || "Allocation was not recorded.");
     } finally { setBusy(false); }
@@ -133,28 +189,19 @@ export default function AdminPaymentAllocationsPage() {
       });
       setNotice(`Allocation ${reverseTarget.operationReference} reversed. Receipt and invoice balances have been refreshed.`);
       setReverseTarget(null); setReverseReason(""); setConfirmReverse(false);
-      if (receipt) {
-        await loadReceipts();
-        const [invoiceResponse, paymentResponse] = await Promise.all([
-          api.get<Page<Invoice>>(`/admin/financials/payment-allocations/payments/${receipt.id}/invoices?per_page=100`),
-          api.get<ApiData<{ allocations: AllocationHistory[] }>>(`/admin/financials/payment-allocations/payments/${receipt.id}`),
-        ]);
-        setInvoices(invoiceResponse.data.data); setHistory(paymentResponse.data.data.allocations);
-      }
+      if (receipt) await refreshAfterChange(receipt.id);
     } catch (exception: unknown) {
       setError((exception as { response?: { data?: { message?: string } } }).response?.data?.message || "The allocation could not be reversed.");
     } finally { setBusy(false); }
   }
 
-  // The receipt list is fetched in one request (the search is a query string on
-  // that request), so the shared table sorts and pages the loaded rows locally.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const receiptColumns: DataTableColumn<Receipt>[] = [
     {
       key: "receipt",
       label: "Receipt",
       cardTitle: true,
       sortValue: (item) => item.transaction_reference,
-      sortType: "reference",
       render: (item) => <>
         <p className="break-all font-semibold">{item.transaction_reference}</p>
         <p className="text-xs text-[var(--color-text-secondary)]">{item.provider || item.payment_method}</p>
@@ -163,8 +210,6 @@ export default function AdminPaymentAllocationsPage() {
     {
       key: "payer",
       label: "Payer",
-      sortValue: (item) => item.payer.name,
-      sortType: "text",
       render: (item) => <>
         {item.payer.name}
         <p className="text-xs capitalize text-[var(--color-text-secondary)]">{item.payer.type}</p>
@@ -174,7 +219,6 @@ export default function AdminPaymentAllocationsPage() {
       key: "received",
       label: "Received",
       sortValue: (item) => item.received_at,
-      sortType: "date",
       render: (item) => new Date(item.received_at).toLocaleString(),
     },
     {
@@ -182,23 +226,20 @@ export default function AdminPaymentAllocationsPage() {
       label: "Amount",
       align: "right",
       sortValue: (item) => item.amount,
-      sortType: "currency",
       render: (item) => money(item.currency, item.amount),
     },
     {
       key: "unallocated",
       label: "Unallocated",
       align: "right",
-      sortValue: (item) => item.unallocated_amount,
-      sortType: "currency",
       render: (item) => <span className="font-bold">{money(item.currency, item.unallocated_amount)}</span>,
     },
     {
       key: "action",
       label: "Action",
       cardActions: true,
-      render: (item) => <Tooltip label={receiptId === String(item.id) ? "This receipt is selected for allocation" : "Allocate this receipt to invoices"}>
-        <button type="button" onClick={() => { setReceiptId(String(item.id)); setPreview(null); }} className="min-h-9 rounded-lg border px-3 text-xs font-bold" style={{ borderColor: "var(--color-border)" }}>{receiptId === String(item.id) ? "Selected" : "Allocate"}</button>
+      render: (item) => <Tooltip label={receiptId === item.id ? "This receipt is selected for allocation" : "Allocate this receipt to invoices"}>
+        <button type="button" onClick={() => { setReceipt(item); setPreview(null); }} className="min-h-9 rounded-lg border px-3 text-xs font-bold" style={{ borderColor: "var(--color-border)" }}>{receiptId === item.id ? "Selected" : "Allocate"}</button>
       </Tooltip>,
     },
   ];
@@ -214,10 +255,21 @@ export default function AdminPaymentAllocationsPage() {
         rowKey={(item) => item.id}
         caption="Eligible invoice receipts"
         loading={loading}
+        server={{
+          page,
+          pageCount: meta.last_page,
+          total: meta.total,
+          pageSize,
+          sort,
+          onPage: setPage,
+          onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+          onSort: (next) => { setSort(next); setPage(1); },
+          busy: loading,
+        }}
         emptyLabel="No eligible invoice receipts are available."
         toolbar={<div className="flex w-full flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <label className="min-w-0 flex-1 text-sm font-semibold">Find receipt<input className={`${input} mt-1`} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Reference, payer or provider reference" /></label>
-          <Tooltip label="Refresh eligible receipts"><button type="button" onClick={() => void loadReceipts()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold" style={{ borderColor: "var(--color-border)" }}><RefreshCw size={16} />Refresh</button></Tooltip>
+          <label className="min-w-0 flex-1 text-sm font-semibold">Find receipt<input className={`${input} mt-1`} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Reference, payer or provider reference" /></label>
+          <Tooltip label="Refresh eligible receipts"><button type="button" onClick={() => void refreshReceipts()} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold" style={{ borderColor: "var(--color-border)" }}><RefreshCw size={16} />Refresh</button></Tooltip>
         </div>}
       />
     </section>

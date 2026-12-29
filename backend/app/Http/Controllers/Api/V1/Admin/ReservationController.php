@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\Reservation;
 use App\Models\ReservationAllocation;
@@ -21,6 +22,8 @@ use Illuminate\Support\Facades\DB;
  */
 class ReservationController extends Controller
 {
+    use SortsListings;
+
     public function __construct(
         private readonly ReservationService $reservations,
         private readonly ReservationAvailabilityService $availability,
@@ -73,7 +76,14 @@ class ReservationController extends Controller
             });
         }
 
-        $rows = $query->orderBy('starts_at')->paginate(max(1, min((int) $request->query('per_page', 20), 100)));
+        $this->applySort($query, $request, [
+            'reference' => 'reference',
+            'guest' => 'contact_name',
+            'time' => 'starts_at',
+            'status' => 'status',
+        ], 'starts_at', 'asc');
+
+        $rows = $query->paginate(max(1, min((int) $request->query('per_page', 20), 100)));
 
         return response()->json([
             'success' => true,

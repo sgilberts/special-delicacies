@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin\Security;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Models\User;
@@ -14,6 +15,8 @@ use Illuminate\Http\Request;
  */
 abstract class SecurityAdminController extends Controller
 {
+    use SortsListings;
+
     protected function presenter(): SecurityPresenter
     {
         return app(SecurityPresenter::class);
@@ -31,6 +34,19 @@ abstract class SecurityAdminController extends Controller
     protected function perPage(Request $request, int $default = 25, int $max = 100): int
     {
         return min(max($request->integer('per_page', $default), 1), $max);
+    }
+
+    /**
+     * Expose a `risk_rank` so risk sorts by severity (low to critical); the
+     * stored level is text and would otherwise sort alphabetically.
+     *
+     * @param  \Illuminate\Database\Eloquent\Builder<*>  $query
+     */
+    protected function selectRiskRank($query): void
+    {
+        $query->select($query->getModel()->qualifyColumn('*'))->selectRaw(
+            "case risk_level when 'low' then 1 when 'medium' then 2 when 'high' then 3 when 'critical' then 4 else 0 end as risk_rank"
+        );
     }
 
     /** @return array<string,mixed>|null */

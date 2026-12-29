@@ -144,7 +144,7 @@ class AdminOrderController extends Controller
             'order_number' => 'order_number',
         ], 'created_at', 'desc');
 
-        $orders = $query->paginate($request->integer('per_page', 20));
+        $orders = $query->paginate($this->listingPageSize($request, 20));
         $orders->getCollection()->each(function (Order $order) {
             $order->setAttribute('payment_details', $order->paymentDetails());
         });

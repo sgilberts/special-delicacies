@@ -82,17 +82,18 @@ const PRODUCTION_STATUSES = [
 const DISPATCH_STATUSES = ["awaiting_dispatch", "assigned", "collected_by_driver", "in_transit", "delivered", "failed"];
 
 const programmeColumns = (): ReportColumn[] => [
-  { key: "reference", label: "Programme", render: (row) => referenceCell(row) },
-  { key: "status", label: "Status", render: (row) => statusCell(row) },
-  { key: "days_in_period", label: "Service days", align: "right", render: (row) => count(row, "days_in_period") },
-  { key: "meal_quantity", label: "Meals", align: "right", render: (row) => count(row, "meal_quantity") },
+  { key: "reference", label: "Programme", sortType: "reference", render: (row) => referenceCell(row) },
+  { key: "status", label: "Status", sortType: "status", render: (row) => statusCell(row) },
+  { key: "days_in_period", label: "Service days", align: "right", sortType: "number", render: (row) => count(row, "days_in_period") },
+  { key: "meal_quantity", label: "Meals", align: "right", sortType: "number", render: (row) => count(row, "meal_quantity") },
   {
     key: "deliveries",
     label: "Deliveries",
     align: "right",
+    sortType: "number",
     render: (row) => `${count(row, "deliveries_completed")} / ${count(row, "deliveries_scheduled")}`,
   },
-  { key: "total", label: "Order value", align: "right", render: (row) => money(row, "total") },
+  { key: "total", label: "Order value", align: "right", sortType: "currency", render: (row) => money(row, "total") },
 ];
 
 const programmeSummary = (summary: Record<string, unknown>): SummaryCard[] => [
@@ -143,14 +144,15 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
       },
     ],
     columns: [
-      { key: "reference", label: "Request", render: (row) => referenceCell(row) },
-      { key: "event_name", label: "Event", render: (row) => text(row, "event_name") },
-      { key: "status", label: "Status", render: (row) => statusCell(row) },
-      { key: "event_date", label: "Event date", render: (row) => date(row, "event_date") },
-      { key: "guest_count", label: "Guests", align: "right", render: (row) => count(row, "guest_count") },
+      { key: "reference", label: "Request", sortType: "reference", render: (row) => referenceCell(row) },
+      { key: "event_name", label: "Event", sortType: "text", render: (row) => text(row, "event_name") },
+      { key: "status", label: "Status", sortType: "status", render: (row) => statusCell(row) },
+      { key: "event_date", label: "Event date", sortType: "date", render: (row) => date(row, "event_date") },
+      { key: "guest_count", label: "Guests", align: "right", sortType: "number", render: (row) => count(row, "guest_count") },
       {
         key: "quotation",
         label: "Quotation",
+        sortType: "reference",
         render: (row) => (
           <span>
             {text(row, "quotation_number")}
@@ -158,7 +160,7 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
           </span>
         ),
       },
-      { key: "created_at", label: "Requested", render: (row) => date(row, "created_at") },
+      { key: "created_at", label: "Requested", sortType: "date", render: (row) => date(row, "created_at") },
     ],
   },
 
@@ -228,13 +230,13 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
       },
     ],
     columns: [
-      { key: "reference", label: "Job", render: (row) => referenceCell(row) },
+      { key: "reference", label: "Job", sortType: "reference", render: (row) => referenceCell(row) },
       { key: "source_label", label: "Source", render: (row) => text(row, "source_label") },
-      { key: "status", label: "Status", render: (row) => statusCell(row) },
-      { key: "fulfilment_date", label: "Fulfilment", render: (row) => date(row, "fulfilment_date") },
-      { key: "planned_quantity", label: "Planned", align: "right", render: (row) => count(row, "planned_quantity") },
-      { key: "dispatch_status", label: "Dispatch", render: (row) => statusCell(row, "dispatch_status") },
-      { key: "requires_review", label: "Review", render: (row) => (row.requires_review ? "Flagged" : "—") },
+      { key: "status", label: "Status", sortType: "status", render: (row) => statusCell(row) },
+      { key: "fulfilment_date", label: "Fulfilment", sortType: "date", render: (row) => date(row, "fulfilment_date") },
+      { key: "planned_quantity", label: "Planned", align: "right", sortType: "number", render: (row) => count(row, "planned_quantity") },
+      { key: "dispatch_status", label: "Dispatch", sortType: "status", render: (row) => statusCell(row, "dispatch_status") },
+      { key: "requires_review", label: "Review", sortType: "status", render: (row) => (row.requires_review ? "Flagged" : "—") },
     ],
   },
 
@@ -266,12 +268,12 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
       ];
     },
     columns: [
-      { key: "reference", label: "Delivery", render: (row) => referenceCell(row) },
+      { key: "reference", label: "Delivery", sortType: "reference", render: (row) => referenceCell(row) },
       { key: "source_label", label: "Source", render: (row) => text(row, "source_label") },
-      { key: "dispatch_status", label: "Dispatch", render: (row) => statusCell(row, "dispatch_status") },
-      { key: "fulfilment_date", label: "Fulfilment", render: (row) => date(row, "fulfilment_date") },
-      { key: "location_label", label: "Location", render: (row) => text(row, "location_label") },
-      { key: "delivery_completed_at", label: "Delivered", render: (row) => date(row, "delivery_completed_at") },
+      { key: "dispatch_status", label: "Dispatch", sortType: "status", render: (row) => statusCell(row, "dispatch_status") },
+      { key: "fulfilment_date", label: "Fulfilment", sortType: "date", render: (row) => date(row, "fulfilment_date") },
+      { key: "location_label", label: "Location", sortType: "text", render: (row) => text(row, "location_label") },
+      { key: "delivery_completed_at", label: "Delivered", sortType: "date", render: (row) => date(row, "delivery_completed_at") },
     ],
   },
 
@@ -313,13 +315,13 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
       },
     ],
     columns: [
-      { key: "reference", label: "Reservation", render: (row) => referenceCell(row) },
-      { key: "status", label: "Status", render: (row) => statusCell(row) },
-      { key: "resource_mode", label: "Booking type", render: (row) => humanStatus(asString(row.resource_mode)) },
-      { key: "party_size", label: "Guests", align: "right", render: (row) => count(row, "party_size") },
-      { key: "starts_at", label: "Starts", render: (row) => date(row, "starts_at") },
-      { key: "payment_status", label: "Payment", render: (row) => humanStatus(asString(row.payment_status)) },
-      { key: "price_total", label: "Price", align: "right", render: (row) => money(row, "price_total") },
+      { key: "reference", label: "Reservation", sortType: "reference", render: (row) => referenceCell(row) },
+      { key: "status", label: "Status", sortType: "status", render: (row) => statusCell(row) },
+      { key: "resource_mode", label: "Booking type", sortType: "text", render: (row) => humanStatus(asString(row.resource_mode)) },
+      { key: "party_size", label: "Guests", align: "right", sortType: "number", render: (row) => count(row, "party_size") },
+      { key: "starts_at", label: "Starts", sortType: "date", render: (row) => date(row, "starts_at") },
+      { key: "payment_status", label: "Payment", sortType: "status", render: (row) => humanStatus(asString(row.payment_status)) },
+      { key: "price_total", label: "Price", align: "right", sortType: "currency", financial: true, render: (row) => money(row, "price_total") },
     ],
   },
 
@@ -342,12 +344,12 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
       { label: "Quoted value", value: formatCurrencyTotals(asCurrencyRows(summary.value)), hint: "Not an invoice and not a receipt" },
     ],
     columns: [
-      { key: "document_number", label: "Quotation", render: (row) => referenceCell(row, "document_number") },
-      { key: "payer", label: "Customer", render: payerCell },
-      { key: "issue_date", label: "Issued", render: (row) => date(row, "issue_date") },
-      { key: "status", label: "Status", render: (row) => statusCell(row) },
+      { key: "document_number", label: "Quotation", sortType: "reference", render: (row) => referenceCell(row, "document_number") },
+      { key: "payer", label: "Customer", sortType: "text", render: payerCell },
+      { key: "issue_date", label: "Issued", sortType: "date", render: (row) => date(row, "issue_date") },
+      { key: "status", label: "Status", sortType: "status", render: (row) => statusCell(row) },
       { key: "days_since_issued", label: "Days since issue", align: "right", render: (row) => count(row, "days_since_issued") },
-      { key: "total", label: "Value", align: "right", render: (row) => money(row, "total") },
+      { key: "total", label: "Value", align: "right", sortType: "currency", render: (row) => money(row, "total") },
     ],
   },
 
@@ -379,13 +381,13 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
       { label: "Outstanding", value: formatCurrencyTotals(asCurrencyRows(summary.outstanding)) },
     ],
     columns: [
-      { key: "document_number", label: "Invoice", render: (row) => referenceCell(row, "document_number") },
-      { key: "payer", label: "Customer", render: payerCell },
-      { key: "issue_date", label: "Issued", render: (row) => date(row, "issue_date") },
-      { key: "due_date", label: "Due", render: (row) => date(row, "due_date") },
-      { key: "total", label: "Invoice value", align: "right", render: (row) => money(row, "total") },
-      { key: "outstanding_balance", label: "Outstanding", align: "right", render: (row) => money(row, "outstanding_balance") },
-      { key: "payment_state", label: "Payment state", render: (row) => statusCell(row, "payment_state") },
+      { key: "document_number", label: "Invoice", sortType: "reference", render: (row) => referenceCell(row, "document_number") },
+      { key: "payer", label: "Customer", sortType: "text", render: payerCell },
+      { key: "issue_date", label: "Issued", sortType: "date", render: (row) => date(row, "issue_date") },
+      { key: "due_date", label: "Due", sortType: "date", render: (row) => date(row, "due_date") },
+      { key: "total", label: "Invoice value", align: "right", sortType: "currency", render: (row) => money(row, "total") },
+      { key: "outstanding_balance", label: "Outstanding", align: "right", sortType: "currency", render: (row) => money(row, "outstanding_balance") },
+      { key: "payment_state", label: "Payment state", sortType: "status", render: (row) => statusCell(row, "payment_state") },
     ],
   },
 
@@ -418,13 +420,13 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
       { label: "Reversed allocations", value: formatCurrencyTotals(asCurrencyRows(summary.reversed_allocated)) },
     ],
     columns: [
-      { key: "transaction_reference", label: "Transaction", render: (row) => referenceCell(row, "transaction_reference") },
-      { key: "payer", label: "Payer", render: payerCell },
-      { key: "payment_method", label: "Method", render: (row) => humanStatus(asString(row.payment_method)) },
-      { key: "amount", label: "Amount", align: "right", render: (row) => money(row, "amount") },
-      { key: "status", label: "Status", render: (row) => statusCell(row) },
-      { key: "active_allocated_amount", label: "Active allocated", align: "right", render: (row) => money(row, "active_allocated_amount") },
-      { key: "unallocated_amount", label: "Unallocated", align: "right", render: (row) => money(row, "unallocated_amount") },
+      { key: "transaction_reference", label: "Transaction", sortType: "reference", render: (row) => referenceCell(row, "transaction_reference") },
+      { key: "payer", label: "Payer", sortType: "text", render: payerCell },
+      { key: "payment_method", label: "Method", sortType: "text", render: (row) => humanStatus(asString(row.payment_method)) },
+      { key: "amount", label: "Amount", align: "right", sortType: "currency", render: (row) => money(row, "amount") },
+      { key: "status", label: "Status", sortType: "status", render: (row) => statusCell(row) },
+      { key: "active_allocated_amount", label: "Active allocated", align: "right", sortType: "currency", render: (row) => money(row, "active_allocated_amount") },
+      { key: "unallocated_amount", label: "Unallocated", align: "right", sortType: "currency", render: (row) => money(row, "unallocated_amount") },
     ],
   },
 
@@ -461,12 +463,12 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
       ];
     },
     columns: [
-      { key: "refund_reference", label: "Refund", render: (row) => referenceCell(row, "refund_reference") },
-      { key: "payer", label: "Payer", render: payerCell },
-      { key: "amount", label: "Amount", align: "right", render: (row) => money(row, "amount") },
-      { key: "status", label: "Status", render: (row) => statusCell(row) },
-      { key: "requested_at", label: "Requested", render: (row) => date(row, "requested_at") },
-      { key: "confirmed_at", label: "Confirmed", render: (row) => date(row, "confirmed_at") },
+      { key: "refund_reference", label: "Refund", sortType: "reference", render: (row) => referenceCell(row, "refund_reference") },
+      { key: "payer", label: "Payer", sortType: "text", render: payerCell },
+      { key: "amount", label: "Amount", align: "right", sortType: "currency", render: (row) => money(row, "amount") },
+      { key: "status", label: "Status", sortType: "status", render: (row) => statusCell(row) },
+      { key: "requested_at", label: "Requested", sortType: "date", render: (row) => date(row, "requested_at") },
+      { key: "confirmed_at", label: "Confirmed", sortType: "date", render: (row) => date(row, "confirmed_at") },
     ],
   },
 
@@ -494,13 +496,13 @@ export const REPORT_CONFIGS: Record<Exclude<ReportKey, "overview" | "exceptions"
       { label: "Catering requests", value: formatNumber(asNumber(summary.catering_requests)) },
     ],
     columns: [
-      { key: "name", label: "Customer", render: (row) => referenceCell(row, "name") },
-      { key: "email", label: "Email", render: (row) => text(row, "email") },
-      { key: "phone", label: "Phone", render: (row) => text(row, "phone") },
-      { key: "catering_requests", label: "Catering", align: "right", render: (row) => count(row, "catering_requests") },
-      { key: "reservations", label: "Reservations", align: "right", render: (row) => count(row, "reservations") },
-      { key: "documents", label: "Documents", align: "right", render: (row) => count(row, "documents") },
-      { key: "created_at", label: "Customer since", render: (row) => date(row, "created_at") },
+      { key: "name", label: "Customer", sortType: "text", render: (row) => referenceCell(row, "name") },
+      { key: "email", label: "Email", sortType: "text", render: (row) => text(row, "email") },
+      { key: "phone", label: "Phone", sortType: "text", render: (row) => text(row, "phone") },
+      { key: "catering_requests", label: "Catering", align: "right", sortType: "number", render: (row) => count(row, "catering_requests") },
+      { key: "reservations", label: "Reservations", align: "right", sortType: "number", render: (row) => count(row, "reservations") },
+      { key: "documents", label: "Documents", align: "right", sortType: "number", render: (row) => count(row, "documents") },
+      { key: "created_at", label: "Customer since", sortType: "date", render: (row) => date(row, "created_at") },
     ],
   },
 };

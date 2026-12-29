@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin\Inventory;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\StockBatch;
 use App\Models\StockItem;
@@ -18,18 +19,25 @@ use Illuminate\Http\Request;
  */
 class StockTransferController extends Controller
 {
+    use SortsListings;
+
     public function __construct(private readonly StockTransferService $transfers) {}
 
     public function index(Request $request): JsonResponse
     {
         $query = StockMovement::query()
             ->with(['item:id,sku,name', 'location:id,name', 'unit:id,code', 'actor:id,name'])
-            ->where('movement_type', StockMovement::TYPE_TRANSFER_OUT)
-            ->orderByDesc('id');
+            ->where('movement_type', StockMovement::TYPE_TRANSFER_OUT);
 
         if ($request->filled('item_id')) {
             $query->where('stock_item_id', $request->integer('item_id'));
         }
+
+        $this->applySort($query, $request, [
+            'reference' => 'source_reference',
+            'quantity' => 'quantity',
+            'transferred_at' => 'occurred_at',
+        ], 'id');
 
         $page = $query->paginate(max(1, min($request->integer('per_page', 25), 100)));
 

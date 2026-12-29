@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, ChevronsUpDown, Loader2 } from "lucide-react";
+import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, ChevronDown, ChevronLeft, ChevronRight, ChevronsUpDown, Loader2 } from "lucide-react";
 import Tooltip from "@/components/ui/Tooltip";
 import {
   DEFAULT_PAGE_SIZE,
@@ -10,6 +10,8 @@ import {
   paginateRows,
   rangeLabel,
   sortRows,
+  widestHideBelow,
+  type HideBelow,
   type PageSizeOption,
   type SortState,
   type SortType,
@@ -24,8 +26,11 @@ export interface DataTableColumn<T> {
   sortType?: SortType;
   render: (row: T) => ReactNode;
   align?: "left" | "right";
-  /** Hide the column below this breakpoint on wide screens. */
-  hideBelow?: "sm" | "md" | "lg" | "xl";
+  /**
+   * Hide the column below this breakpoint, phone cards included. The value is
+   * not lost: each row gains a "details" control that reveals what is hidden.
+   */
+  hideBelow?: HideBelow;
   /** The cell becomes the card heading when the table stacks on a phone. */
   cardTitle?: boolean;
   /** Row action cell: no label, right aligned on phones. */
@@ -68,13 +73,6 @@ interface Props<T> {
   density?: "comfortable" | "compact";
 }
 
-const HIDE_BELOW_CLASS: Record<NonNullable<DataTableColumn<unknown>["hideBelow"]>, string> = {
-  sm: "hidden sm:table-cell",
-  md: "hidden md:table-cell",
-  lg: "hidden lg:table-cell",
-  xl: "hidden xl:table-cell",
-};
-
 /**
  * The one table used across the application.
  *
@@ -103,6 +101,12 @@ export default function DataTable<T>({
   const [clientSort, setClientSort] = useState<SortState>(initialSort);
   const [clientPage, setClientPage] = useState(1);
   const [clientPageSize, setClientPageSize] = useState<PageSizeOption>(defaultPageSize);
+  const [expandedRows, setExpandedRows] = useState<ReadonlySet<string | number>>(() => new Set());
+  const tableId = useId();
+
+  const hideableColumns = columns.filter((column) => column.hideBelow);
+  const sortableColumns = columns.filter((column) => column.sortValue);
+  const detailsBelow = widestHideBelow(columns);
 
   const sort = server ? server.sort : clientSort;
   const pageSize = server ? server.pageSize : clientPageSize;
@@ -135,13 +139,22 @@ export default function DataTable<T>({
   const to = Math.min(total, from + visibleRows.length - 1);
   const busy = Boolean(server?.busy) || loading;
 
-  const handleSort = (key: string) => {
-    const next = nextSort(sort, key);
+  const applySort = (next: SortState) => {
     if (server) server.onSort(next);
     else {
       setClientSort(next);
       setClientPage(1);
     }
+  };
+
+  const handleSort = (key: string) => applySort(nextSort(sort, key));
+
+  const toggleDetails = (key: string | number) => {
+    setExpandedRows((current) => {
+      const next = new Set(current);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
   };
 
   const changePageSize = (size: PageSizeOption) => {
@@ -173,24 +186,60 @@ export default function DataTable<T>({
           <Loader2 className="h-4 w-4 animate-spin text-[var(--color-accent)]" aria-hidden="true" />
           <span>Loading records…</span>
         </div>
-      ) : !error && visibleRows.length === 0 ? (
-        <p className="sd-datatable__empty">{emptyLabel}</p>
+      ) : visibleRows.length === 0 ? (
+        error ? null : <p className="sd-datatable__empty">{emptyLabel}</p>
       ) : (
+        <>
+        {sortableColumns.length > 0 ? (
+          <div className="sd-table-sortbar">
+            <label className="sd-table-sortbar__field">
+              <span>Sort by</span>
+              <select
+                className="sd-select"
+                value={sort && sortableColumns.some((column) => column.key === sort.key) ? sort.key : ""}
+                onChange={(event) =>
+                  applySort(event.target.value ? { key: event.target.value, direction: sort?.direction ?? "asc" } : null)
+                }
+              >
+                <option value="">Default order</option>
+                {sortableColumns.map((column) => (
+                  <option key={column.key} value={column.key}>
+                    {column.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="sd-table-pager__button"
+              disabled={!sort}
+              onClick={() => sort && applySort({ key: sort.key, direction: sort.direction === "asc" ? "desc" : "asc" })}
+              aria-label={sort?.direction === "desc" ? "Sorted descending, switch to ascending" : "Sorted ascending, switch to descending"}
+            >
+              {sort?.direction === "desc" ? <ArrowDown size={16} aria-hidden="true" /> : <ArrowUp size={16} aria-hidden="true" />}
+            </button>
+          </div>
+        ) : null}
         <div className={`sd-table-wrap ${busy ? "sd-datatable__busy" : ""}`} aria-busy={busy}>
           <table className={`sd-table ${density === "compact" ? "sd-table--compact" : ""}`}>
             <caption className="sr-only">{caption}</caption>
             <thead>
               <tr>
+                {detailsBelow ? (
+                  <th scope="col" data-show-below={detailsBelow}>
+                    <span className="sr-only">More details</span>
+                  </th>
+                ) : null}
                 {columns.map((column) => {
                   const sortable = Boolean(column.sortValue);
                   const ariaSort = ariaSortFor(sort, column.key);
-                  const hideClass = column.hideBelow ? HIDE_BELOW_CLASS[column.hideBelow] : "";
                   return (
                     <th
                       key={column.key}
                       scope="col"
                       aria-sort={sortable ? ariaSort : undefined}
-                      className={`${column.align === "right" ? "sd-table__cell--right" : ""} ${hideClass} ${column.headerClassName ?? ""}`.trim()}
+                      data-hide-below={column.hideBelow}
+                      className={`${column.align === "right" ? "sd-table__cell--right" : ""} ${column.headerClassName ?? ""}`.trim()}
                     >
                       {sortable ? (
                         <Tooltip
@@ -234,27 +283,67 @@ export default function DataTable<T>({
               </tr>
             </thead>
             <tbody>
-              {visibleRows.map((row, index) => (
-                <tr key={rowKey(row, index)} className={rowClassName?.(row) ?? undefined}>
-                  {columns.map((column) => {
-                    const hideClass = column.hideBelow ? HIDE_BELOW_CLASS[column.hideBelow] : "";
-                    return (
-                      <td
-                        key={column.key}
-                        data-label={column.cardTitle || column.cardActions ? undefined : column.label}
-                        data-card-title={column.cardTitle ? "" : undefined}
-                        data-card-actions={column.cardActions ? "" : undefined}
-                        className={`${column.align === "right" ? "sd-table__cell--right" : ""} ${hideClass} ${column.cellClassName ?? ""}`.trim()}
-                      >
-                        {column.render(row)}
+              {visibleRows.map((row, index) => {
+                const key = rowKey(row, index);
+                const expanded = detailsBelow !== null && expandedRows.has(key);
+                const detailsId = `${tableId}-details-${key}`;
+                const detailsLabel = expanded ? "Hide extra details" : "Show more details";
+                return (
+                  <Fragment key={key}>
+                  <tr className={rowClassName?.(row) ?? undefined} data-expanded={expanded ? "" : undefined}>
+                    {detailsBelow ? (
+                      <td data-card-details="" data-show-below={detailsBelow}>
+                        <Tooltip label={detailsLabel}>
+                          <button
+                            type="button"
+                            className="sd-table__details-toggle"
+                            aria-expanded={expanded}
+                            aria-controls={expanded ? detailsId : undefined}
+                            aria-label={detailsLabel}
+                            onClick={() => toggleDetails(key)}
+                          >
+                            <span className="sd-table__details-text">{expanded ? "Hide details" : "More details"}</span>
+                            <ChevronDown size={16} aria-hidden="true" />
+                          </button>
+                        </Tooltip>
                       </td>
-                    );
-                  })}
-                </tr>
-              ))}
+                    ) : null}
+                    {columns.map((column) => {
+                      return (
+                        <td
+                          key={column.key}
+                          data-label={column.cardTitle || column.cardActions ? undefined : column.label}
+                          data-card-title={column.cardTitle ? "" : undefined}
+                          data-card-actions={column.cardActions ? "" : undefined}
+                          data-hide-below={column.hideBelow}
+                          className={`${column.align === "right" ? "sd-table__cell--right" : ""} ${column.cellClassName ?? ""}`.trim()}
+                        >
+                          {column.render(row)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                  {expanded ? (
+                    <tr id={detailsId} className="sd-table__details" data-show-below={detailsBelow}>
+                      <td colSpan={columns.length + 1}>
+                        <dl>
+                          {hideableColumns.map((column) => (
+                            <div key={column.key} data-show-below={column.hideBelow}>
+                              <dt>{column.label}</dt>
+                              <dd>{column.render(row)}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </td>
+                    </tr>
+                  ) : null}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       {footer}

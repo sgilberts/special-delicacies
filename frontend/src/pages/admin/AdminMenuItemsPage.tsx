@@ -1,16 +1,25 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Pencil, Plus, Search, Trash2 } from "lucide-react";
 import api from "@/lib/api";
-import type { MenuCategory, MenuItem } from "@/types/api";
+import type { MenuCategory, MenuItem, PaginationMeta } from "@/types/api";
 import { formatCedis, resolveDishImage } from "@/lib/hospitality";
 import MenuItemEditModal from "@/components/admin/menu/MenuItemEditModal";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import { PageHeader, Panel, StatusPill, buttonDanger, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
 
 export default function AdminMenuItemsPage() {
   const [items, setItems] = useState<MenuItem[]>([]);
+  const [meta, setMeta] = useState<PaginationMeta>({ current_page: 1, last_page: 1, per_page: DEFAULT_PAGE_SIZE, total: 0 });
+  /** Every dish on the menu, whatever the search or category filter shows. */
+  const [menuTotal, setMenuTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [name, setName] = useState("");
   const [categoryId, setCategoryId] = useState<number>(1);
@@ -25,22 +34,65 @@ export default function AdminMenuItemsPage() {
   const [deleteError, setDeleteError] = useState("");
   const [deletingBusy, setDeletingBusy] = useState(false);
 
-  const load = async () => {
-    const [iRes, cRes] = await Promise.all([
-      api.get<{ data: MenuItem[] }>("/admin/menu/items", { params: { per_page: 100 } }),
-      api.get<{ data: MenuCategory[] }>("/admin/menu/categories"),
-    ]);
-    // Admin endpoints expose the raw `category_id` column; the rest of the UI
-    // reads `menu_category_id`, so normalise once here.
-    setItems((iRes.data.data || []).map((item) => ({ ...item, menu_category_id: item.category_id ?? item.menu_category_id })));
-    const cats = cRes.data.data || [];
-    setCategories(cats);
-    if (cats[0]) setCategoryId((prev) => prev || cats[0].id);
-  };
+  const reload = useCallback(() => setReloadKey((key) => key + 1), []);
+  const needle = search.trim();
 
   useEffect(() => {
-    void load();
-  }, []);
+    let active = true;
+    setLoading(true);
+    api.get<{ data: MenuItem[]; meta: PaginationMeta }>("/admin/menu/items", {
+      params: {
+        page,
+        per_page: pageSize,
+        ...(needle ? { search: needle } : {}),
+        ...(filterCategory !== "all" ? { category_id: filterCategory } : {}),
+        ...(sort ? { sort_by: sort.key, sort_dir: sort.direction } : {}),
+      },
+    })
+      .then(({ data }) => {
+        if (!active) return;
+        // Deleting the last dish on a page steps back to one that still exists.
+        if (data.data.length === 0 && page > 1) {
+          setPage(Math.max(1, Math.min(page - 1, data.meta.last_page)));
+          return;
+        }
+        // Admin endpoints expose the raw `category_id` column; the rest of the UI
+        // reads `menu_category_id`, so normalise once here.
+        setItems(data.data.map((item) => ({ ...item, menu_category_id: item.category_id ?? item.menu_category_id })));
+        setMeta(data.meta);
+        setLoadError("");
+      })
+      .catch(() => {
+        if (active) setLoadError("Menu items could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [page, pageSize, sort, needle, filterCategory, reloadKey]);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api.get<{ data: MenuCategory[] }>("/admin/menu/categories"),
+      api.get<{ meta: PaginationMeta }>("/admin/menu/items", { params: { per_page: 1 } }),
+    ])
+      .then(([categoryResponse, totalResponse]) => {
+        if (!active) return;
+        const cats = categoryResponse.data.data || [];
+        setCategories(cats);
+        if (cats[0]) setCategoryId((prev) => prev || cats[0].id);
+        setMenuTotal(totalResponse.data.meta.total);
+      })
+      .catch(() => {
+        if (active) setError("Menu categories could not be loaded.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   const createItem = async (e: FormEvent) => {
     e.preventDefault();
@@ -56,7 +108,7 @@ export default function AdminMenuItemsPage() {
       setName("");
       setPrice("");
       setDescription("");
-      await load();
+      reload();
     } catch (err) {
       const message = (err as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } }).response?.data;
       setError(Object.values(message?.errors ?? {})[0]?.[0] || message?.message || "We could not create this item.");
@@ -69,7 +121,7 @@ export default function AdminMenuItemsPage() {
     setError("");
     try {
       await api.patch(`/admin/menu/items/${item.id}/availability`, { is_available: !item.is_available });
-      await load();
+      reload();
     } catch {
       setError("We could not update availability for this item.");
     }
@@ -82,7 +134,7 @@ export default function AdminMenuItemsPage() {
     try {
       await api.delete(`/admin/menu/items/${deleting.id}`);
       setDeleting(null);
-      await load();
+      reload();
     } catch (err) {
       const message = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
       setDeleteError(message || "We could not delete this item.");
@@ -93,23 +145,13 @@ export default function AdminMenuItemsPage() {
 
   const categoryName = (id: number) => categories.find((c) => c.id === id)?.name || "Menu";
 
-  const visibleItems = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return items.filter((item) => {
-      if (filterCategory !== "all" && item.menu_category_id !== filterCategory) return false;
-      if (!needle) return true;
-      return `${item.name} ${item.description ?? ""}`.toLowerCase().includes(needle);
-    });
-  }, [items, search, filterCategory]);
-
-  // The whole menu is loaded in one request, so the shared table sorts and pages it.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<MenuItem>[] = [
     {
-      key: "dish",
+      key: "name",
       label: "Dish",
       cardTitle: true,
       sortValue: (item) => item.name,
-      sortType: "text",
       render: (item) => (
         <div className="flex items-center gap-3">
           <img
@@ -127,8 +169,6 @@ export default function AdminMenuItemsPage() {
     {
       key: "category",
       label: "Category",
-      sortValue: (item) => categoryName(item.menu_category_id),
-      sortType: "text",
       render: (item) => <span className="text-[var(--color-text-secondary)]">{categoryName(item.menu_category_id)}</span>,
     },
     {
@@ -136,14 +176,12 @@ export default function AdminMenuItemsPage() {
       label: "Price",
       align: "right",
       sortValue: (item) => item.price,
-      sortType: "currency",
       render: (item) => <span className="tabular-nums font-bold">{formatCedis(item.price)}</span>,
     },
     {
-      key: "availability",
+      key: "is_available",
       label: "Availability",
-      sortValue: (item) => (item.is_available ? "Available" : "Unavailable"),
-      sortType: "status",
+      sortValue: (item) => Number(item.is_available),
       render: (item) => (
         <StatusPill label={item.is_available ? "Available" : "Unavailable"} tone={item.is_available ? "success" : "danger"} />
       ),
@@ -231,22 +269,34 @@ export default function AdminMenuItemsPage() {
       <Panel>
         <DataTable
           columns={columns}
-          rows={visibleItems}
+          rows={items}
           rowKey={(item) => item.id}
           caption="Menu items"
-          defaultPageSize={DEFAULT_PAGE_SIZE}
-          emptyLabel={items.length === 0 ? "No menu items yet. Add the first dish above." : "No dishes match this search."}
+          loading={loading}
+          error={loadError}
+          server={{
+            page,
+            pageCount: meta.last_page,
+            total: meta.total,
+            pageSize,
+            sort,
+            onPage: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+            onSort: (next) => { setSort(next); setPage(1); },
+            busy: loading,
+          }}
+          emptyLabel={!needle && filterCategory === "all" ? "No menu items yet. Add the first dish above." : "No dishes match this search."}
           toolbar={
             <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-1 flex-col gap-2 sm:flex-row">
                 <label className="relative flex-1">
                   <span className="sr-only">Search menu items</span>
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]" />
-                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search dishes…" className={`${inputClass} pl-9`} />
+                  <input value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} placeholder="Search dishes…" className={`${inputClass} pl-9`} />
                 </label>
                 <label className="sm:w-56">
                   <span className="sr-only">Filter by category</span>
-                  <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value === "all" ? "all" : Number(e.target.value))} className={inputClass}>
+                  <select value={filterCategory} onChange={(e) => { setFilterCategory(e.target.value === "all" ? "all" : Number(e.target.value)); setPage(1); }} className={inputClass}>
                     <option value="all">All categories</option>
                     {categories.map((category) => (
                       <option key={category.id} value={category.id}>{category.name}</option>
@@ -254,7 +304,7 @@ export default function AdminMenuItemsPage() {
                   </select>
                 </label>
               </div>
-              <p className="text-xs font-semibold text-[var(--color-text-secondary)]">{visibleItems.length} of {items.length} items</p>
+              <p className="text-xs font-semibold text-[var(--color-text-secondary)]">{meta.total} of {menuTotal} items</p>
             </div>
           }
         />
@@ -265,7 +315,7 @@ export default function AdminMenuItemsPage() {
           item={editing}
           categories={categories}
           onClose={() => setEditing(null)}
-          onSaved={() => void load()}
+          onSaved={() => reload()}
         />
       )}
 

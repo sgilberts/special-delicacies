@@ -11,11 +11,10 @@ import {
   PageHeader,
   Panel,
   StatCard,
-  TableShell,
-  Td,
-  Th,
   buttonSecondary,
 } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import {
   DefinitionList,
   ForecastMethodPanel,
@@ -27,6 +26,8 @@ import {
   type PeriodState,
 } from "@/components/intelligence/IntelligenceUi";
 import { formatPercent, type EventResult, type ReservationResult } from "@/lib/intelligence";
+
+type StatusRow = ReservationResult["reservations"]["by_status"][number];
 
 // Phase 27 — reservation and event demand trends. Reservation and event
 // permissions are separate, so each section loads only when it is allowed.
@@ -67,6 +68,34 @@ export default function AdminReservationTrendsPage() {
     void load();
   }, [load]);
 
+  // The status breakdown arrives complete in one response, so the shared table sorts and pages it.
+  const statusColumns: DataTableColumn<StatusRow>[] = [
+    {
+      key: "status",
+      label: "Status",
+      cardTitle: true,
+      sortValue: (row) => row.status,
+      sortType: "status",
+      render: (row) => <span className="font-medium">{row.status}</span>,
+    },
+    {
+      key: "requests",
+      label: "Requests",
+      align: "right",
+      sortValue: (row) => row.requests,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.requests}</span>,
+    },
+    {
+      key: "guests",
+      label: "Guests",
+      align: "right",
+      sortValue: (row) => row.guests,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.guests}</span>,
+    },
+  ];
+
   return (
     <div>
       <PageHeader
@@ -100,28 +129,14 @@ export default function AdminReservationTrendsPage() {
 
           <Panel className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">Reservations by status</h2>
-            {reservations.reservations.by_status.length === 0 ? (
-              <EmptyState message="No reservations recorded for this period." />
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Status</Th>
-                    <Th>Requests</Th>
-                    <Th>Guests</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {reservations.reservations.by_status.map((row) => (
-                    <tr key={row.status}>
-                      <Td className="font-medium">{row.status}</Td>
-                      <Td>{row.requests}</Td>
-                      <Td>{row.guests}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
+            <DataTable
+              columns={statusColumns}
+              rows={reservations.reservations.by_status}
+              rowKey={(row) => row.status}
+              caption="Reservations by status"
+              emptyLabel="No reservations recorded for this period."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
             <p className="mt-2 text-xs text-[var(--color-text-secondary)]">{reservations.reservations.note}</p>
           </Panel>
         </>
@@ -139,28 +154,14 @@ export default function AdminReservationTrendsPage() {
 
           <Panel className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">Event enquiries by status</h2>
-            {events.events.by_status.length === 0 ? (
-              <EmptyState message="No event enquiries recorded for this period." />
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Status</Th>
-                    <Th>Requests</Th>
-                    <Th>Guests</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {events.events.by_status.map((row) => (
-                    <tr key={row.status}>
-                      <Td className="font-medium">{row.status}</Td>
-                      <Td>{row.requests}</Td>
-                      <Td>{row.guests}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
+            <DataTable
+              columns={statusColumns}
+              rows={events.events.by_status}
+              rowKey={(row) => row.status}
+              caption="Event enquiries by status"
+              emptyLabel="No event enquiries recorded for this period."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
             <p className="mt-2 text-xs text-[var(--color-text-secondary)]">{events.events.note}</p>
           </Panel>
 

@@ -28,7 +28,7 @@ class ReceivablesController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        return $this->paginated($this->receivables->invoices($request->query()), [
+        return $this->paginated($this->receivables->invoices($request->query(), $this->requestedSort($request, ReceivablesService::SORTS)), [
             'definitions' => $this->receivables->definitions(),
         ]);
     }

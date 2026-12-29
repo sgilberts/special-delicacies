@@ -3,6 +3,7 @@ import { prefetchGet } from "@/lib/api";
 import { prefetchCustomerGet } from "@/lib/customerApi";
 import { getCachedRestaurantContent } from "@/hooks/useRestaurantContent";
 import { preloadRouteAsync } from "@/lib/routePreload";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 
 /**
  * Route-aware preparation for the branded loader.
@@ -53,7 +54,7 @@ const ROUTE_REQUESTS: Record<string, () => RequestStarter[]> = {
     () => prefetchCustomerGet("/customer/orders"),
   ],
   "/admin": () => [() => prefetchGet("/admin/dashboard/stats")],
-  "/admin/orders": () => [() => prefetchGet("/admin/orders", { params: { page: 1, per_page: 20 } })],
+  "/admin/orders": () => [() => prefetchGet("/admin/orders", { params: { page: 1, per_page: DEFAULT_PAGE_SIZE } })],
   "/admin/customers": () => [() => prefetchGet("/admin/customers", { params: {} })],
 };
 

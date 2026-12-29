@@ -2,19 +2,16 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import api from "@/lib/api";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
 import { useToast } from "@/components/ui/useToast";
 import type { MenuCategory } from "@/types/api";
 import {
-  EmptyState,
   ErrorBanner,
-  LoadingState,
   Modal,
   PageHeader,
   Panel,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   buttonDanger,
   buttonPrimary,
   buttonSecondary,
@@ -154,6 +151,84 @@ export default function AdminCategoriesPage() {
     }
   };
 
+  // Every category is loaded at once, so the table sorts and pages in the browser.
+  const columns: DataTableColumn<MenuCategory>[] = [
+    {
+      key: "name",
+      label: "Category",
+      cardTitle: true,
+      cellClassName: "font-semibold",
+      sortValue: (cat) => cat.name,
+      sortType: "text",
+      render: (cat) => cat.name,
+    },
+    {
+      key: "description",
+      label: "Description",
+      sortValue: (cat) => cat.description,
+      sortType: "text",
+      render: (cat) => <span className="text-[var(--color-text-secondary)]">{cat.description || "—"}</span>,
+    },
+    {
+      key: "items",
+      label: "Items",
+      align: "right",
+      sortValue: (cat) => cat.items_count ?? 0,
+      sortType: "number",
+      render: (cat) => <span className="tabular-nums text-[var(--color-text-secondary)]">{cat.items_count ?? 0}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (cat) => (cat.is_active ? "Active" : "Hidden"),
+      sortType: "status",
+      render: (cat) => <StatusPill label={cat.is_active ? "Active" : "Hidden"} tone={cat.is_active ? "success" : "neutral"} />,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (cat) => (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <Tooltip label="Edit category">
+            <button
+              type="button"
+              aria-label={`Edit ${cat.name}`}
+              onClick={() => openEdit(cat)}
+              disabled={busyId === cat.id}
+              className={`${buttonSecondary} !min-h-[38px] !px-3 !text-xs`}
+            >
+              <Pencil className="h-3.5 w-3.5" /> Edit
+            </button>
+          </Tooltip>
+          <Tooltip label={cat.is_active ? "Hide category from the menu" : "Show category on the menu"}>
+            <button
+              type="button"
+              aria-label={`${cat.is_active ? "Hide" : "Activate"} ${cat.name}`}
+              onClick={() => void toggleStatus(cat)}
+              disabled={busyId === cat.id}
+              className={`${buttonSecondary} !min-h-[38px] !px-3 !text-xs`}
+            >
+              {cat.is_active ? "Hide" : "Activate"}
+            </button>
+          </Tooltip>
+          <Tooltip label="Delete category">
+            <button
+              type="button"
+              aria-label={`Delete ${cat.name}`}
+              onClick={() => void remove(cat)}
+              disabled={busyId === cat.id}
+              className={`${buttonDanger} !min-h-[38px] !px-3 !text-xs`}
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </button>
+          </Tooltip>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -169,95 +244,14 @@ export default function AdminCategoriesPage() {
       <ErrorBanner message={error} />
 
       <Panel>
-        {loading ? (
-          <LoadingState label="Loading menu categories…" />
-        ) : categories.length === 0 ? (
-          <EmptyState message="No menu categories yet. Add the first one to start organising your menu." />
-        ) : (
-          <>
-            <div className="hidden md:block">
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Category</Th>
-                    <Th>Description</Th>
-                    <Th>Items</Th>
-                    <Th>Status</Th>
-                    <Th>Actions</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {categories.map((cat) => (
-                    <tr key={cat.id}>
-                      <Td className="font-semibold">{cat.name}</Td>
-                      <Td className="text-[var(--color-text-secondary)]">{cat.description || "—"}</Td>
-                      <Td className="text-[var(--color-text-secondary)]">{cat.items_count ?? 0}</Td>
-                      <Td>
-                        <StatusPill label={cat.is_active ? "Active" : "Hidden"} tone={cat.is_active ? "success" : "neutral"} />
-                      </Td>
-                      <Td>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openEdit(cat)}
-                            disabled={busyId === cat.id}
-                            className={`${buttonSecondary} !min-h-[36px] !px-3 !text-xs`}
-                          >
-                            <Pencil className="h-3.5 w-3.5" /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void toggleStatus(cat)}
-                            disabled={busyId === cat.id}
-                            className={`${buttonSecondary} !min-h-[36px] !px-3 !text-xs`}
-                          >
-                            {cat.is_active ? "Hide" : "Activate"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void remove(cat)}
-                            disabled={busyId === cat.id}
-                            className={`${buttonDanger} !min-h-[36px] !px-3 !text-xs`}
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> Delete
-                          </button>
-                        </div>
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            </div>
-
-            <div className="space-y-2.5 md:hidden">
-              {categories.map((cat) => (
-                <div key={cat.id} className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5 space-y-2.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-display text-sm font-bold text-[var(--color-text)]">{cat.name}</p>
-                      <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">{cat.description || "—"}</p>
-                      <p className="mt-1 text-[11px] font-semibold text-[var(--color-text-secondary)]">
-                        {cat.items_count ?? 0} item{(cat.items_count ?? 0) === 1 ? "" : "s"}
-                      </p>
-                    </div>
-                    <StatusPill label={cat.is_active ? "Active" : "Hidden"} tone={cat.is_active ? "success" : "neutral"} />
-                  </div>
-                  <div className="flex flex-wrap justify-end gap-2 border-t border-[var(--color-border)] pt-2">
-                    <button type="button" onClick={() => openEdit(cat)} disabled={busyId === cat.id} className={`${buttonSecondary} !min-h-[38px] !px-3 !text-xs`}>
-                      <Pencil className="h-3.5 w-3.5" /> Edit
-                    </button>
-                    <button type="button" onClick={() => void toggleStatus(cat)} disabled={busyId === cat.id} className={`${buttonSecondary} !min-h-[38px] !px-3 !text-xs`}>
-                      {cat.is_active ? "Hide" : "Activate"}
-                    </button>
-                    <button type="button" onClick={() => void remove(cat)} disabled={busyId === cat.id} className={`${buttonDanger} !min-h-[38px] !px-3 !text-xs`}>
-                      <Trash2 className="h-3.5 w-3.5" /> Delete
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+        <DataTable
+          columns={columns}
+          rows={categories}
+          rowKey={(cat) => cat.id}
+          caption="Menu categories"
+          loading={loading}
+          emptyLabel="No menu categories yet. Add the first one to start organising your menu."
+        />
       </Panel>
 
       {showForm && (

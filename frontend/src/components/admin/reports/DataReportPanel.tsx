@@ -14,10 +14,12 @@ import {
   type ReportPagination,
   type ReportPreset,
 } from "@/lib/reports";
-import type { PageSizeOption } from "@/lib/tableModel";
+import { serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 
 type ReportResponse = {
   period: PeriodMeta;
+  /** Sent by reports that withhold figures from viewers without a financial grant. */
+  financial_visible?: boolean;
   summary: Record<string, unknown>;
   rows: Record<string, unknown>[];
   pagination: ReportPagination;
@@ -47,6 +49,9 @@ export default function DataReportPanel({ report, config, preset, from, to, onPr
   const [exporting, setExporting] = useState(false);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState<PageSizeOption>(DEFAULT_PER_PAGE);
+  const [sorting, setSorting] = useState<{ report: ReportKey; sort: SortState }>({ report, sort: null });
+  // The panel stays mounted between tabs, and a sort key belongs to one report.
+  const sort = sorting.report === report ? sorting.sort : null;
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -59,9 +64,9 @@ export default function DataReportPanel({ report, config, preset, from, to, onPr
 
   const filterKey = JSON.stringify(filters);
   const query = useMemo(
-    () => reportQueryParams({ preset, from, to, search: debouncedSearch, page, perPage, filters }),
+    () => ({ ...reportQueryParams({ preset, from, to, search: debouncedSearch, page, perPage, filters }), ...serverSortParams(sort) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [preset, from, to, debouncedSearch, page, perPage, filterKey],
+    [preset, from, to, debouncedSearch, page, perPage, filterKey, sort],
   );
 
   const load = useCallback(async () => {
@@ -106,6 +111,10 @@ export default function DataReportPanel({ report, config, preset, from, to, onPr
       setExporting(false);
     }
   };
+
+  const columns = config.columns.map((column) => (
+    column.financial && data?.financial_visible === false ? { ...column, sortType: undefined } : column
+  ));
 
   const cards = data ? config.summary(asRecord(data.summary)) : [];
 
@@ -154,7 +163,7 @@ export default function DataReportPanel({ report, config, preset, from, to, onPr
       <SummaryCards cards={cards} loading={loading} />
 
       <DataTable
-        columns={config.columns}
+        columns={columns}
         rows={data?.rows ?? []}
         loading={loading}
         error={error}
@@ -163,6 +172,11 @@ export default function DataReportPanel({ report, config, preset, from, to, onPr
         onPage={setPage}
         onPageSizeChange={(size) => {
           setPerPage(size);
+          setPage(1);
+        }}
+        sort={sort}
+        onSort={(next) => {
+          setSorting({ report, sort: next });
           setPage(1);
         }}
         caption={`${report.replace(/-/g, " ")} report rows`}

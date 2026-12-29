@@ -4,6 +4,9 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import DataTable, { type DataTableColumn, type DataTableServer } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import Tooltip from "@/components/ui/Tooltip";
 import {
   REQUISITION_STATUSES,
   apiMessage,
@@ -14,6 +17,7 @@ import {
   statusTone,
   type Paged,
   type PageMeta,
+  type RequisitionLine,
   type RequisitionRow,
   type StockItemSelection,
   type StockLocation,
@@ -21,18 +25,12 @@ import {
   type SupplierRow,
 } from "@/lib/inventory";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
-  LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   buttonDanger,
   buttonPrimary,
   buttonSecondary,
@@ -49,6 +47,46 @@ interface DraftLine {
 
 const emptyLine: DraftLine = { stock_item_id: "", quantity: "", unit_id: "", preferred_supplier_id: "", notes: "" };
 
+const LINE_COLUMNS: DataTableColumn<RequisitionLine>[] = [
+  {
+    key: "item",
+    label: "Item",
+    cardTitle: true,
+    sortValue: (row) => row.item,
+    sortType: "text",
+    render: (row) => (
+      <>
+        <span className="font-semibold">{row.item ?? "—"}</span>
+        <span className="block text-xs text-[var(--color-text-secondary)]">{row.sku}</span>
+      </>
+    ),
+  },
+  {
+    key: "quantity",
+    label: "Quantity",
+    align: "right",
+    sortValue: (row) => row.quantity,
+    sortType: "number",
+    render: (row) => formatQuantity(row.quantity, row.unit),
+  },
+  {
+    key: "preferred_supplier",
+    label: "Preferred supplier",
+    sortValue: (row) => row.preferred_supplier,
+    sortType: "text",
+    render: (row) => row.preferred_supplier ?? "—",
+  },
+  {
+    key: "notes",
+    label: "Notes",
+    hideBelow: "sm",
+    cellClassName: "text-xs",
+    sortValue: (row) => row.notes,
+    sortType: "text",
+    render: (row) => row.notes ?? "—",
+  },
+];
+
 export default function AdminPurchaseRequisitionsPage() {
   const { user } = useAuth();
   const { success, error: toastError } = useToast();
@@ -59,6 +97,8 @@ export default function AdminPurchaseRequisitionsPage() {
   const [rows, setRows] = useState<RequisitionRow[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [mine, setMine] = useState(false);
   const [search, setSearch] = useState("");
@@ -86,7 +126,8 @@ export default function AdminPurchaseRequisitionsPage() {
       const response = await api.get<Paged<RequisitionRow>>("/admin/purchase-requisitions", {
         params: {
           page,
-          per_page: 25,
+          per_page: pageSize,
+          ...serverSortParams(sort),
           ...(statusFilter ? { status: statusFilter } : {}),
           ...(mine ? { mine: "1" } : {}),
           ...(search ? { search } : {}),
@@ -99,7 +140,7 @@ export default function AdminPurchaseRequisitionsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, mine, search]);
+  }, [page, pageSize, sort, statusFilter, mine, search]);
 
   useEffect(() => {
     void load();
@@ -192,6 +233,92 @@ export default function AdminPurchaseRequisitionsPage() {
     }
   };
 
+  // Only plain columns offer a sort; the backend whitelists the same keys.
+  const columns: DataTableColumn<RequisitionRow>[] = [
+    {
+      key: "reference",
+      label: "Reference",
+      cardTitle: true,
+      cellClassName: "font-mono text-xs",
+      sortValue: (row) => row.reference,
+      sortType: "reference",
+      render: (row) => row.reference,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (row) => row.status,
+      sortType: "status",
+      render: (row) => <StatusPill label={humanize(row.status)} tone={statusTone(row.status)} />,
+    },
+    {
+      key: "reason",
+      label: "Reason",
+      hideBelow: "md",
+      cellClassName: "max-w-[18rem] truncate",
+      sortValue: (row) => row.reason,
+      sortType: "text",
+      render: (row) => row.reason,
+    },
+    {
+      key: "location",
+      label: "Location",
+      hideBelow: "lg",
+      render: (row) => row.location ?? "—",
+    },
+    {
+      key: "requester",
+      label: "Requester",
+      render: (row) => row.requester ?? "—",
+    },
+    {
+      key: "required_date",
+      label: "Required",
+      cellClassName: "text-xs",
+      sortValue: (row) => row.required_date,
+      sortType: "date",
+      render: (row) => formatDate(row.required_date),
+    },
+    {
+      key: "lines_count",
+      label: "Lines",
+      align: "right",
+      sortValue: (row) => row.lines_count,
+      sortType: "number",
+      render: (row) => row.lines_count,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (row) => (
+        <Tooltip label={`Open ${row.reference}`}>
+          <button type="button" className={buttonSecondary} onClick={() => void openDetail(row.id)} aria-label={`Open ${row.reference}`}>
+            Open
+          </button>
+        </Tooltip>
+      ),
+    },
+  ];
+
+  const server: DataTableServer = {
+    page,
+    pageCount: meta?.last_page ?? 1,
+    total: meta?.total ?? 0,
+    pageSize,
+    sort,
+    onPage: setPage,
+    onPageSizeChange: (size) => {
+      setPageSize(size);
+      setPage(1);
+    },
+    onSort: (next) => {
+      setSort(next);
+      setPage(1);
+    },
+    busy: loading,
+  };
+
   return (
     <div>
       <PageHeader
@@ -252,49 +379,16 @@ export default function AdminPurchaseRequisitionsPage() {
           </label>
         </div>
 
-        {loading ? (
-          <LoadingState />
-        ) : rows.length === 0 ? (
-          <EmptyState message="No requisition matches these filters." />
-        ) : (
-          <>
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Reference</Th>
-                  <Th>Status</Th>
-                  <Th>Reason</Th>
-                  <Th>Location</Th>
-                  <Th>Requester</Th>
-                  <Th>Required</Th>
-                  <Th className="text-right">Lines</Th>
-                  <Th />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <Td className="font-mono text-xs">{row.reference}</Td>
-                    <Td>
-                      <StatusPill label={humanize(row.status)} tone={statusTone(row.status)} />
-                    </Td>
-                    <Td className="max-w-[18rem] truncate">{row.reason}</Td>
-                    <Td>{row.location ?? "—"}</Td>
-                    <Td>{row.requester ?? "—"}</Td>
-                    <Td className="text-xs">{formatDate(row.required_date)}</Td>
-                    <Td className="text-right">{row.lines_count}</Td>
-                    <Td>
-                      <button type="button" className={buttonSecondary} onClick={() => void openDetail(row.id)}>
-                        Open
-                      </button>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableShell>
-            <Pager meta={meta} onPage={setPage} />
-          </>
-        )}
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.id}
+          caption="Purchase requisitions"
+          density="compact"
+          loading={loading}
+          server={server}
+          emptyLabel="No requisition matches these filters."
+        />
       </Panel>
 
       {createOpen && (
@@ -454,29 +548,15 @@ export default function AdminPurchaseRequisitionsPage() {
           </div>
           <p className="mb-4 text-sm text-[var(--color-text)]">{detail.reason}</p>
 
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Item</Th>
-                <Th className="text-right">Quantity</Th>
-                <Th>Preferred supplier</Th>
-                <Th>Notes</Th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
-              {detail.lines.map((line) => (
-                <tr key={line.id}>
-                  <Td>
-                    <span className="font-semibold">{line.item ?? "—"}</span>
-                    <span className="block text-xs text-[var(--color-text-secondary)]">{line.sku}</span>
-                  </Td>
-                  <Td className="text-right">{formatQuantity(line.quantity, line.unit)}</Td>
-                  <Td>{line.preferred_supplier ?? "—"}</Td>
-                  <Td className="text-xs">{line.notes ?? "—"}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
+          <DataTable
+            key={detail.id}
+            columns={LINE_COLUMNS}
+            rows={detail.lines}
+            rowKey={(line, index) => line.id ?? index}
+            caption="Requisition lines"
+            density="compact"
+            emptyLabel="This requisition has no lines."
+          />
 
           {(detail.status === "submitted" && canApprove) || (detail.status === "draft" && canCreate) ? (
             <div className="mt-4 grid gap-3 sm:grid-cols-2">

@@ -5,19 +5,17 @@ import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { apiMessage } from "@/lib/inventory";
 import {
-  EmptyState,
   ErrorBanner,
   LoadingState,
   PageHeader,
   Panel,
   StatCard,
-  TableShell,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
 } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import {
   DefinitionList,
   ForecastMethodPanel,
@@ -27,6 +25,8 @@ import {
   WarningsPanel,
 } from "@/components/intelligence/IntelligenceUi";
 import { HORIZON_OPTIONS, downloadIntelligenceExport, formatDay, type ProductionForecast } from "@/lib/intelligence";
+
+type StationRow = ProductionForecast["stations"][number];
 
 // Phase 27 — production workload forecast. Advisory only: the kitchen command
 // centre remains the operational source of truth.
@@ -73,6 +73,58 @@ export default function AdminProductionForecastPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The station workload arrives complete in one response, so the shared table sorts and pages it.
+  const stationColumns: DataTableColumn<StationRow>[] = [
+    {
+      key: "station",
+      label: "Station",
+      cardTitle: true,
+      sortValue: (row) => row.station,
+      sortType: "text",
+      render: (row) => <span className="font-medium">{row.station}</span>,
+    },
+    {
+      key: "historical_meals",
+      label: "Historical meals",
+      align: "right",
+      sortValue: (row) => row.historical_meals,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.historical_meals}</span>,
+    },
+    {
+      key: "minutes_per_meal",
+      label: "Minutes per meal",
+      align: "right",
+      sortValue: (row) => row.minutes_per_meal,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.minutes_per_meal ?? "—"}</span>,
+    },
+    {
+      key: "forecast_meals",
+      label: "Forecast meals",
+      align: "right",
+      sortValue: (row) => row.forecast_meals,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.forecast_meals}</span>,
+    },
+    {
+      key: "forecast_minutes",
+      label: "Forecast minutes",
+      align: "right",
+      sortValue: (row) => row.forecast_minutes,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.forecast_minutes ?? "—"}</span>,
+    },
+    {
+      key: "forecast_hours",
+      label: "Forecast hours",
+      align: "right",
+      sortValue: (row) => row.forecast_hours,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.forecast_hours ?? "—"}</span>,
+    },
+  ];
 
   return (
     <div>
@@ -138,34 +190,14 @@ export default function AdminProductionForecastPage() {
 
           <Panel className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">Station workload</h2>
-            {data.stations.length === 0 ? (
-              <EmptyState message="No station workload was calculated for this window." />
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Station</Th>
-                    <Th>Historical meals</Th>
-                    <Th>Minutes per meal</Th>
-                    <Th>Forecast meals</Th>
-                    <Th>Forecast minutes</Th>
-                    <Th>Forecast hours</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {data.stations.map((station) => (
-                    <tr key={station.station}>
-                      <Td className="font-medium">{station.station}</Td>
-                      <Td>{station.historical_meals}</Td>
-                      <Td>{station.minutes_per_meal ?? "—"}</Td>
-                      <Td>{station.forecast_meals}</Td>
-                      <Td>{station.forecast_minutes ?? "—"}</Td>
-                      <Td>{station.forecast_hours ?? "—"}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
+            <DataTable
+              columns={stationColumns}
+              rows={data.stations}
+              rowKey={(row) => row.station}
+              caption="Station workload"
+              emptyLabel="No station workload was calculated for this window."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
 
           <Panel className="mb-4">

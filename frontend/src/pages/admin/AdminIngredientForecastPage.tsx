@@ -5,20 +5,18 @@ import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { apiMessage } from "@/lib/inventory";
 import {
-  EmptyState,
   ErrorBanner,
   LoadingState,
   PageHeader,
   Panel,
   StatCard,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
 } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import {
   DefinitionList,
   ForecastMethodPanel,
@@ -26,7 +24,14 @@ import {
   Metric,
   WarningsPanel,
 } from "@/components/intelligence/IntelligenceUi";
-import { HORIZON_OPTIONS, downloadIntelligenceExport, type IngredientForecast } from "@/lib/intelligence";
+import {
+  HORIZON_OPTIONS,
+  downloadIntelligenceExport,
+  type IngredientForecast,
+  type IngredientRow,
+} from "@/lib/intelligence";
+
+type MenuDemandRow = IngredientForecast["demand"]["menu_items"][number];
 
 // Phase 27 — ingredient demand forecast. Figures are produced by the backend;
 // this page only presents them with their assumptions and limitations.
@@ -73,6 +78,156 @@ export default function AdminIngredientForecastPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Both breakdowns arrive complete in one response, so the shared table sorts and pages them.
+  const menuDemandColumns: DataTableColumn<MenuDemandRow>[] = [
+    {
+      key: "menu_item",
+      label: "Menu item",
+      cardTitle: true,
+      sortValue: (row) => row.name,
+      sortType: "text",
+      render: (row) => <span className="font-medium">{row.name}</span>,
+    },
+    {
+      key: "share",
+      label: "Share",
+      align: "right",
+      sortValue: (row) => row.share_percentage,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.share_percentage}%</span>,
+    },
+    {
+      key: "confirmed",
+      label: "Confirmed portions",
+      align: "right",
+      sortValue: (row) => row.confirmed_portions,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.confirmed_portions}</span>,
+    },
+    {
+      key: "expected",
+      label: "Expected portions",
+      align: "right",
+      sortValue: (row) => row.expected_portions,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.expected_portions}</span>,
+    },
+    {
+      key: "forecast_only",
+      label: "Forecast-only portions",
+      align: "right",
+      sortValue: (row) => row.forecast_only_portions,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.forecast_only_portions}</span>,
+    },
+  ];
+
+  const ingredientColumns: DataTableColumn<IngredientRow>[] = [
+    {
+      key: "ingredient",
+      label: "Ingredient",
+      cardTitle: true,
+      sortValue: (row) => row.name,
+      sortType: "text",
+      render: (row) => (
+        <>
+          <span className="font-medium">{row.name}</span>
+          <span className="block text-[11px] text-[var(--color-text-secondary)]">
+            {row.sku} · {row.base_unit ?? "unit not set"}
+          </span>
+          {row.warnings.length > 0 && (
+            <span className="mt-1 block text-[11px] text-amber-700 dark:text-amber-300">{row.warnings.join(" · ")}</span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "confirmed",
+      label: "Confirmed",
+      align: "right",
+      sortValue: (row) => row.confirmed_requirement,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.confirmed_requirement}</span>,
+    },
+    {
+      key: "expected",
+      label: "Expected",
+      align: "right",
+      sortValue: (row) => row.expected_requirement,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.expected_requirement}</span>,
+    },
+    {
+      key: "forecast_only",
+      label: "Forecast only",
+      align: "right",
+      sortValue: (row) => row.forecast_only_requirement,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.forecast_only_requirement}</span>,
+    },
+    {
+      key: "gross",
+      label: "Gross requirement",
+      align: "right",
+      sortValue: (row) => row.gross_requirement,
+      sortType: "number",
+      render: (row) => <span className="font-semibold tabular-nums">{row.gross_requirement}</span>,
+    },
+    {
+      key: "available",
+      label: "Available",
+      align: "right",
+      sortValue: (row) => row.available_stock,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.available_stock}</span>,
+    },
+    {
+      key: "incoming",
+      label: "Incoming",
+      align: "right",
+      sortValue: (row) => row.incoming_stock,
+      sortType: "number",
+      render: (row) => (
+        <>
+          <span className="tabular-nums">{row.incoming_stock}</span>
+          {Number(row.incoming_beyond_window) > 0 && (
+            <span className="block text-[11px] text-[var(--color-text-secondary)]">+{row.incoming_beyond_window} later</span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "purchasing",
+      label: "To purchase",
+      align: "right",
+      sortValue: (row) => row.purchasing_requirement,
+      sortType: "number",
+      render: (row) =>
+        Number(row.purchasing_requirement) > 0 ? (
+          <span className="font-semibold tabular-nums text-[var(--color-accent)]">{row.purchasing_requirement}</span>
+        ) : (
+          <span className="text-[var(--color-text-secondary)]">Covered</span>
+        ),
+    },
+    {
+      key: "minimum",
+      label: "Minimum",
+      align: "right",
+      sortValue: (row) => row.minimum_stock,
+      sortType: "number",
+      render: (row) => (
+        <>
+          <span className="tabular-nums">{row.minimum_stock ?? "—"}</span>
+          {row.below_minimum && (
+            <span className="mt-1 block">
+              <StatusPill label="Below minimum" tone="warning" />
+            </span>
+          )}
+        </>
+      ),
+    },
+  ];
 
   return (
     <div>
@@ -129,96 +284,26 @@ export default function AdminIngredientForecastPage() {
 
           <Panel className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">Menu demand breakdown</h2>
-            {data.demand.menu_items.length === 0 ? (
-              <EmptyState message="No confirmed or forecast menu demand falls inside this window." />
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Menu item</Th>
-                    <Th>Share</Th>
-                    <Th>Confirmed portions</Th>
-                    <Th>Expected portions</Th>
-                    <Th>Forecast-only portions</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {data.demand.menu_items.map((item) => (
-                    <tr key={item.menu_item_id}>
-                      <Td className="font-medium">{item.name}</Td>
-                      <Td>{item.share_percentage}%</Td>
-                      <Td>{item.confirmed_portions}</Td>
-                      <Td>{item.expected_portions}</Td>
-                      <Td>{item.forecast_only_portions}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
+            <DataTable
+              columns={menuDemandColumns}
+              rows={data.demand.menu_items}
+              rowKey={(row) => row.menu_item_id}
+              caption="Menu demand breakdown"
+              emptyLabel="No confirmed or forecast menu demand falls inside this window."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
 
           <Panel className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">Ingredient requirement</h2>
-            {data.ingredients.length === 0 ? (
-              <EmptyState message="No ingredient requirement was calculated for this window." />
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Ingredient</Th>
-                    <Th>Confirmed</Th>
-                    <Th>Expected</Th>
-                    <Th>Forecast only</Th>
-                    <Th>Gross requirement</Th>
-                    <Th>Available</Th>
-                    <Th>Incoming</Th>
-                    <Th>To purchase</Th>
-                    <Th>Minimum</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {data.ingredients.map((row) => (
-                    <tr key={row.stock_item_id}>
-                      <Td>
-                        <span className="font-medium">{row.name}</span>
-                        <span className="block text-[11px] text-[var(--color-text-secondary)]">
-                          {row.sku} · {row.base_unit ?? "unit not set"}
-                        </span>
-                        {row.warnings.length > 0 && (
-                          <span className="mt-1 block text-[11px] text-amber-700 dark:text-amber-300">{row.warnings.join(" · ")}</span>
-                        )}
-                      </Td>
-                      <Td>{row.confirmed_requirement}</Td>
-                      <Td>{row.expected_requirement}</Td>
-                      <Td>{row.forecast_only_requirement}</Td>
-                      <Td className="font-semibold">{row.gross_requirement}</Td>
-                      <Td>{row.available_stock}</Td>
-                      <Td>
-                        {row.incoming_stock}
-                        {Number(row.incoming_beyond_window) > 0 && (
-                          <span className="block text-[11px] text-[var(--color-text-secondary)]">+{row.incoming_beyond_window} later</span>
-                        )}
-                      </Td>
-                      <Td>
-                        {Number(row.purchasing_requirement) > 0 ? (
-                          <span className="font-semibold text-[var(--color-accent)]">{row.purchasing_requirement}</span>
-                        ) : (
-                          <span className="text-[var(--color-text-secondary)]">Covered</span>
-                        )}
-                      </Td>
-                      <Td>
-                        {row.minimum_stock ?? "—"}
-                        {row.below_minimum && (
-                          <span className="mt-1 block">
-                            <StatusPill label="Below minimum" tone="warning" />
-                          </span>
-                        )}
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
+            <DataTable
+              columns={ingredientColumns}
+              rows={data.ingredients}
+              rowKey={(row) => row.stock_item_id}
+              caption="Ingredient requirement"
+              emptyLabel="No ingredient requirement was calculated for this window."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
 
           {data.unresolved.length > 0 && (

@@ -5,13 +5,18 @@ import { useAuth } from "@/app/providers/useAuth";
 import StaffDepositPanel from "@/components/admin/StaffDepositPanel";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
+import { loadAllPages } from "@/lib/loadAllPages";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import type { PaginationMeta } from "@/types/api";
 import { globalLoadErrorVisible, httpStatusOf, sectionFailureState, showsEmptyState, type SectionLoadState } from "@/lib/sectionLoad";
 
 type Receipt = { id: number; reference: string; payer: { type: string; id: number; name: string }; amount: string; currency: string; intent: "deposit" | "advance" | null; reason: string | null; unallocated_amount: string; verified_at: string; received_at: string };
 type Invoice = { id: number; document_number: string; payer: { type: string; id: number; name: string }; currency: string; total: string; payment_summary: { outstanding_balance: string; credit_applied_amount: string } };
 type Balance = { payer: { type: string; id: number; name: string }; currency: string; available_balance: string };
 type LedgerEntry = { id: number; type: string; amount: string; currency: string; reference: string; reason: string; source_reference: string | null; invoice_number: string | null; actor: string; created_at: string; credit_balance_after: string };
-type Response<T> = { data: T[] };
+type Page<T> = { data: T[]; meta: PaginationMeta };
+
+const EMPTY_META: PaginationMeta = { current_page: 1, last_page: 1, per_page: DEFAULT_PAGE_SIZE, total: 0 };
 
 type SectionKey = "receipts" | "invoices" | "balances" | "ledger";
 const INITIAL_SECTION_STATES: Record<SectionKey, SectionLoadState> = { receipts: "loading", invoices: "loading", balances: "loading", ledger: "loading" };
@@ -46,7 +51,21 @@ export default function AdminCustomerCreditPage() {
   const [balances, setBalances] = useState<Balance[]>([]);
   const [ledger, setLedger] = useState<LedgerEntry[]>([]);
   const [sectionStates, setSectionStates] = useState<Record<SectionKey, SectionLoadState>>(INITIAL_SECTION_STATES);
-  const [selectedReceipt, setSelectedReceipt] = useState<number | null>(null);
+  const [receiptMeta, setReceiptMeta] = useState<PaginationMeta>(EMPTY_META);
+  const [receiptPage, setReceiptPage] = useState(1);
+  const [receiptPageSize, setReceiptPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [receiptSort, setReceiptSort] = useState<SortState>(null);
+  const [receiptsLoading, setReceiptsLoading] = useState(true);
+  const [ledgerMeta, setLedgerMeta] = useState<PaginationMeta>(EMPTY_META);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerPageSize, setLedgerPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [ledgerSort, setLedgerSort] = useState<SortState>(null);
+  const [ledgerLoading, setLedgerLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [creditKey, setCreditKey] = useState(0);
+  // The whole record is kept, so paging or sorting the list never closes the
+  // form being filled in for the selected receipt.
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [intent, setIntent] = useState<"deposit" | "advance">("advance");
   const [receiptReason, setReceiptReason] = useState("");
   const [designationAmount, setDesignationAmount] = useState("");
@@ -58,57 +77,89 @@ export default function AdminCustomerCreditPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const refresh = useCallback(async () => {
-    setError("");
-    // Each section loads independently: one denied or failing request must never
-    // hide the sections that did load, nor present them as empty.
-    const jobs: Array<{ key: SectionKey; request: Promise<{ data: Response<unknown> }> | null }> = [
-      { key: "receipts", request: canViewDeposits ? api.get<Response<Receipt>>("/admin/customer-credit/receipts") : null },
-      { key: "invoices", request: canViewCredit ? api.get<Response<Invoice>>("/admin/customer-credit/invoices") : null },
-      { key: "balances", request: canViewCredit ? api.get<Response<Balance>>("/admin/customer-credit/balances") : null },
-      { key: "ledger", request: canViewCredit ? api.get<Response<LedgerEntry>>("/admin/customer-credit/ledger", { params: { per_page: 50 } }) : null },
-    ];
-    const results = await Promise.allSettled(jobs.map((job) => job.request ?? Promise.resolve(null)));
-    const next: Record<SectionKey, SectionLoadState> = { ...INITIAL_SECTION_STATES };
-    const apply: Record<SectionKey, (data: unknown[]) => void> = {
-      receipts: (data) => setReceipts(data as Receipt[]),
-      invoices: (data) => setInvoices(data as Invoice[]),
-      balances: (data) => setBalances(data as Balance[]),
-      ledger: (data) => setLedger(data as LedgerEntry[]),
-    };
-    const outcomes: Array<{ requested: boolean; state: SectionLoadState }> = [];
-    results.forEach((result, index) => {
-      const { key, request } = jobs[index];
-      if (!request) { next[key] = "ready"; outcomes.push({ requested: false, state: next[key] }); return; }
-      if (result.status === "fulfilled") {
-        apply[key]((result.value as { data?: { data?: unknown[] } } | null)?.data?.data ?? []);
-        next[key] = "ready";
-        outcomes.push({ requested: true, state: next[key] });
-        return;
-      }
-      next[key] = sectionFailureState(result.reason);
-      outcomes.push({ requested: true, state: next[key] });
-      // Diagnostics only: the section and HTTP status, never financial payloads.
-      console.error(`[customer-credit] ${key} could not be loaded`, { state: next[key], status: httpStatusOf(result.reason) ?? "network" });
-    });
-    setSectionStates(next);
-    if (globalLoadErrorVisible(outcomes)) setError("Credit and deposit information could not be loaded.");
-  }, [canViewCredit, canViewDeposits]);
+  const refresh = useCallback(() => { setError(""); setReloadKey((key) => key + 1); }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  // Each section loads independently: one denied or failing request must never
+  // hide the sections that did load, nor present them as empty.
+  const settleSection = useCallback((key: SectionKey, state: SectionLoadState) => {
+    setSectionStates((current) => ({ ...current, [key]: state }));
+  }, []);
+  const failSection = useCallback((key: SectionKey, cause: unknown) => {
+    const state = sectionFailureState(cause);
+    settleSection(key, state);
+    // Diagnostics only: the section and HTTP status, never financial payloads.
+    console.error(`[customer-credit] ${key} could not be loaded`, { state, status: httpStatusOf(cause) ?? "network" });
+  }, [settleSection]);
 
-  // Re-read only the two collections a committed payment actually changes. The
-  // invoice register is patched from the event itself, so the page, its search
-  // state and the selected record all survive an update from another session.
-  const refreshCreditCollections = useCallback(async () => {
+  useEffect(() => {
+    if (!canViewDeposits) return;
+    let active = true;
+    setReceiptsLoading(true);
+    api.get<Page<Receipt>>("/admin/customer-credit/receipts", { params: { page: receiptPage, per_page: receiptPageSize, ...serverSortParams(receiptSort) } })
+      .then(({ data }) => {
+        if (!active) return;
+        // Designating the last receipt on a page steps back to one that still exists.
+        if (data.data.length === 0 && receiptPage > 1) { setReceiptPage(Math.max(1, Math.min(receiptPage - 1, data.meta.last_page))); return; }
+        setReceipts(data.data);
+        setReceiptMeta(data.meta);
+        setReceipt((current) => data.data.find((item) => item.id === current?.id) ?? current);
+        settleSection("receipts", "ready");
+      })
+      .catch((cause: unknown) => { if (active) failSection("receipts", cause); })
+      .finally(() => { if (active) setReceiptsLoading(false); });
+    return () => { active = false; };
+  }, [canViewDeposits, receiptPage, receiptPageSize, receiptSort, reloadKey, settleSection, failSection]);
+
+  useEffect(() => {
     if (!canViewCredit) return;
-    const [balancesResponse, ledgerResponse] = await Promise.all([
-      api.get<Response<Balance>>("/admin/customer-credit/balances").catch(() => null),
-      api.get<Response<LedgerEntry>>("/admin/customer-credit/ledger", { params: { per_page: 50 } }).catch(() => null),
-    ]);
-    if (balancesResponse) setBalances(balancesResponse.data.data);
-    if (ledgerResponse) setLedger(ledgerResponse.data.data);
-  }, [canViewCredit]);
+    let active = true;
+    loadAllPages<Invoice>("/admin/customer-credit/invoices")
+      .then((rows) => { if (active) { setInvoices(rows); settleSection("invoices", "ready"); } })
+      .catch((cause: unknown) => { if (active) failSection("invoices", cause); });
+    return () => { active = false; };
+  }, [canViewCredit, reloadKey, settleSection, failSection]);
+
+  // `creditKey` re-reads only the two collections a committed payment actually
+  // changes. The invoice register is patched from the event itself, so the page
+  // and the selected record survive an update from another session.
+  useEffect(() => {
+    if (!canViewCredit) return;
+    let active = true;
+    api.get<{ data: Balance[] }>("/admin/customer-credit/balances")
+      .then(({ data }) => { if (active) { setBalances(data.data); settleSection("balances", "ready"); } })
+      .catch((cause: unknown) => { if (active) failSection("balances", cause); });
+    return () => { active = false; };
+  }, [canViewCredit, reloadKey, creditKey, settleSection, failSection]);
+
+  useEffect(() => {
+    if (!canViewCredit) return;
+    let active = true;
+    setLedgerLoading(true);
+    api.get<Page<LedgerEntry>>("/admin/customer-credit/ledger", { params: { page: ledgerPage, per_page: ledgerPageSize, ...serverSortParams(ledgerSort) } })
+      .then(({ data }) => {
+        if (!active) return;
+        if (data.data.length === 0 && ledgerPage > 1) { setLedgerPage(Math.max(1, Math.min(ledgerPage - 1, data.meta.last_page))); return; }
+        setLedger(data.data);
+        setLedgerMeta(data.meta);
+        settleSection("ledger", "ready");
+      })
+      .catch((cause: unknown) => { if (active) failSection("ledger", cause); })
+      .finally(() => { if (active) setLedgerLoading(false); });
+    return () => { active = false; };
+  }, [canViewCredit, ledgerPage, ledgerPageSize, ledgerSort, reloadKey, creditKey, settleSection, failSection]);
+
+  /**
+   * The selected receipt may sit on another page of the list, so it is looked up
+   * by reference. One that is no longer eligible is deselected.
+   */
+  const refreshSelectedReceipt = async () => {
+    if (!receipt) return;
+    const { id, reference } = receipt;
+    const found = await api.get<Page<Receipt>>("/admin/customer-credit/receipts", { params: { search: reference, per_page: 100 } })
+      .then(({ data }) => data.data.find((item) => item.id === id) ?? null)
+      .catch(() => null);
+    setReceipt((current) => (current?.id === id ? found : current));
+  };
 
   useEffect(() => {
     const channel = echo.private("financials");
@@ -118,11 +169,11 @@ export default function AdminCustomerCreditPage() {
       setInvoices((current) => current.map((item) => (item.id === incoming.id
         ? { ...item, payment_summary: { ...item.payment_summary, outstanding_balance: incoming.outstanding_balance } }
         : item)));
-      void refreshCreditCollections();
+      setCreditKey((key) => key + 1);
     };
     channel.listen(".document.updated", onDocument);
     return () => { channel.stopListening(".document.updated", onDocument); echo.leave("financials"); };
-  }, [refreshCreditCollections]);
+  }, []);
 
   async function mutate(path: string, payload: Record<string, unknown>, confirmation: string) {
     if (!window.confirm(confirmation)) return;
@@ -133,7 +184,8 @@ export default function AdminCustomerCreditPage() {
       if (result?.entry_type === "designation") setMessage(`Credit recorded for ${result.payer?.name ?? "payer"}: ${result.currency} ${result.amount}. Receipt available balance ${result.payment_unallocated_before} → ${result.payment_unallocated_after}; credit balance ${result.credit_balance_before} → ${result.credit_balance_after}.`);
       else if (result?.entry_type === "application") setMessage(`Credit applied for ${result.payer?.name ?? "payer"}: ${result.currency} ${result.amount}. Available credit ${result.credit_balance_before} → ${result.credit_balance_after}; invoice outstanding ${result.invoice_outstanding_before} → ${result.invoice_outstanding_after}.`);
       else setMessage("Financial operation recorded.");
-      await refresh();
+      await refreshSelectedReceipt();
+      refresh();
     }
     catch (cause) {
       const response = (cause as { response?: { data?: { message?: string } } }).response;
@@ -141,14 +193,19 @@ export default function AdminCustomerCreditPage() {
     } finally { setBusy(false); }
   }
 
-  const retry = () => void refresh();
-  const receipt = receipts.find(item => item.id === selectedReceipt);
+  const retry = refresh;
   const invoice = invoices.find(item => item.id === selectedInvoice);
   const controlClass = "mt-1 min-h-11 w-full rounded-lg border bg-[var(--color-input-background)] px-3 text-sm";
 
-  // Each section loads its whole collection in one request, so both shared
-  // tables sort and page the loaded rows in the browser; the API calls, their
-  // per_page values and the per-section access states are unchanged.
+  // Only a genuine outage of everything requested earns the page-level message.
+  const loadFailed = globalLoadErrorVisible([
+    { requested: canViewDeposits, state: sectionStates.receipts },
+    { requested: canViewCredit, state: sectionStates.invoices },
+    { requested: canViewCredit, state: sectionStates.balances },
+    { requested: canViewCredit, state: sectionStates.ledger },
+  ]);
+  const pageError = error || (loadFailed ? "Credit and deposit information could not be loaded." : "");
+
   const receiptsError = sectionStates.receipts === "forbidden"
     ? "You do not have permission to view this section."
     : sectionStates.receipts === "error" ? "This section could not be loaded." : "";
@@ -156,13 +213,13 @@ export default function AdminCustomerCreditPage() {
     ? "You do not have permission to view this section."
     : sectionStates.ledger === "error" ? "This section could not be loaded." : "";
 
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const receiptColumns: DataTableColumn<Receipt>[] = [
     {
       key: "receipt",
       label: "Receipt",
       cardTitle: true,
       sortValue: (item) => item.reference,
-      sortType: "reference",
       render: (item) => <>
         <span className="font-semibold">{item.reference}</span>
         <small className="block font-normal text-[var(--color-text-secondary)]">{item.currency} {item.amount}</small>
@@ -171,8 +228,6 @@ export default function AdminCustomerCreditPage() {
     {
       key: "payer",
       label: "Payer",
-      sortValue: (item) => item.payer.name,
-      sortType: "text",
       render: (item) => <>
         {item.payer.name}
         <small className="block text-[var(--color-text-secondary)]">{item.payer.type}</small>
@@ -181,23 +236,18 @@ export default function AdminCustomerCreditPage() {
     {
       key: "intent",
       label: "Intent",
-      sortValue: (item) => (item.intent ? `${item.intent}: ${item.reason}` : "Not classified"),
-      sortType: "text",
       render: (item) => (item.intent ? `${item.intent}: ${item.reason}` : "Not classified"),
     },
     {
       key: "available",
       label: "Available",
       align: "right",
-      sortValue: (item) => item.unallocated_amount,
-      sortType: "currency",
       render: (item) => <span className="font-semibold">{item.currency} {item.unallocated_amount}</span>,
     },
     {
       key: "verified",
       label: "Verified",
       sortValue: (item) => item.verified_at,
-      sortType: "date",
       render: (item) => new Date(item.verified_at).toLocaleString(),
     },
     {
@@ -205,7 +255,7 @@ export default function AdminCustomerCreditPage() {
       label: "Actions",
       cardActions: true,
       render: (item) => (canManageDeposits ? <Tooltip label="Select this receipt to classify or designate credit">
-        <button type="button" onClick={() => { setSelectedReceipt(item.id); setDesignationAmount(item.unallocated_amount); }} className="min-h-9 rounded-lg border px-3 font-semibold" style={{ borderColor: "var(--color-border)" }}>Select</button>
+        <button type="button" onClick={() => { setReceipt(item); setDesignationAmount(item.unallocated_amount); }} className="min-h-9 rounded-lg border px-3 font-semibold" style={{ borderColor: "var(--color-border)" }}>Select</button>
       </Tooltip> : null),
     },
   ];
@@ -215,35 +265,27 @@ export default function AdminCustomerCreditPage() {
       key: "date",
       label: "Date",
       sortValue: (entry) => entry.created_at,
-      sortType: "date",
       render: (entry) => new Date(entry.created_at).toLocaleString(),
     },
     {
       key: "operation",
       label: "Operation",
-      sortValue: (entry) => ledgerOperationLabel(entry.type),
-      sortType: "text",
       render: (entry) => `${ledgerOperationLabel(entry.type)} · ${entry.currency} ${entry.amount}`,
     },
     {
       key: "reference",
       label: "Reference",
-      sortValue: (entry) => entry.source_reference ?? entry.invoice_number ?? entry.reference,
-      sortType: "reference",
       render: (entry) => entry.source_reference ?? entry.invoice_number ?? entry.reference,
     },
     {
       key: "reason",
       label: "Reason",
       sortValue: (entry) => entry.reason,
-      sortType: "text",
       render: (entry) => entry.reason,
     },
     {
       key: "actor",
       label: "Actor",
-      sortValue: (entry) => entry.actor,
-      sortType: "text",
       render: (entry) => entry.actor,
     },
     {
@@ -251,7 +293,6 @@ export default function AdminCustomerCreditPage() {
       label: "Balance after",
       align: "right",
       sortValue: (entry) => entry.credit_balance_after,
-      sortType: "currency",
       render: (entry) => <span className="font-semibold">{entry.currency} {entry.credit_balance_after}</span>,
     },
   ];
@@ -259,7 +300,7 @@ export default function AdminCustomerCreditPage() {
   return <div className="mx-auto max-w-7xl space-y-6">
     <header><p className="text-xs font-bold uppercase tracking-[.18em] text-[var(--color-accent)]">Stage 4B · Finance</p><h1 className="mt-1 text-2xl font-black">Deposits and customer credit</h1><p className="mt-1 text-sm text-[var(--color-text-secondary)]">Only verified, unallocated invoice receipts are eligible. Every designation and application is recorded in the credit ledger.</p></header>
     {message && <p role="status" className="rounded-xl bg-[var(--color-success)]/10 p-3 text-sm">{message}</p>}
-    {error && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-3 text-sm text-[var(--color-danger)]">{error} <button type="button" onClick={retry} className="ml-1 underline">Retry</button></p>}
+    {pageError && <p role="alert" className="rounded-xl bg-[var(--color-danger)]/10 p-3 text-sm text-[var(--color-danger)]">{pageError} <button type="button" onClick={retry} className="ml-1 underline">Retry</button></p>}
 
     {canViewDeposits && <StaffDepositPanel canManage={canManageDeposits} />}
 
@@ -271,7 +312,18 @@ export default function AdminCustomerCreditPage() {
           rows={receipts}
           rowKey={(item) => item.id}
           caption="Eligible unallocated receipts"
-          loading={sectionStates.receipts === "loading"}
+          loading={receiptsLoading}
+          server={{
+            page: receiptPage,
+            pageCount: receiptMeta.last_page,
+            total: receiptMeta.total,
+            pageSize: receiptPageSize,
+            sort: receiptSort,
+            onPage: setReceiptPage,
+            onPageSizeChange: (size) => { setReceiptPageSize(size); setReceiptPage(1); },
+            onSort: (next) => { setReceiptSort(next); setReceiptPage(1); },
+            busy: receiptsLoading,
+          }}
           error={receiptsError}
           emptyLabel="No eligible unallocated receipts."
           footer={sectionStates.receipts === "error" ? <p className="text-sm text-[var(--color-text-secondary)]">
@@ -298,7 +350,18 @@ export default function AdminCustomerCreditPage() {
         rows={ledger}
         rowKey={(entry) => entry.id}
         caption="Credit ledger history"
-        loading={sectionStates.ledger === "loading"}
+        loading={ledgerLoading}
+        server={{
+          page: ledgerPage,
+          pageCount: ledgerMeta.last_page,
+          total: ledgerMeta.total,
+          pageSize: ledgerPageSize,
+          sort: ledgerSort,
+          onPage: setLedgerPage,
+          onPageSizeChange: (size) => { setLedgerPageSize(size); setLedgerPage(1); },
+          onSort: (next) => { setLedgerSort(next); setLedgerPage(1); },
+          busy: ledgerLoading,
+        }}
         error={ledgerError}
         emptyLabel="No ledger entries."
         footer={sectionStates.ledger === "error" ? <p className="text-sm text-[var(--color-text-secondary)]">

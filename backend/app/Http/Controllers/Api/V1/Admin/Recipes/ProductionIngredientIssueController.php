@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin\Recipes;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\ProductionIngredientIssue;
 use App\Models\ProductionJob;
@@ -18,6 +19,8 @@ use Illuminate\Http\Request;
 /** Phase 22 — manual ingredient issues to production jobs (R12/R13). */
 class ProductionIngredientIssueController extends Controller
 {
+    use SortsListings;
+
     public function __construct(
         private readonly ProductionIngredientIssueService $issues,
         private readonly RecipePresenter $presenter,
@@ -32,7 +35,12 @@ class ProductionIngredientIssueController extends Controller
             $query->where('production_job_id', $request->integer('production_job_id'));
         }
 
-        $page = $query->orderByDesc('id')->paginate(max(1, min($request->integer('per_page', 25), 100)));
+        $this->applySort($query, $request, [
+            'base_quantity' => 'base_quantity',
+            'created_at' => 'created_at',
+        ], 'id', 'desc');
+
+        $page = $query->paginate(max(1, min($request->integer('per_page', 25), 100)));
 
         return response()->json([
             'success' => true,

@@ -4,6 +4,9 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import DataTable, { type DataTableColumn, type DataTableServer } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import Tooltip from "@/components/ui/Tooltip";
 import {
   STOCK_COUNT_STATUSES,
   apiMessage,
@@ -19,13 +22,11 @@ import {
   type StockLocation,
 } from "@/lib/inventory";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
   LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
   TableShell,
@@ -47,6 +48,8 @@ export default function AdminStockCountsPage() {
   const [rows, setRows] = useState<StockCountRow[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -73,7 +76,7 @@ export default function AdminStockCountsPage() {
     setError("");
     try {
       const response = await api.get<Paged<StockCountRow>>("/admin/inventory/stock-counts", {
-        params: { page, per_page: 25, ...(statusFilter ? { status: statusFilter } : {}) },
+        params: { page, per_page: pageSize, ...serverSortParams(sort), ...(statusFilter ? { status: statusFilter } : {}) },
       });
       setRows(response.data.data);
       setMeta(response.data.meta);
@@ -82,7 +85,7 @@ export default function AdminStockCountsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter]);
+  }, [page, pageSize, sort, statusFilter]);
 
   const loadReference = useCallback(async () => {
     try {
@@ -189,6 +192,90 @@ export default function AdminStockCountsPage() {
   const canSubmit = detail?.status === "counting" && canManage;
   const canReview = detail?.status === "submitted" && canApprove;
 
+  // Only plain columns offer a sort; the backend whitelists the same keys.
+  const columns: DataTableColumn<StockCountRow>[] = [
+    {
+      key: "reference",
+      label: "Reference",
+      cardTitle: true,
+      cellClassName: "font-mono text-xs",
+      sortValue: (row) => row.reference,
+      sortType: "reference",
+      render: (row) => row.reference,
+    },
+    {
+      key: "location",
+      label: "Location",
+      cellClassName: "font-semibold",
+      render: (row) => row.location ?? "—",
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (row) => row.status,
+      sortType: "status",
+      render: (row) => <StatusPill label={humanize(row.status)} tone={statusTone(row.status)} />,
+    },
+    {
+      key: "lines_count",
+      label: "Lines",
+      align: "right",
+      sortValue: (row) => row.lines_count,
+      sortType: "number",
+      render: (row) => row.lines_count,
+    },
+    {
+      key: "counter",
+      label: "Counter",
+      hideBelow: "md",
+      render: (row) => row.counter ?? "—",
+    },
+    {
+      key: "reviewer",
+      label: "Reviewer",
+      hideBelow: "lg",
+      render: (row) => row.reviewer ?? "—",
+    },
+    {
+      key: "snapshot_at",
+      label: "Snapshot",
+      cellClassName: "text-xs",
+      sortValue: (row) => row.snapshot_at,
+      sortType: "date",
+      render: (row) => formatDateTime(row.snapshot_at),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (row) => (
+        <Tooltip label={`Open ${row.reference}`}>
+          <button type="button" className={buttonSecondary} onClick={() => void openDetail(row.id)} aria-label={`Open ${row.reference}`}>
+            Open
+          </button>
+        </Tooltip>
+      ),
+    },
+  ];
+
+  const server: DataTableServer = {
+    page,
+    pageCount: meta?.last_page ?? 1,
+    total: meta?.total ?? 0,
+    pageSize,
+    sort,
+    onPage: setPage,
+    onPageSizeChange: (size) => {
+      setPageSize(size);
+      setPage(1);
+    },
+    onSort: (next) => {
+      setSort(next);
+      setPage(1);
+    },
+    busy: loading,
+  };
+
   return (
     <div>
       <PageHeader
@@ -229,49 +316,16 @@ export default function AdminStockCountsPage() {
           </select>
         </div>
 
-        {loading ? (
-          <LoadingState />
-        ) : rows.length === 0 ? (
-          <EmptyState message="No stock count matches this filter." />
-        ) : (
-          <>
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Reference</Th>
-                  <Th>Location</Th>
-                  <Th>Status</Th>
-                  <Th className="text-right">Lines</Th>
-                  <Th>Counter</Th>
-                  <Th>Reviewer</Th>
-                  <Th>Snapshot</Th>
-                  <Th />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <Td className="font-mono text-xs">{row.reference}</Td>
-                    <Td className="font-semibold">{row.location ?? "—"}</Td>
-                    <Td>
-                      <StatusPill label={humanize(row.status)} tone={statusTone(row.status)} />
-                    </Td>
-                    <Td className="text-right">{row.lines_count}</Td>
-                    <Td>{row.counter ?? "—"}</Td>
-                    <Td>{row.reviewer ?? "—"}</Td>
-                    <Td className="text-xs">{formatDateTime(row.snapshot_at)}</Td>
-                    <Td>
-                      <button type="button" className={buttonSecondary} onClick={() => void openDetail(row.id)}>
-                        Open
-                      </button>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableShell>
-            <Pager meta={meta} onPage={setPage} />
-          </>
-        )}
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.id}
+          caption="Stock counts"
+          density="compact"
+          loading={loading}
+          server={server}
+          emptyLabel="No stock count matches this filter."
+        />
       </Panel>
 
       {createOpen && (

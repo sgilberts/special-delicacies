@@ -7,7 +7,7 @@ import type { VoucherRedemptionRow, VoucherRow } from "@/types/crm";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { useRestaurantName } from "@/hooks/useRestaurantName";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 
 interface VoucherResponse {
   data: VoucherRow[];
@@ -46,6 +46,7 @@ export default function AdminVouchersPage() {
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [policy, setPolicy] = useState<{ apply_to_order_total: boolean; message: string } | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -68,7 +69,7 @@ export default function AdminVouchersPage() {
     setError("");
     try {
       const response = await api.get<VoucherResponse>("/admin/vouchers", {
-        params: { page, per_page: pageSize },
+        params: { page, per_page: pageSize, ...serverSortParams(sort) },
       });
       setRows(response.data.data);
       setMeta(response.data.meta);
@@ -79,7 +80,7 @@ export default function AdminVouchersPage() {
       setState("error");
       setError(failure.response?.status === 403 ? "You do not have permission to view vouchers." : "Vouchers could not be loaded.");
     }
-  }, [canView, page, pageSize]);
+  }, [canView, page, pageSize, sort]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -158,12 +159,19 @@ export default function AdminVouchersPage() {
     setPage(1);
   };
 
-  // The API paginates the register, so no header claims a sort it cannot do.
+  const handleSortChange = (next: SortState) => {
+    setSort(next);
+    setPage(1);
+  };
+
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<VoucherRow>[] = [
     {
       key: "code",
       label: "Voucher",
       cardTitle: true,
+      sortValue: (voucher) => voucher.code,
+      sortType: "reference",
       render: (voucher) => (
         <>
           <p className="font-mono text-sm font-semibold text-[var(--color-text)]">{voucher.code}</p>
@@ -174,6 +182,8 @@ export default function AdminVouchersPage() {
     {
       key: "value",
       label: "Value",
+      sortValue: (voucher) => voucher.discount_value,
+      sortType: "currency",
       render: (voucher) => (
         <span className="text-xs text-[var(--color-text)]">{formatMoney(voucher.currency, voucher.discount_value)} fixed</span>
       ),
@@ -182,6 +192,8 @@ export default function AdminVouchersPage() {
       key: "limits",
       label: "Limits",
       hideBelow: "md",
+      sortValue: (voucher) => voucher.usage_limit_total,
+      sortType: "number",
       render: (voucher) => (
         <span className="text-xs text-[var(--color-text-secondary)]">
           {voucher.usage_limit_total ?? "—"} total · {voucher.usage_limit_per_customer ?? "—"} per customer
@@ -191,6 +203,8 @@ export default function AdminVouchersPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (voucher) => voucher.is_active ? "Active" : "Inactive",
+      sortType: "status",
       render: (voucher) => (
         <span className="text-xs font-semibold text-[var(--color-text)]">{voucher.is_active ? "Active" : "Inactive"}</span>
       ),
@@ -317,10 +331,10 @@ export default function AdminVouchersPage() {
           pageCount: meta.last_page,
           total: meta.total,
           pageSize,
-          sort: null,
+          sort,
           onPage: setPage,
           onPageSizeChange: handlePageSizeChange,
-          onSort: () => undefined,
+          onSort: handleSortChange,
           busy: state === "loading",
         }}
         footer={

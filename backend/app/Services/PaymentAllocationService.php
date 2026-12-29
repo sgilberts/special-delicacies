@@ -9,6 +9,7 @@ use App\Models\PaymentAllocationReversal;
 use App\Models\PaymentTransaction;
 use App\Models\RefundRequest;
 use App\Models\User;
+use Closure;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
@@ -31,7 +32,7 @@ class PaymentAllocationService
     ) {}
 
     /** List only explicitly invoice-purpose, verified receipts; order receipts are never eligible. */
-    public function eligiblePayments(array $filters = [])
+    public function eligiblePayments(array $filters = [], ?Closure $order = null)
     {
         $query = PaymentTransaction::query()
             ->with(['customer:id,name,email', 'organisation:id,name,reference'])
@@ -41,9 +42,8 @@ class PaymentAllocationService
             ->whereNull('order_id')
             ->where('status', 'succeeded')
             ->whereNotNull('verified_at')
-            ->whereNotNull('received_at')
-            ->orderByDesc('received_at')
-            ->orderByDesc('id');
+            ->whereNotNull('received_at');
+        $order ? $order($query) : $query->orderByDesc('received_at')->orderByDesc('id');
 
         // Exactly one payer target is enforced here even on engines that do not
         // support CHECK constraints consistently across all environments.
@@ -90,7 +90,7 @@ class PaymentAllocationService
             });
     }
 
-    public function eligibleInvoices(int $paymentId)
+    public function eligibleInvoices(int $paymentId, int $perPage = 50)
     {
         $payment = PaymentTransaction::query()->findOrFail($paymentId);
         $this->assertInvoiceReceipt($payment);
@@ -105,7 +105,7 @@ class PaymentAllocationService
         else $query->whereNull('organisation_id')->where('customer_id', $payment->customer_id);
         $query->whereRaw("commercial_documents.total > COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE pa.commercial_document_id = commercial_documents.id AND pr.id IS NULL), 0) + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.commercial_document_id = commercial_documents.id AND ce.entry_type = 'application'), 0)");
 
-        return $query->orderBy('issue_date')->orderBy('id')->paginate(50)->through(function (CommercialDocument $document): array {
+        return $query->orderBy('issue_date')->orderBy('id')->paginate(max(1, min($perPage, 100)))->through(function (CommercialDocument $document): array {
             $summary = $this->summaryForDocument($document);
             return [
                 'id' => $document->id,

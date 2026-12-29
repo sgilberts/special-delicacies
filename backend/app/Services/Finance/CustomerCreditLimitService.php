@@ -31,14 +31,29 @@ use Illuminate\Support\Facades\DB;
  */
 class CustomerCreditLimitService
 {
+    /**
+     * List sort key => SQL expression. Exposure and available credit are worked out
+     * after the page is read, so they cannot be sorted on.
+     */
+    public const SORTS = [
+        'payer' => "COALESCE((SELECT o.name FROM organisations o WHERE o.id = customer_credit_limits.organisation_id), (SELECT c.name FROM customers c WHERE c.id = customer_credit_limits.customer_id))",
+        'payer_type' => "CASE WHEN customer_credit_limits.organisation_id IS NOT NULL THEN 'organisation' ELSE 'customer' END",
+        'limit_amount' => 'customer_credit_limits.limit_amount',
+        'status' => 'customer_credit_limits.status',
+        'proposed_by' => '(SELECT u.name FROM users u WHERE u.id = customer_credit_limits.proposed_by)',
+    ];
+
     public function __construct(
         private readonly ReceivablesService $receivables,
         private readonly CustomerCreditService $credit,
         private readonly AuditService $audit,
     ) {}
 
-    /** @param array<string, mixed> $filters */
-    public function list(array $filters = []): LengthAwarePaginator
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  array{column: string, direction: string}|null  $sort  a whitelisted sort, or null for the default order
+     */
+    public function list(array $filters = [], ?array $sort = null): LengthAwarePaginator
     {
         $query = CustomerCreditLimit::query()
             ->with(['customer:id,name,email', 'organisation:id,name,reference', 'proposer:id,name', 'decider:id,name']);
@@ -59,8 +74,13 @@ class CustomerCreditLimitService
             });
         }
 
-        $paginator = $query->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")
-            ->orderByDesc('updated_at')
+        if ($sort !== null) {
+            $query->orderByRaw($sort['column'].' '.$sort['direction'])->orderBy('id', $sort['direction']);
+        } else {
+            $query->orderByRaw("CASE WHEN status = 'pending' THEN 0 ELSE 1 END")->orderByDesc('updated_at');
+        }
+
+        $paginator = $query
             ->paginate(max(1, min((int) ($filters['per_page'] ?? 20), 100)));
 
         $currencies = $paginator->getCollection()->pluck('currency')->unique()->values()->all();

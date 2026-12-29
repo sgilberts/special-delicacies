@@ -19,7 +19,7 @@ import {
 } from "@/lib/inventory";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -154,6 +154,7 @@ export default function AdminSuppliersPage() {
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -177,6 +178,7 @@ export default function AdminSuppliersPage() {
         params: {
           page,
           per_page: pageSize,
+          ...serverSortParams(sort),
           ...(search ? { search } : {}),
           ...(statusFilter ? { status: statusFilter } : {}),
           ...(categoryFilter ? { category_id: categoryFilter } : {}),
@@ -189,7 +191,7 @@ export default function AdminSuppliersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, search, statusFilter, categoryFilter]);
+  }, [page, pageSize, sort, search, statusFilter, categoryFilter]);
 
   useEffect(() => {
     void load();
@@ -204,6 +206,11 @@ export default function AdminSuppliersPage() {
 
   const handlePageSizeChange = (size: PageSizeOption) => {
     setPageSize(size);
+    setPage(1);
+  };
+
+  const handleSortChange = (next: SortState) => {
+    setSort(next);
     setPage(1);
   };
 
@@ -282,23 +289,29 @@ export default function AdminSuppliersPage() {
     }
   };
 
-  // The directory is paginated by the API, so no header claims a sort it cannot do.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<SupplierRow>[] = [
     {
       key: "code",
       label: "Code",
       hideBelow: "md",
+      sortValue: (supplier) => supplier.code,
+      sortType: "reference",
       render: (supplier) => <span className="font-mono text-xs">{supplier.code}</span>,
     },
     {
       key: "supplier",
       label: "Supplier",
       cardTitle: true,
+      sortValue: (supplier) => supplier.name,
+      sortType: "text",
       render: (supplier) => <span className="font-semibold">{supplier.name}</span>,
     },
     {
       key: "contact",
       label: "Contact",
+      sortValue: (supplier) => supplier.contact_person,
+      sortType: "text",
       render: (supplier) => (
         <span className="text-xs">
           {supplier.contact_person ?? "—"}
@@ -316,6 +329,8 @@ export default function AdminSuppliersPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (supplier) => supplier.is_active ? "Active" : "Inactive",
+      sortType: "status",
       render: (supplier) => (
         <StatusPill label={supplier.is_active ? "Active" : "Inactive"} tone={supplier.is_active ? "success" : "neutral"} />
       ),
@@ -445,10 +460,10 @@ export default function AdminSuppliersPage() {
             pageCount: meta?.last_page ?? 1,
             total: meta?.total ?? rows.length,
             pageSize,
-            sort: null,
+            sort,
             onPage: setPage,
             onPageSizeChange: handlePageSizeChange,
-            onSort: () => undefined,
+            onSort: handleSortChange,
             busy: loading,
           }}
         />

@@ -2,14 +2,18 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Services\CustomerCreditReversalService;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class CreditReversalController extends Controller
 {
+    use SortsListings;
+
     public function __construct(private readonly CustomerCreditReversalService $reversals) {}
 
     public function index(Request $request): JsonResponse
@@ -20,7 +24,12 @@ class CreditReversalController extends Controller
             'organisation_id' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
-        $page = $this->reversals->requests($validated);
+        $page = $this->reversals->requests($validated, fn (Builder $query) => $this->applySort($query, $request, [
+            'reference' => 'operation_reference',
+            'amount' => 'amount',
+            'status' => 'status',
+            'requested' => 'requested_at',
+        ], 'requested_at'));
 
         return response()->json(['success' => true, 'data' => $page->items(), 'meta' => $this->meta($page)]);
     }

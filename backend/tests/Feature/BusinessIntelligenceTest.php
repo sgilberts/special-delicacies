@@ -283,6 +283,10 @@ class BusinessIntelligenceTest extends TestCase
 
     public function test_reservation_and_event_trends_separate_requests_from_confirmed_business(): void
     {
+        // Fixtures sit up to three days ahead and are read with `this_month`,
+        // so run mid-month: on the last days they would fall into the next one.
+        $this->travelTo(now()->startOfMonth()->addDays(9)->setTime(12, 0));
+
         $user = $this->superAdmin();
         $category = ReservationCategory::create([
             'code' => 'table',

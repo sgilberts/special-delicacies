@@ -12,7 +12,7 @@ return [
     |
     */
 
-    'issuer' => env('TWO_FACTOR_ISSUER', env('APP_NAME', 'Special Delicacies')),
+    'issuer' => env('TWO_FACTOR_ISSUER'),
 
     /*
     |--------------------------------------------------------------------------

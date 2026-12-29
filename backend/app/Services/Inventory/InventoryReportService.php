@@ -16,6 +16,13 @@ use Illuminate\Support\Facades\DB;
  */
 class InventoryReportService
 {
+    private const BATCH_SORTS = [
+        'batch_reference' => 'batch_reference',
+        'received_at' => 'received_at',
+        'expiry_date' => 'expiry_date',
+        'remaining_quantity' => 'remaining_quantity',
+    ];
+
     public function stockOnHand(array $filters = []): array
     {
         $query = $this->onHandQuery($filters);
@@ -24,7 +31,7 @@ class InventoryReportService
             $query->havingRaw('SUM(stock_balances.quantity) <= minimum_quantity');
         }
 
-        $page = $query->paginate($this->perPage($filters));
+        $page = $this->sortOnHand($query, $filters)->paginate($this->perPage($filters));
 
         return [
             'data' => collect($page->items())->map(fn ($row) => $this->presentOnHandRow($row))->all(),
@@ -34,10 +41,10 @@ class InventoryReportService
 
     public function lowStock(array $filters = []): array
     {
-        $rows = $this->onHandQuery($filters)
-            ->havingRaw('SUM(stock_balances.quantity) <= minimum_quantity')
-            ->orderBy('stock_items.name')
-            ->paginate($this->perPage($filters));
+        $query = $this->onHandQuery($filters)
+            ->havingRaw('SUM(stock_balances.quantity) <= minimum_quantity');
+
+        $rows = $this->sortOnHand($query, $filters)->paginate($this->perPage($filters));
 
         return [
             'data' => collect($rows->items())->map(fn ($row) => $this->presentOnHandRow($row))->all(),
@@ -78,7 +85,12 @@ class InventoryReportService
                 ->orWhereHas('item', fn ($item) => $item->where('sku', 'like', $term)->orWhere('name', 'like', $term)));
         }
 
-        $page = $query->orderByDesc('id')->paginate($this->perPage($filters));
+        $page = $this->applySort($query, $filters, [
+            'occurred_at' => 'occurred_at',
+            'reference' => 'reference',
+            'movement_type' => 'movement_type',
+            'quantity' => 'quantity',
+        ])->paginate($this->perPage($filters));
 
         return [
             'data' => collect($page->items())->map(fn (StockMovement $movement) => [
@@ -128,7 +140,13 @@ class InventoryReportService
                 ->whereDate('expiry_date', '<=', now()->addDays($days)->toDateString());
         }
 
-        $page = $query->orderByRaw('expiry_date IS NULL')->orderBy('expiry_date')->paginate($this->perPage($filters));
+        // The default order lists dated batches first, soonest expiry on top.
+        if (! $this->isSortable($filters, self::BATCH_SORTS)) {
+            $query->orderByRaw('expiry_date IS NULL');
+        }
+
+        $page = $this->applySort($query, $filters, self::BATCH_SORTS, ['expiry_date' => 'asc', 'id' => 'asc'])
+            ->paginate($this->perPage($filters));
 
         return [
             'data' => collect($page->items())->map(function (StockBatch $batch) use ($today, $days) {
@@ -171,13 +189,25 @@ class InventoryReportService
             $query->where('stock_location_id', $filters['location_id']);
         }
 
-        $page = $query->orderByDesc('id')->paginate($this->perPage($filters));
-
+        // The totals describe every matching movement, not just the page shown.
         $totals = [];
-        foreach ($page->items() as $movement) {
-            $key = $movement->item?->sku ?? 'unknown';
-            $totals[$key] = Decimal::add($totals[$key] ?? '0', $movement->base_quantity, 3);
+        $sums = (clone $query)->toBase()
+            ->leftJoin('stock_items', 'stock_items.id', '=', 'stock_movements.stock_item_id')
+            ->groupBy('stock_items.sku')
+            ->orderBy('stock_items.sku')
+            ->selectRaw('stock_items.sku as sku, SUM(stock_movements.base_quantity) as total')
+            ->get();
+        foreach ($sums as $sum) {
+            $totals[$sum->sku ?? 'unknown'] = Decimal::quantity($sum->total);
         }
+
+        $page = $this->applySort($query, $filters, [
+            'occurred_at' => 'occurred_at',
+            'reference' => 'reference',
+            'movement_type' => 'movement_type',
+            'quantity' => 'quantity',
+            'reason' => 'reason',
+        ])->paginate($this->perPage($filters));
 
         return [
             'data' => collect($page->items())->map(fn (StockMovement $movement) => [
@@ -213,7 +243,12 @@ class InventoryReportService
             $query->where('stock_location_id', $filters['location_id']);
         }
 
-        $page = $query->orderByDesc('id')->paginate($this->perPage($filters));
+        $page = $this->applySort($query, $filters, [
+            'reference' => 'reference',
+            'status' => 'status',
+            'lines_count' => 'lines_count',
+            'snapshot_at' => 'snapshot_at',
+        ])->paginate($this->perPage($filters));
 
         return [
             'data' => collect($page->items())->map(fn (StockCountSession $session) => [
@@ -274,7 +309,20 @@ class InventoryReportService
             $query->where(fn ($inner) => $inner->where('stock_items.name', 'like', $term)->orWhere('stock_items.sku', 'like', $term));
         }
 
-        return $query->orderBy('stock_items.name');
+        return $query;
+    }
+
+    /** Rows are grouped by item and location, so both ids are needed to break ties. */
+    private function sortOnHand($query, array $filters)
+    {
+        return $this->applySort($query, $filters, [
+            'item' => 'stock_items.name',
+            'category' => 'stock_categories.name',
+            'location' => 'stock_locations.name',
+            'quantity' => 'quantity',
+            'minimum' => 'minimum_quantity',
+            'last_movement_at' => 'last_movement_at',
+        ], ['stock_items.name' => 'asc', 'stock_items.id' => 'asc', 'stock_locations.id' => 'asc'], ['stock_items.id', 'stock_locations.id']);
     }
 
     private function presentOnHandRow(object $row): array
@@ -295,6 +343,47 @@ class InventoryReportService
             'low_stock' => $minimum !== null && Decimal::compare($quantity, $minimum) <= 0,
             'last_movement_at' => $row->last_movement_at,
         ];
+    }
+
+    /** @param  array<string, string>  $columns */
+    private function isSortable(array $filters, array $columns): bool
+    {
+        $key = $filters['sort'] ?? null;
+
+        return is_string($key) && isset($columns[$key]);
+    }
+
+    /**
+     * Order a listing by one of the whitelisted columns. The request may only
+     * name a key of `$columns`; anything else keeps the report's default order.
+     * The primary key breaks ties so rows never move between pages.
+     *
+     * @param  array<string, string>  $columns  request sort key => database column or select alias
+     * @param  array<string, string>  $default  column => direction
+     * @param  array<int, string>  $tieBreakers
+     */
+    private function applySort($query, array $filters, array $columns, array $default = ['id' => 'desc'], array $tieBreakers = ['id'])
+    {
+        $key = $filters['sort'] ?? null;
+        $column = $this->isSortable($filters, $columns) ? $columns[$key] : null;
+
+        if ($column === null) {
+            foreach ($default as $defaultColumn => $defaultDirection) {
+                $query->orderBy($defaultColumn, $defaultDirection);
+            }
+
+            return $query;
+        }
+
+        $requested = $filters['direction'] ?? null;
+        $direction = is_string($requested) && strtolower($requested) === 'desc' ? 'desc' : 'asc';
+        $query->orderBy($column, $direction);
+
+        foreach ($tieBreakers as $tieBreaker) {
+            $query->orderBy($tieBreaker, $direction);
+        }
+
+        return $query;
     }
 
     private function perPage(array $filters): int

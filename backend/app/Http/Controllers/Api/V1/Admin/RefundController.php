@@ -2,14 +2,18 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Services\RefundService;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class RefundController extends Controller
 {
+    use SortsListings;
+
     public function __construct(private readonly RefundService $refunds) {}
 
     public function index(Request $request): JsonResponse
@@ -18,7 +22,12 @@ class RefundController extends Controller
             'status' => ['nullable', 'in:requested,approved,submitting,submitted,confirmed,rejected,failed'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
-        $page = $this->refunds->list($validated);
+        $page = $this->refunds->list($validated, fn (Builder $query) => $this->applySort($query, $request, [
+            'reference' => 'refund_reference',
+            'amount' => 'amount',
+            'status' => 'status',
+            'requested' => 'requested_at',
+        ], 'requested_at'));
 
         return response()->json(['success' => true, 'data' => $page->items(), 'meta' => $this->meta($page)]);
     }

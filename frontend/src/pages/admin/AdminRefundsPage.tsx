@@ -4,6 +4,9 @@ import { useAuth } from "@/app/providers/useAuth";
 import { useConfirm, usePrompt } from "@/components/ui/ConfirmDialog";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
+import { loadAllPages } from "@/lib/loadAllPages";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import type { PaginationMeta } from "@/types/api";
 import { useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 type Payer = { type: string; id: number; name: string };
@@ -17,7 +20,12 @@ type Refund = {
 };
 type RefundDetail = Refund & { events: { action: string; actor: string | null; reason: string | null; created_at: string }[]; provider_supports_refunds: boolean; provider_submission_enabled: boolean };
 type Payment = { id: number; transaction_reference: string; provider: string | null; payment_method: string | null; amount: string; currency: string; payer: Payer; refundable_amount: string; received_at: string };
-type Page<T> = { data: T[] };
+type Page<T> = { data: T[]; meta: PaginationMeta };
+
+const EMPTY_META: PaginationMeta = { current_page: 1, last_page: 1, per_page: DEFAULT_PAGE_SIZE, total: 0 };
+
+const LOAD_ERROR = "Refund information could not be loaded.";
+const ELIGIBLE_ERROR = "Eligible payments could not be loaded.";
 
 const STATUS_TONE: Record<string, string> = {
   requested: "text-[var(--color-text-secondary)]", approved: "text-[var(--color-accent)]",
@@ -44,18 +52,48 @@ export default function AdminRefundsPage() {
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [meta, setMeta] = useState<PaginationMeta>(EMPTY_META);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
+  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [working, setBusy] = useState(false);
+  // Row actions stay disabled until the list reflects the last change.
+  const busy = working || loading;
 
-  const refresh = useCallback(async () => {
-    const [refundResponse, paymentResponse] = await Promise.all([
-      canView ? api.get<Page<Refund>>("/admin/financials/refunds", { params: { per_page: 50 } }) : Promise.resolve({ data: { data: [] as Refund[] } }),
-      canInitiate ? api.get<Page<Payment>>("/admin/financials/refunds/eligible-payments", { params: { per_page: 50 } }) : Promise.resolve({ data: { data: [] as Payment[] } }),
-    ]);
-    setRefunds(refundResponse.data.data);
-    setPayments(paymentResponse.data.data);
-  }, [canView, canInitiate]);
+  const refresh = useCallback(() => setReloadKey((key) => key + 1), []);
 
-  useEffect(() => { void refresh().catch(() => setError("Refund information could not be loaded.")); }, [refresh]);
+  useEffect(() => {
+    if (!canView) return;
+    let active = true;
+    setLoading(true);
+    api.get<Page<Refund>>("/admin/financials/refunds", { params: { page, per_page: pageSize, ...serverSortParams(sort) } })
+      .then(({ data }) => {
+        if (!active) return;
+        // An action can empty the last page; step back to one that still exists.
+        if (data.data.length === 0 && page > 1) { setPage(Math.max(1, Math.min(page - 1, data.meta.last_page))); return; }
+        setRefunds(data.data);
+        setMeta(data.meta);
+        setError((current) => (current === LOAD_ERROR ? "" : current));
+      })
+      .catch(() => { if (active) setError(LOAD_ERROR); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [canView, page, pageSize, sort, reloadKey]);
+
+  useEffect(() => {
+    if (!canInitiate) return;
+    let active = true;
+    loadAllPages<Payment>("/admin/financials/refunds/eligible-payments")
+      .then((rows) => {
+        if (!active) return;
+        setPayments(rows);
+        setError((current) => (current === ELIGIBLE_ERROR ? "" : current));
+      })
+      .catch(() => { if (active) setError(ELIGIBLE_ERROR); });
+    return () => { active = false; };
+  }, [canInitiate, reloadKey]);
 
   // A notification's contextual action opens the exact refund record.
   useEffect(() => {
@@ -66,7 +104,7 @@ export default function AdminRefundsPage() {
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true); setError(""); setMessage("");
-    try { await action(); setMessage(success); await refresh(); }
+    try { await action(); setMessage(success); refresh(); }
     catch (cause) {
       const response = (cause as { response?: { data?: { message?: string } } }).response;
       setError(response?.data?.message ?? "The refund operation was rejected.");
@@ -155,7 +193,7 @@ export default function AdminRefundsPage() {
     try {
       await api.post(`/admin/financials/refunds/${refund.id}/reconcile`);
       setMessage("Provider outcome recorded. The refund now needs independent confirmation.");
-      await refresh();
+      refresh();
     } catch (cause) {
       const response = (cause as { response?: { data?: { message?: string } } }).response;
       const text = response?.data?.message ?? "The refund could not be reconciled.";
@@ -171,7 +209,7 @@ export default function AdminRefundsPage() {
           try {
             await api.post(`/admin/financials/refunds/${refund.id}/reconcile`, { confirm_absent: true });
             setError(""); setMessage("Refund returned to approved; it can be corrected and submitted again.");
-            await refresh();
+            refresh();
           } catch (retryCause) {
             const retryResponse = (retryCause as { response?: { data?: { message?: string } } }).response;
             setError(retryResponse?.data?.message ?? "The refund could not be returned to approved.");
@@ -186,15 +224,13 @@ export default function AdminRefundsPage() {
 
   if (!canView) return <p className="p-6 text-sm text-[var(--color-text-secondary)]">You do not have permission to view refunds.</p>;
 
-  // The page loads the full refund list it displays, so the shared table sorts
-  // and pages those rows in the browser. No sort parameters are sent anywhere.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<Refund>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
       sortValue: (refund) => refund.refund_reference,
-      sortType: "reference",
       render: (refund) => <>
         <span className="font-semibold">{refund.refund_reference}</span>
         <small className="block font-normal text-[var(--color-text-secondary)]">{refund.payment?.transaction_reference}</small>
@@ -203,8 +239,6 @@ export default function AdminRefundsPage() {
     {
       key: "payer",
       label: "Payer",
-      sortValue: (refund) => refund.payer.name,
-      sortType: "text",
       render: (refund) => <>
         {refund.payer.name}
         <small className="block text-[var(--color-text-secondary)]">{refund.reason}</small>
@@ -215,14 +249,12 @@ export default function AdminRefundsPage() {
       label: "Amount",
       align: "right",
       sortValue: (refund) => refund.amount,
-      sortType: "currency",
       render: (refund) => <span className="font-semibold">{refund.currency} {refund.amount}</span>,
     },
     {
       key: "status",
       label: "Status",
       sortValue: (refund) => refund.status,
-      sortType: "status",
       render: (refund) => <span className={`font-semibold ${STATUS_TONE[refund.status] ?? ""}`}>
         {refund.status}
         {refund.status === "submitting" ? <small className="block font-normal text-[var(--color-text-secondary)]">provider outcome unconfirmed</small> : null}
@@ -234,7 +266,6 @@ export default function AdminRefundsPage() {
       key: "requested",
       label: "Requested",
       sortValue: (refund) => refund.requested_at,
-      sortType: "date",
       render: (refund) => <>
         {refund.requested_by ?? "—"}
         <small className="block text-[var(--color-text-secondary)]">{new Date(refund.requested_at).toLocaleString()}</small>
@@ -315,6 +346,18 @@ export default function AdminRefundsPage() {
           rows={refunds}
           rowKey={(refund) => refund.id}
           caption="Refund requests"
+          loading={loading}
+          server={{
+            page,
+            pageCount: meta.last_page,
+            total: meta.total,
+            pageSize,
+            sort,
+            onPage: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+            onSort: (next) => { setSort(next); setPage(1); },
+            busy: loading,
+          }}
           emptyLabel="No refunds recorded."
         />
       </div>

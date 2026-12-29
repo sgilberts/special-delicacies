@@ -47,8 +47,11 @@ class ServiceOverviewController extends Controller
             'financial_status' => ['nullable', Rule::in(array_keys(ServiceFinancials::LABELS))],
             'outstanding' => ['nullable', 'boolean'],
             'search' => ['nullable', 'string', 'max:100'],
+            // The service whitelists the key; an unknown one keeps the default order.
+            'sort' => ['nullable', 'string', 'max:60'],
+            'direction' => ['nullable', 'string', 'max:10'],
             'page' => ['nullable', 'integer', 'min:1'],
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $page = $this->services->listing($request->user(), $kind, $filters);
 

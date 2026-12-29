@@ -13,13 +13,32 @@ use Illuminate\Support\Facades\DB;
  */
 class ProductionReportService extends BaseReportService
 {
+    /** On-screen sort key => column or select alias. */
+    public const PRODUCTION_SORTS = [
+        'reference' => 'pj.reference',
+        'status' => 'pj.status',
+        'fulfilment_date' => 'pj.fulfilment_date',
+        'planned_quantity' => 'planned_quantity',
+        'dispatch_status' => 'pj.dispatch_status',
+        'requires_review' => 'pj.requires_review',
+    ];
+
+    /** On-screen sort key => column or select alias. */
+    public const DELIVERY_SORTS = [
+        'reference' => 'pj.reference',
+        'dispatch_status' => 'pj.dispatch_status',
+        'fulfilment_date' => 'pj.fulfilment_date',
+        'location_label' => 'pj.location_label',
+        'delivery_completed_at' => 'pj.delivery_completed_at',
+    ];
+
     /**
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
     public function production(ReportPeriod $period, array $filters, int $page, int $perPage): array
     {
-        $paginated = $this->paginated($this->productionQuery($period, $filters), $page, $perPage);
+        $paginated = $this->paginated($this->sorted($this->productionQuery($period, $filters), $filters, self::PRODUCTION_SORTS, 'pj.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),
@@ -68,7 +87,7 @@ class ProductionReportService extends BaseReportService
      */
     public function delivery(ReportPeriod $period, array $filters, int $page, int $perPage): array
     {
-        $paginated = $this->paginated($this->deliveryQuery($period, $filters), $page, $perPage);
+        $paginated = $this->paginated($this->sorted($this->deliveryQuery($period, $filters), $filters, self::DELIVERY_SORTS, 'pj.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),

@@ -2,15 +2,19 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\CommercialDocument;
 use App\Services\CreditNoteService;
 use DomainException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class CreditNoteController extends Controller
 {
+    use SortsListings;
+
     public function __construct(private readonly CreditNoteService $creditNotes) {}
 
     public function index(Request $request): JsonResponse
@@ -19,7 +23,11 @@ class CreditNoteController extends Controller
             'status' => ['nullable', 'in:draft,issued,voided'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
-        $page = $this->creditNotes->list($validated);
+        $page = $this->creditNotes->list($validated, fn (Builder $query) => $this->applySort($query, $request, [
+            'document' => 'document_number',
+            'amount' => 'total',
+            'status' => 'status',
+        ], 'id'));
 
         return response()->json(['success' => true, 'data' => $page->items(), 'meta' => $this->meta($page)]);
     }

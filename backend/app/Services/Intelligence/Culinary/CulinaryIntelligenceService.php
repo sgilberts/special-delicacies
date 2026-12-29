@@ -716,7 +716,7 @@ class CulinaryIntelligenceService
             'approval' => 'Draft suggestion — an authorised manager must approve it before it reaches a menu or a guest.',
             'verification' => (string) ($recipe['verification'] ?? 'Kitchen verification required.'),
             'locality' => $location['label'] ?? null,
-            'sources' => $recipe['sources'] ?? [['type' => 'internal_knowledge_base', 'label' => 'Special Delicacies offline culinary reference']],
+            'sources' => $recipe['sources'] ?? [['type' => 'internal_knowledge_base', 'label' => 'Offline culinary reference']],
         ];
     }
 
@@ -774,7 +774,7 @@ class CulinaryIntelligenceService
 
         return [
             ['type' => 'restaurant_settings', 'label' => 'Restaurant locality from Restaurant Settings'],
-            ['type' => 'internal_knowledge_base', 'label' => 'Special Delicacies offline culinary reference'],
+            ['type' => 'internal_knowledge_base', 'label' => 'Offline culinary reference'],
         ];
     }
 

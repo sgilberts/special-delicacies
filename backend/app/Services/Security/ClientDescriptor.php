@@ -2,6 +2,7 @@
 
 namespace App\Services\Security;
 
+use App\Services\RestaurantBranding;
 use Illuminate\Http\Request;
 
 /**
@@ -76,7 +77,7 @@ class ClientDescriptor
 
         return [
             'type' => $type,
-            'name' => (string) ($client['name'] ?? 'Special Delicacies App'),
+            'name' => (string) ($client['name'] ?? app(RestaurantBranding::class)->name().' App'),
             'version' => $version === '' ? null : mb_substr($version, 0, 40),
             'device_category' => (string) ($client['device_category'] ?? 'smartphone'),
         ];

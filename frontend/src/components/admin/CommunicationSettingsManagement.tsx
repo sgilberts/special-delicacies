@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, CheckCircle, LoaderCircle, Mail, MessageSquare, RefreshCw, Save, ShieldCheck } from "lucide-react";
 import api from "@/lib/api";
 import type { ApiResponse } from "@/types/api";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import PasswordInput from "@/components/ui/PasswordInput";
 import Tooltip from "@/components/ui/Tooltip";
 import { useRestaurantName } from "@/hooks/useRestaurantName";
@@ -88,6 +89,45 @@ const statusStyles: Record<string, string> = {
   failed: "bg-rose-100 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300",
   unknown: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
 };
+
+// The settings response carries the latest attempts in full, so the log sorts
+// and pages in the browser.
+const deliveryColumns: DataTableColumn<DeliveryRow>[] = [
+  {
+    key: "created_at",
+    label: "When",
+    sortValue: (row) => row.created_at,
+    sortType: "date",
+    render: (row) => <span className="text-[var(--color-text-secondary)]">{row.created_at ? new Date(row.created_at).toLocaleString() : "—"}</span>,
+  },
+  { key: "channel", label: "Channel", cellClassName: "capitalize", sortValue: (row) => row.channel, sortType: "text", render: (row) => row.channel },
+  { key: "provider", label: "Provider", hideBelow: "md", cellClassName: "capitalize", sortValue: (row) => row.provider, sortType: "text", render: (row) => row.provider },
+  { key: "purpose", label: "Purpose", hideBelow: "md", sortValue: (row) => row.purpose, sortType: "text", render: (row) => row.purpose.replace(/_/g, " ") },
+  { key: "recipient", label: "Recipient", cardTitle: true, cellClassName: "font-mono", sortValue: (row) => row.recipient_reference, sortType: "reference", render: (row) => `${row.recipient_reference}…` },
+  {
+    key: "status",
+    label: "Status",
+    sortValue: (row) => row.status,
+    sortType: "status",
+    render: (row) => (
+      <>
+        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${statusStyles[row.status] ?? statusStyles.unknown}`}>
+          {row.status}
+        </span>
+        {row.failure_category && <span className="ml-1 text-[10px] text-[var(--color-text-secondary)]">{row.failure_category}</span>}
+      </>
+    ),
+  },
+  {
+    key: "provider_reference",
+    label: "Provider reference",
+    hideBelow: "lg",
+    cellClassName: "font-mono",
+    sortValue: (row) => row.provider_reference,
+    sortType: "reference",
+    render: (row) => <span className="text-[var(--color-text-secondary)]">{row.provider_reference ?? "—"}</span>,
+  },
+];
 
 export default function CommunicationSettingsManagement() {
   const restaurantName = useRestaurantName();
@@ -471,43 +511,14 @@ export default function CommunicationSettingsManagement() {
         <p className="text-[11px] text-[var(--color-text-secondary)] mb-3">
           Recipients are masked. Accepted means the provider or SMTP server received the request — it is not proof of inbox or handset delivery.
         </p>
-        {deliveries.length === 0 ? (
-          <p className="text-sm text-[var(--color-text-secondary)]">No delivery attempts recorded yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="text-left text-[var(--color-text-secondary)] border-b border-[var(--color-border)]">
-                  <th className="py-2 pr-3 font-semibold">When</th>
-                  <th className="py-2 pr-3 font-semibold">Channel</th>
-                  <th className="py-2 pr-3 font-semibold">Provider</th>
-                  <th className="py-2 pr-3 font-semibold">Purpose</th>
-                  <th className="py-2 pr-3 font-semibold">Recipient</th>
-                  <th className="py-2 pr-3 font-semibold">Status</th>
-                  <th className="py-2 font-semibold">Provider reference</th>
-                </tr>
-              </thead>
-              <tbody>
-                {deliveries.map((row) => (
-                  <tr key={row.id} className="border-b border-[var(--color-border)] last:border-0">
-                    <td className="py-2 pr-3 text-[var(--color-text-secondary)]">{row.created_at ? new Date(row.created_at).toLocaleString() : "—"}</td>
-                    <td className="py-2 pr-3 capitalize">{row.channel}</td>
-                    <td className="py-2 pr-3 capitalize">{row.provider}</td>
-                    <td className="py-2 pr-3">{row.purpose.replace(/_/g, " ")}</td>
-                    <td className="py-2 pr-3 font-mono">{row.recipient_reference}…</td>
-                    <td className="py-2 pr-3">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${statusStyles[row.status] ?? statusStyles.unknown}`}>
-                        {row.status}
-                      </span>
-                      {row.failure_category && <span className="ml-1 text-[10px] text-[var(--color-text-secondary)]">{row.failure_category}</span>}
-                    </td>
-                    <td className="py-2 font-mono text-[var(--color-text-secondary)]">{row.provider_reference ?? "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <DataTable
+          columns={deliveryColumns}
+          rows={deliveries}
+          rowKey={(row) => row.id}
+          caption="Recent delivery attempts"
+          emptyLabel="No delivery attempts recorded yet."
+          density="compact"
+        />
       </div>
     </div>
   );

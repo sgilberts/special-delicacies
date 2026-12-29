@@ -25,13 +25,54 @@ use Illuminate\Support\Facades\DB;
  */
 class FinancialReportService extends BaseReportService
 {
+    /** On-screen sort key => column or select alias. */
+    public const QUOTATION_SORTS = [
+        'document_number' => 'cd.document_number',
+        'payer' => 'COALESCE(c.name, org.name)',
+        'issue_date' => 'cd.issue_date',
+        'status' => 'cd.status',
+        'total' => 'cd.total',
+    ];
+
+    /** On-screen sort key => column or select alias. */
+    public const RECEIVABLE_SORTS = [
+        'document_number' => 'cd.document_number',
+        'payer' => 'COALESCE(c.name, org.name)',
+        'issue_date' => 'cd.issue_date',
+        'due_date' => 'cd.expiry_date',
+        'total' => 'cd.total',
+        'outstanding_balance' => 'outstanding_balance',
+        'payment_state' => 'payment_state',
+    ];
+
+    /** On-screen sort key => column or select alias. */
+    public const PAYMENT_SORTS = [
+        'transaction_reference' => 'pt.transaction_reference',
+        'payer' => 'COALESCE(c.name, org.name)',
+        'payment_method' => 'pt.payment_method',
+        'amount' => 'pt.amount',
+        'status' => 'pt.status',
+        'active_allocated_amount' => 'active_allocated_amount',
+        'unallocated_amount' => 'unallocated_amount',
+    ];
+
+    /** On-screen sort key => column or select alias. */
+    public const REFUND_SORTS = [
+        'refund_reference' => 'rr.refund_reference',
+        'payer' => 'COALESCE(c.name, org.name)',
+        'amount' => 'rr.amount',
+        'status' => 'rr.status',
+        'requested_at' => 'rr.requested_at',
+        'confirmed_at' => 'rr.confirmed_at',
+    ];
+
     /**
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
     public function quotations(ReportPeriod $period, array $filters, int $page, int $perPage): array
     {
-        $paginated = $this->paginated($this->quotationQuery($period, $filters), $page, $perPage);
+        $paginated = $this->paginated($this->sorted($this->quotationQuery($period, $filters), $filters, self::QUOTATION_SORTS, 'cd.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),
@@ -89,7 +130,7 @@ class FinancialReportService extends BaseReportService
      */
     public function receivables(ReportPeriod $period, array $filters, int $page, int $perPage): array
     {
-        $paginated = $this->paginated($this->receivableQuery($period, $filters), $page, $perPage);
+        $paginated = $this->paginated($this->sorted($this->receivableQuery($period, $filters), $filters, self::RECEIVABLE_SORTS, 'cd.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),
@@ -142,7 +183,7 @@ class FinancialReportService extends BaseReportService
      */
     public function payments(ReportPeriod $period, array $filters, int $page, int $perPage): array
     {
-        $paginated = $this->paginated($this->paymentQuery($period, $filters), $page, $perPage);
+        $paginated = $this->paginated($this->sorted($this->paymentQuery($period, $filters), $filters, self::PAYMENT_SORTS, 'pt.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),
@@ -195,7 +236,7 @@ class FinancialReportService extends BaseReportService
      */
     public function refunds(ReportPeriod $period, array $filters, int $page, int $perPage): array
     {
-        $paginated = $this->paginated($this->refundQuery($period, $filters), $page, $perPage);
+        $paginated = $this->paginated($this->sorted($this->refundQuery($period, $filters), $filters, self::REFUND_SORTS, 'rr.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),

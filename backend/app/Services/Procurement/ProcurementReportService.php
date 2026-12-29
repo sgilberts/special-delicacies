@@ -28,7 +28,12 @@ class ProcurementReportService
             $query->where('status', $filters['status']);
         }
 
-        $page = $query->orderByDesc('id')->paginate($this->perPage($filters));
+        $page = $this->applySort($query, $filters, [
+            'reference' => 'reference',
+            'status' => 'status',
+            'lines_count' => 'lines_count',
+            'submitted_at' => 'submitted_at',
+        ])->paginate($this->perPage($filters));
 
         return [
             'data' => collect($page->items())->map(fn (PurchaseRequisition $requisition) => [
@@ -63,7 +68,12 @@ class ProcurementReportService
             $query->where('supplier_id', $filters['supplier_id']);
         }
 
-        $page = $query->orderByDesc('id')->paginate($this->perPage($filters));
+        $page = $this->applySort($query, $filters, [
+            'reference' => 'reference',
+            'status' => 'status',
+            'total_amount' => 'total_amount',
+            'expected_delivery_date' => 'expected_delivery_date',
+        ])->paginate($this->perPage($filters));
 
         return [
             'data' => collect($page->items())->map(function (PurchaseOrder $order) {
@@ -103,7 +113,10 @@ class ProcurementReportService
             $query->where('purchase_order_id', $filters['purchase_order_id']);
         }
 
-        $page = $query->orderByDesc('id')->paginate($this->perPage($filters));
+        $page = $this->applySort($query, $filters, [
+            'reference' => 'reference',
+            'received_at' => 'received_at',
+        ])->paginate($this->perPage($filters));
 
         return [
             'data' => collect($page->items())->map(fn (GoodsReceipt $receipt) => [
@@ -143,7 +156,13 @@ class ProcurementReportService
             $query->whereNotNull('due_date')->whereDate('due_date', '<', now()->toDateString());
         }
 
-        $page = $query->orderByDesc('id')->paginate($this->perPage($filters));
+        $page = $this->applySort($query, $filters, [
+            'reference' => 'reference',
+            'invoice_number' => 'invoice_number',
+            'invoice_date' => 'invoice_date',
+            'due_date' => 'due_date',
+            'amount' => 'amount',
+        ])->paginate($this->perPage($filters));
 
         $outstanding = (string) SupplierInvoice::query()
             ->when(filled($filters['supplier_id'] ?? null), fn ($inner) => $inner->where('supplier_id', $filters['supplier_id']))
@@ -185,7 +204,9 @@ class ProcurementReportService
             $query->where('is_active', true);
         }
 
-        $page = $query->orderBy('name')->paginate($this->perPage($filters));
+        $page = $this->applySort($query, $filters, [
+            'name' => 'name',
+        ], ['name' => 'asc', 'id' => 'asc'])->paginate($this->perPage($filters));
 
         return [
             'data' => collect($page->items())->map(function (Supplier $supplier) {
@@ -213,6 +234,39 @@ class ProcurementReportService
             })->all(),
             'meta' => $this->meta($page),
         ];
+    }
+
+    /**
+     * Order a listing by one of the whitelisted columns. The request may only
+     * name a key of `$columns`; anything else keeps the report's default order.
+     * The primary key breaks ties so rows never move between pages.
+     *
+     * @param  array<string, string>  $columns  request sort key => database column or select alias
+     * @param  array<string, string>  $default  column => direction
+     * @param  array<int, string>  $tieBreakers
+     */
+    private function applySort($query, array $filters, array $columns, array $default = ['id' => 'desc'], array $tieBreakers = ['id'])
+    {
+        $key = $filters['sort'] ?? null;
+        $column = is_string($key) ? ($columns[$key] ?? null) : null;
+
+        if ($column === null) {
+            foreach ($default as $defaultColumn => $defaultDirection) {
+                $query->orderBy($defaultColumn, $defaultDirection);
+            }
+
+            return $query;
+        }
+
+        $requested = $filters['direction'] ?? null;
+        $direction = is_string($requested) && strtolower($requested) === 'desc' ? 'desc' : 'asc';
+        $query->orderBy($column, $direction);
+
+        foreach ($tieBreakers as $tieBreaker) {
+            $query->orderBy($tieBreaker, $direction);
+        }
+
+        return $query;
     }
 
     private function perPage(array $filters): int

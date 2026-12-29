@@ -50,7 +50,8 @@ class MenuItemController extends Controller
             $query->orderBy('sort_order', 'asc');
         }
 
-        $query->orderBy('name', 'asc');
+        // The key breaks ties so items sharing a value never move between pages.
+        $query->orderBy('name', 'asc')->orderBy('id', 'asc');
 
         $perPage = max(1, min((int) $request->query('per_page', 15), 100));
         $items = $query->paginate($perPage);

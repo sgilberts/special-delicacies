@@ -6,7 +6,7 @@ import { useToast } from "@/components/ui/useToast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -41,6 +41,7 @@ export default function AdminCostCentresPage() {
   const [meta, setMeta] = useState<FinanceMeta | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -56,7 +57,7 @@ export default function AdminCostCentresPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await financeApi.costCentres.list({ page, search: search || undefined, active: activeFilter || undefined, per_page: pageSize });
+      const response = await financeApi.costCentres.list({ page, search: search || undefined, active: activeFilter || undefined, per_page: pageSize, ...serverSortParams(sort) });
       setRows(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
     } catch (caught) {
@@ -64,7 +65,7 @@ export default function AdminCostCentresPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, activeFilter, pageSize]);
+  }, [page, search, activeFilter, pageSize, sort]);
 
   useEffect(() => {
     void load();
@@ -110,37 +111,47 @@ export default function AdminCostCentresPage() {
     }
   }
 
-  // The API paginates the register and takes no sort parameter, so no header
-  // claims a sort the endpoint cannot honour.
+  // Each sortable key is one the API whitelists, so a header orders the whole
+  // register and not just this page.
   const columns: DataTableColumn<CostCentre>[] = [
     {
       key: "code",
       label: "Code",
+      sortValue: (centre) => centre.code,
+      sortType: "reference",
       render: (centre) => <span className="font-mono text-xs">{centre.code}</span>,
     },
     {
       key: "name",
       label: "Name",
       cardTitle: true,
+      sortValue: (centre) => centre.name,
+      sortType: "text",
       render: (centre) => centre.name,
     },
     {
       key: "description",
       label: "Description",
       hideBelow: "md",
+      sortValue: (centre) => centre.description,
+      sortType: "text",
       render: (centre) => centre.description ?? "—",
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (centre) => (centre.is_active ? "Active" : "Inactive"),
+      sortType: "status",
       render: (centre) => (
         <StatusPill label={centre.is_active ? "Active" : "Inactive"} tone={centre.is_active ? "success" : "neutral"} />
       ),
     },
     {
-      key: "updated",
+      key: "updated_at",
       label: "Updated",
       hideBelow: "sm",
+      sortValue: (centre) => centre.updated_at,
+      sortType: "date",
       render: (centre) => formatDate(centre.updated_at),
     },
     {
@@ -241,10 +252,10 @@ export default function AdminCostCentresPage() {
             pageCount: meta?.last_page ?? 1,
             total: meta?.total ?? rows.length,
             pageSize,
-            sort: null,
+            sort,
             onPage: setPage,
             onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-            onSort: () => undefined,
+            onSort: (next) => { setSort(next); setPage(1); },
             busy: loading,
           }}
         />

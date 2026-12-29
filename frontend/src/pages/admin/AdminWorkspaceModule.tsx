@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "@/lib/api";
 import { formatCedis } from "@/lib/hospitality";
-import { EmptyState, LoadingState, PageHeader, Panel, StatCard, StatusPill, TableShell, Td, Th } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { PageHeader, Panel, StatCard, StatusPill } from "@/components/inventory/InventoryUi";
 
 export type WorkspaceRow = {
   id: string | number;
@@ -66,6 +67,32 @@ export default function AdminWorkspaceModule({
       .finally(() => setLoading(false));
   }, [endpoint]);
 
+  const tableColumns: DataTableColumn<WorkspaceRow>[] = [
+    { key: "primary", label: columns[0], cardTitle: true, cellClassName: "font-semibold", sortValue: (row) => row.primary, sortType: "reference", render: (row) => row.primary },
+    {
+      key: "secondary",
+      label: columns[1],
+      sortValue: (row) => row.secondary,
+      sortType: "text",
+      render: (row) => <span className="text-[var(--color-text-secondary)]">{row.secondary || "—"}</span>,
+    },
+    {
+      key: "metric",
+      label: columns[2],
+      align: "right",
+      sortValue: (row) => row.metric,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums font-semibold">{row.metric || "—"}</span>,
+    },
+    {
+      key: "status",
+      label: columns[3],
+      sortValue: (row) => row.status || "active",
+      sortType: "status",
+      render: (row) => <StatusPill label={(row.status || "active").replace(/_/g, " ")} tone={row.tone || "neutral"} />,
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -89,65 +116,14 @@ export default function AdminWorkspaceModule({
       )}
 
       <Panel>
-        {loading ? (
-          <LoadingState />
-        ) : rows.length === 0 ? (
-          <EmptyState message={emptyMessage} />
-        ) : (
-          <>
-            {/* Desktop Table */}
-            <div className="hidden md:block">
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>{columns[0]}</Th>
-                    <Th>{columns[1]}</Th>
-                    <Th>{columns[2]}</Th>
-                    <Th>{columns[3]}</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {rows.map((row) => (
-                    <tr key={row.id} className="hover:bg-[var(--color-surface-secondary)]/50">
-                      <Td className="font-semibold">{row.primary}</Td>
-                      <Td className="text-[var(--color-text-secondary)]">{row.secondary || "—"}</Td>
-                      <Td className="tabular-nums font-semibold">{row.metric || "—"}</Td>
-                      <Td>
-                        <StatusPill label={(row.status || "active").replace(/_/g, " ")} tone={row.tone || "neutral"} />
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            </div>
-
-            {/* Mobile Card Stack */}
-            <div className="space-y-2.5 md:hidden">
-              {rows.map((row) => (
-                <div
-                  key={row.id}
-                  className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-[var(--color-text)] truncate">{row.primary}</p>
-                      {row.secondary && (
-                        <p className="mt-0.5 text-xs text-[var(--color-text-secondary)] line-clamp-2">{row.secondary}</p>
-                      )}
-                    </div>
-                    <StatusPill label={(row.status || "active").replace(/_/g, " ")} tone={row.tone || "neutral"} />
-                  </div>
-                  {row.metric && row.metric !== "—" && (
-                    <div className="mt-2.5 flex items-center justify-between border-t border-[var(--color-border)] pt-2 text-xs">
-                      <span className="font-semibold text-[var(--color-text-secondary)]">{columns[2]}</span>
-                      <span className="tabular-nums font-bold text-[var(--color-text)]">{row.metric}</span>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+        <DataTable
+          columns={tableColumns}
+          rows={rows}
+          rowKey={(row) => row.id}
+          caption={title}
+          loading={loading}
+          emptyLabel={emptyMessage}
+        />
       </Panel>
     </div>
   );

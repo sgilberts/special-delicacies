@@ -9,6 +9,7 @@ use App\Models\Organisation;
 use App\Models\PaymentReceiptIntent;
 use App\Models\PaymentTransaction;
 use App\Models\User;
+use Closure;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ class CustomerCreditService
         private readonly SettlementGate $gate,
     ) {}
 
-    public function eligibleReceipts(array $filters = [])
+    public function eligibleReceipts(array $filters = [], ?Closure $order = null)
     {
         $query = PaymentTransaction::query()
             ->with(['customer:id,name,email,phone', 'organisation:id,name,reference', 'receiptIntent'])
@@ -31,8 +32,8 @@ class CustomerCreditService
                 $payer->where(fn (Builder $q) => $q->whereNotNull('customer_id')->whereNull('organisation_id'))
                     ->orWhere(fn (Builder $q) => $q->whereNull('customer_id')->whereNotNull('organisation_id'));
             })
-            ->whereRaw('payment_transactions.amount > '.PaymentAllocationService::COMMITTED_SQL)
-            ->orderByDesc('received_at')->orderByDesc('id');
+            ->whereRaw('payment_transactions.amount > '.PaymentAllocationService::COMMITTED_SQL);
+        $order ? $order($query) : $query->orderByDesc('received_at')->orderByDesc('id');
 
         if (filled($filters['search'] ?? null)) {
             $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], (string) $filters['search']).'%';
@@ -233,10 +234,10 @@ class CustomerCreditService
         return ['accounts' => array_map(fn (array $account) => $this->accountData($account['payer'], $account['entries']), $accounts)];
     }
 
-    public function staffLedger(array $filters = [])
+    public function staffLedger(array $filters = [], ?Closure $order = null)
     {
-        $query = CustomerCreditLedgerEntry::query()->with(['customer:id,name,email,phone', 'organisation:id,name,reference', 'sourcePayment:id,transaction_reference', 'commercialDocument:id,document_number', 'reversesEntry:id,operation_reference', 'actor:id,name'])
-            ->latest('created_at')->latest('id');
+        $query = CustomerCreditLedgerEntry::query()->with(['customer:id,name,email,phone', 'organisation:id,name,reference', 'sourcePayment:id,transaction_reference', 'commercialDocument:id,document_number', 'reversesEntry:id,operation_reference', 'actor:id,name']);
+        $order ? $order($query) : $query->latest('created_at')->latest('id');
         if (isset($filters['customer_id'])) $query->where('customer_id', $filters['customer_id']);
         if (isset($filters['organisation_id'])) $query->where('organisation_id', $filters['organisation_id']);
         if (isset($filters['currency'])) $query->where('currency', $filters['currency']);

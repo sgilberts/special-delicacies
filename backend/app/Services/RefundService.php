@@ -56,11 +56,11 @@ class RefundService
             });
     }
 
-    public function list(array $filters = []): LengthAwarePaginator
+    public function list(array $filters = [], ?Closure $order = null): LengthAwarePaginator
     {
         $query = RefundRequest::query()
-            ->with(['payment:id,transaction_reference,provider,provider_reference,payment_method,amount,currency', 'customer:id,name', 'organisation:id,name', 'requester:id,name', 'approver:id,name'])
-            ->latest('requested_at')->latest('id');
+            ->with(['payment:id,transaction_reference,provider,provider_reference,payment_method,amount,currency', 'customer:id,name', 'organisation:id,name', 'requester:id,name', 'approver:id,name']);
+        $order ? $order($query) : $query->latest('requested_at')->latest('id');
         if (filled($filters['status'] ?? null)) $query->where('status', $filters['status']);
 
         return $query->paginate(max(1, min((int) ($filters['per_page'] ?? 25), 100)))

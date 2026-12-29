@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\CateringOrderDetail;
 use App\Models\CateringRequest;
@@ -26,6 +27,8 @@ use Illuminate\Validation\Rule;
  */
 class CateringController extends Controller
 {
+    use SortsListings;
+
     public function __construct(
         private readonly CateringRequestService $requests,
         private readonly CateringQuotationService $quotations,
@@ -55,7 +58,15 @@ class CateringController extends Controller
             });
         }
 
-        $rows = $query->latest('id')->paginate(max(1, min((int) $request->query('per_page', 20), 100)));
+        $this->applySort($query, $request, [
+            'reference' => 'reference',
+            'contact' => 'contact_name',
+            'schedule' => 'event_date',
+            'request_type' => 'request_type',
+            'status' => 'status',
+        ], 'id');
+
+        $rows = $query->paginate(max(1, min((int) $request->query('per_page', 20), 100)));
 
         return response()->json([
             'success' => true,

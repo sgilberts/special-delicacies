@@ -4,6 +4,9 @@ import { useAuth } from "@/app/providers/useAuth";
 import { useConfirm, usePrompt } from "@/components/ui/ConfirmDialog";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
+import { loadAllPages } from "@/lib/loadAllPages";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import type { PaginationMeta } from "@/types/api";
 
 type Payer = { type: string; id: number; name: string };
 type EligibleInvoice = { id: number; document_number: string; payer: Payer; currency: string; total: string; remaining_creditable: string };
@@ -19,7 +22,13 @@ type CreditNoteDetail = CreditNote & {
   applied_to_invoice: string;
   histories: { action: string; actor: string | null; created_at: string }[];
 };
-type Page<T> = { data: T[] };
+type CreditNoteLine = CreditNoteDetail["lines"][number];
+type Page<T> = { data: T[]; meta: PaginationMeta };
+
+const EMPTY_META: PaginationMeta = { current_page: 1, last_page: 1, per_page: DEFAULT_PAGE_SIZE, total: 0 };
+
+const LOAD_ERROR = "Credit note information could not be loaded.";
+const ELIGIBLE_ERROR = "Eligible invoices could not be loaded.";
 
 export default function AdminCreditNotesPage() {
   const { user } = useAuth();
@@ -40,22 +49,52 @@ export default function AdminCreditNotesPage() {
   const [notesText, setNotesText] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [meta, setMeta] = useState<PaginationMeta>(EMPTY_META);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
+  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [working, setBusy] = useState(false);
+  // Row actions stay disabled until the list reflects the last change.
+  const busy = working || loading;
 
-  const refresh = useCallback(async () => {
-    const [noteResponse, invoiceResponse] = await Promise.all([
-      canView ? api.get<Page<CreditNote>>("/admin/financials/credit-notes", { params: { per_page: 50 } }) : Promise.resolve({ data: { data: [] as CreditNote[] } }),
-      canCreate ? api.get<Page<EligibleInvoice>>("/admin/financials/credit-notes/eligible-invoices", { params: { per_page: 50 } }) : Promise.resolve({ data: { data: [] as EligibleInvoice[] } }),
-    ]);
-    setNotes(noteResponse.data.data);
-    setInvoices(invoiceResponse.data.data);
-  }, [canView, canCreate]);
+  const refresh = useCallback(() => setReloadKey((key) => key + 1), []);
 
-  useEffect(() => { void refresh().catch(() => setError("Credit note information could not be loaded.")); }, [refresh]);
+  useEffect(() => {
+    if (!canView) return;
+    let active = true;
+    setLoading(true);
+    api.get<Page<CreditNote>>("/admin/financials/credit-notes", { params: { page, per_page: pageSize, ...serverSortParams(sort) } })
+      .then(({ data }) => {
+        if (!active) return;
+        // An action can empty the last page; step back to one that still exists.
+        if (data.data.length === 0 && page > 1) { setPage(Math.max(1, Math.min(page - 1, data.meta.last_page))); return; }
+        setNotes(data.data);
+        setMeta(data.meta);
+        setError((current) => (current === LOAD_ERROR ? "" : current));
+      })
+      .catch(() => { if (active) setError(LOAD_ERROR); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [canView, page, pageSize, sort, reloadKey]);
+
+  useEffect(() => {
+    if (!canCreate) return;
+    let active = true;
+    loadAllPages<EligibleInvoice>("/admin/financials/credit-notes/eligible-invoices")
+      .then((rows) => {
+        if (!active) return;
+        setInvoices(rows);
+        setError((current) => (current === ELIGIBLE_ERROR ? "" : current));
+      })
+      .catch(() => { if (active) setError(ELIGIBLE_ERROR); });
+    return () => { active = false; };
+  }, [canCreate, reloadKey]);
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true); setError(""); setMessage("");
-    try { await action(); setMessage(success); await refresh(); }
+    try { await action(); setMessage(success); refresh(); }
     catch (cause) {
       const response = (cause as { response?: { data?: { message?: string } } }).response;
       setError(response?.data?.message ?? "The credit note operation was rejected.");
@@ -117,15 +156,13 @@ export default function AdminCreditNotesPage() {
 
   if (!canView) return <p className="p-6 text-sm text-[var(--color-text-secondary)]">You do not have permission to view credit notes.</p>;
 
-  // The credit note list is loaded in full by this page, so the shared table
-  // sorts and pages the loaded rows in the browser and sends no sort parameters.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<CreditNote>[] = [
     {
       key: "document",
       label: "Credit note",
       cardTitle: true,
       sortValue: (note) => note.document_number,
-      sortType: "reference",
       render: (note) => <>
         <span className="font-semibold">{note.document_number}</span>
         <small className="block font-normal text-[var(--color-text-secondary)]">{note.created_by ?? "—"}</small>
@@ -134,15 +171,11 @@ export default function AdminCreditNotesPage() {
     {
       key: "payer",
       label: "Payer",
-      sortValue: (note) => note.payer.name,
-      sortType: "text",
       render: (note) => note.payer.name,
     },
     {
       key: "invoice",
       label: "Originating invoice",
-      sortValue: (note) => note.originating_document?.document_number ?? "",
-      sortType: "reference",
       render: (note) => note.originating_document?.document_number ?? "—",
     },
     {
@@ -150,14 +183,12 @@ export default function AdminCreditNotesPage() {
       label: "Amount",
       align: "right",
       sortValue: (note) => note.total,
-      sortType: "currency",
       render: (note) => <span className="font-semibold">{note.currency} {note.total}</span>,
     },
     {
       key: "status",
       label: "Status",
       sortValue: (note) => note.status,
-      sortType: "status",
       render: (note) => <>
         <span className="font-semibold">{note.status}</span>
         {note.voided_at ? <small className="block font-normal text-[var(--color-text-secondary)]">voided {new Date(note.voided_at).toLocaleDateString()}</small> : null}
@@ -179,6 +210,14 @@ export default function AdminCreditNotesPage() {
         </Tooltip>}
       </div>,
     },
+  ];
+
+  // The detail response carries every line, in document order until a header is used.
+  const lineColumns = (currency: string): DataTableColumn<CreditNoteLine>[] => [
+    { key: "description", label: "Description", cardTitle: true, sortValue: (line) => line.description, sortType: "text", render: (line) => line.description },
+    { key: "quantity", label: "Qty", align: "right", sortValue: (line) => line.quantity, sortType: "number", render: (line) => line.quantity },
+    { key: "unit_price", label: "Unit price", align: "right", sortValue: (line) => line.unit_price, sortType: "currency", render: (line) => <>{currency} {line.unit_price}</> },
+    { key: "line_total", label: "Line total", align: "right", sortValue: (line) => line.line_total, sortType: "currency", render: (line) => <span className="font-semibold">{currency} {line.line_total}</span> },
   ];
 
   return <div className="mx-auto max-w-7xl space-y-6">
@@ -219,6 +258,18 @@ export default function AdminCreditNotesPage() {
           rows={notes}
           rowKey={(note) => note.id}
           caption="Credit notes"
+          loading={loading}
+          server={{
+            page,
+            pageCount: meta.last_page,
+            total: meta.total,
+            pageSize,
+            sort,
+            onPage: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+            onSort: (next) => { setSort(next); setPage(1); },
+            busy: loading,
+          }}
           emptyLabel="No credit notes recorded."
         />
       </div>
@@ -226,7 +277,16 @@ export default function AdminCreditNotesPage() {
 
     {detail && <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
       <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-bold">{detail.document_number}</h2><p className="text-sm text-[var(--color-text-secondary)]">{detail.currency} {detail.total} · {detail.status} · invoice {detail.originating_document?.document_number}</p></div><Tooltip label="Close credit note detail"><button type="button" onClick={() => setDetail(null)} className="min-h-9 rounded-lg border px-3 font-semibold" style={{ borderColor: "var(--color-border)" }}>Close</button></Tooltip></div>
-      <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead className="text-[var(--color-text-secondary)]"><tr><th className="p-2">Description</th><th className="p-2">Qty</th><th className="p-2">Unit price</th><th className="p-2">Line total</th></tr></thead><tbody>{detail.lines.map((line, index) => <tr key={index} className="border-t" style={{ borderColor: "var(--color-border)" }}><td className="p-2">{line.description}</td><td className="p-2">{line.quantity}</td><td className="p-2">{detail.currency} {line.unit_price}</td><td className="p-2 font-semibold">{detail.currency} {line.line_total}</td></tr>)}</tbody></table></div>
+      <div className="mt-3">
+        <DataTable
+          key={detail.id}
+          columns={lineColumns(detail.currency)}
+          rows={detail.lines}
+          rowKey={(_, index) => index}
+          caption={`Lines on credit note ${detail.document_number}`}
+          emptyLabel="No lines recorded."
+        />
+      </div>
       <dl className="mt-3 grid gap-2 text-sm md:grid-cols-2">
         <div><dt className="text-[var(--color-text-secondary)]">Applied to invoice</dt><dd>{detail.currency} {detail.applied_to_invoice}</dd></div>
         <div><dt className="text-[var(--color-text-secondary)]">Remaining reversible credit</dt><dd>{detail.credit_entry ? `${detail.currency} ${detail.credit_entry.remaining_reversible}` : "—"}</dd></div>

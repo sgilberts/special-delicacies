@@ -2,16 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Search, ShieldAlert } from "lucide-react";
 import api from "@/lib/api";
 import { formatSecurityMoment } from "@/lib/twoFactor";
-import { locationSummary, riskLabel, type PaginationMeta } from "@/lib/loginDevices";
+import { locationSummary } from "@/lib/loginDevices";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { AccountCell, CellDetail, CellTag, RiskBadge } from "@/components/admin/security/SecurityCells";
 import SecurityTableShell from "@/components/admin/security/SecurityTableShell";
 import {
-  accountKindLabel,
   accountLabel,
-  riskClassName,
   securityErrorMessage,
   type AdminAlert,
   type AdminSecurityEnvelope,
 } from "@/components/admin/security/securityAdmin";
+import { useSecurityTable } from "@/components/admin/security/useSecurityTable";
 
 type Props = { canManage: boolean };
 
@@ -24,8 +26,7 @@ type Status = "" | "open" | "acknowledged" | "reviewed";
 export default function SecurityAlertsPanel({ canManage }: Props) {
   const [alerts, setAlerts] = useState<AdminAlert[]>([]);
   const [summary, setSummary] = useState<{ open: number; reviewed: number }>({ open: 0, reviewed: 0 });
-  const [meta, setMeta] = useState<PaginationMeta | null>(null);
-  const [page, setPage] = useState(1);
+  const { listParams, resetPage, applyMeta, serverProps } = useSecurityTable();
   const [status, setStatus] = useState<Status>("open");
   const [riskLevel, setRiskLevel] = useState("");
   const [query, setQuery] = useState("");
@@ -39,7 +40,7 @@ export default function SecurityAlertsPanel({ canManage }: Props) {
     setLoading(true);
     setError("");
     try {
-      const params: Record<string, string | number> = { page, per_page: 20 };
+      const params: Record<string, string | number> = { ...listParams };
       if (status) params.status = status;
       if (riskLevel) params.risk_level = riskLevel;
       if (query.trim()) params.q = query.trim();
@@ -50,14 +51,14 @@ export default function SecurityAlertsPanel({ canManage }: Props) {
       );
       setAlerts(response.data.data.alerts ?? []);
       setSummary(response.data.data.summary ?? { open: 0, reviewed: 0 });
-      setMeta(response.data.meta ?? null);
+      applyMeta(response.data.meta ?? null);
     } catch (cause) {
       setError(securityErrorMessage(cause, "Security alerts could not be loaded."));
       setAlerts([]);
     } finally {
       setLoading(false);
     }
-  }, [page, query, riskLevel, status]);
+  }, [applyMeta, listParams, query, riskLevel, status]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -79,6 +80,129 @@ export default function SecurityAlertsPanel({ canManage }: Props) {
     }
   };
 
+  const columns: DataTableColumn<AdminAlert>[] = [
+    {
+      key: "title",
+      label: "Alert",
+      cardTitle: true,
+      sortValue: (alert) => alert.title,
+      sortType: "text",
+      render: (alert) => (
+        <div className="space-y-1">
+          <p className="flex flex-wrap items-center gap-2 font-semibold">
+            <ShieldAlert size={15} className="shrink-0 text-[var(--brand-copper)]" aria-hidden="true" />
+            {alert.title}
+            <CellTag>{alert.type_label}</CellTag>
+          </p>
+          {alert.message && <CellDetail>{alert.message}</CellDetail>}
+        </div>
+      ),
+    },
+    {
+      key: "account",
+      label: "Account",
+      render: (alert) => <AccountCell account={alert.account} />,
+    },
+    {
+      key: "created_at",
+      label: "Raised",
+      sortValue: (alert) => alert.created_at,
+      sortType: "date",
+      render: (alert) => formatSecurityMoment(alert.created_at),
+    },
+    {
+      key: "details",
+      label: "Details",
+      hideBelow: "xl",
+      render: (alert) => (
+        <div className="space-y-1">
+          <p>
+            {alert.device_label ?? "Unknown device"}
+            {alert.location ? ` · ${locationSummary(alert.location)}` : ""}
+          </p>
+          <CellDetail>
+            {alert.notified_at ? `Owner notified ${formatSecurityMoment(alert.notified_at)}` : "Owner not notified"}
+          </CellDetail>
+          {alert.notification_error && <CellDetail>Email not delivered: {alert.notification_error}</CellDetail>}
+          {alert.review_notes && <CellDetail>Investigation note: {alert.review_notes}</CellDetail>}
+        </div>
+      ),
+    },
+    {
+      key: "risk_level",
+      label: "Risk",
+      sortValue: (alert) => alert.risk_level,
+      sortType: "status",
+      render: (alert) => (
+        <div className="space-y-1">
+          <RiskBadge level={alert.risk_level} />
+          {alert.risk_reasons.length > 0 && <CellDetail>Detected: {alert.risk_reasons.join("; ")}</CellDetail>}
+        </div>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (alert) => alert.status,
+      sortType: "status",
+      render: (alert) => (
+        <div>
+          <p>{alert.status === "open" ? "Open" : alert.status === "acknowledged" ? "Acknowledged" : "Reviewed"}</p>
+          {alert.reviewed_at && <CellDetail>{formatSecurityMoment(alert.reviewed_at)}</CellDetail>}
+        </div>
+      ),
+    },
+  ];
+
+  if (canManage) {
+    columns.push({
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (alert) =>
+        alert.status === "reviewed" ? null : (
+          <div className="w-full space-y-2 md:w-56">
+            <textarea
+              value={notes[alert.id] ?? ""}
+              onChange={(event) => setNotes((current) => ({ ...current, [alert.id]: event.target.value }))}
+              maxLength={2000}
+              rows={2}
+              aria-label={`Investigation note for ${alert.title}, ${accountLabel(alert.account)}`}
+              placeholder="Investigation note (optional)"
+              className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-2 text-xs text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
+            />
+            <div className="flex flex-wrap justify-end gap-2">
+              {alert.status === "open" && (
+                <Tooltip label="Acknowledge this alert and keep it for review">
+                  <button
+                    type="button"
+                    disabled={busy !== null}
+                    onClick={() => void review(alert, "acknowledged")}
+                    aria-label={`Acknowledge ${alert.title} for ${accountLabel(alert.account)}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-50"
+                  >
+                    <CheckCircle2 size={13} aria-hidden="true" /> Acknowledge
+                  </button>
+                </Tooltip>
+              )}
+              <Tooltip label="Close this alert as reviewed">
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => void review(alert, "reviewed")}
+                  aria-label={`Mark reviewed: ${alert.title} for ${accountLabel(alert.account)}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-copper)] px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {busy === alert.id ? "Saving…" : "Mark reviewed"}
+                </button>
+              </Tooltip>
+            </div>
+          </div>
+        ),
+    });
+  }
+
   return (
     <SecurityTableShell
       title="Security alerts"
@@ -86,139 +210,65 @@ export default function SecurityAlertsPanel({ canManage }: Props) {
       loading={loading}
       error={error}
       onRetry={() => void load()}
-      empty={alerts.length === 0}
-      emptyTitle="No alerts in this view"
-      emptyHint="Switch the status filter to see acknowledged or reviewed alerts."
-      meta={meta}
-      page={page}
-      onPage={setPage}
       actions={
         <span className="rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-text-secondary)]">
           {summary.open} open · {summary.reviewed} reviewed
         </span>
       }
+      notice={notice}
+      filters={
+        <div className="grid gap-2 border-b border-[var(--color-border)] bg-[var(--color-background)]/40 p-4 sm:grid-cols-2 lg:grid-cols-3">
+          <label className="relative block">
+            <span className="sr-only">Search by account</span>
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" aria-hidden="true" />
+            <input
+              value={query}
+              onChange={(event) => { resetPage(); setQuery(event.target.value); }}
+              placeholder="Search name or email"
+              className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] py-2 pl-9 pr-3 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
+            />
+          </label>
+          <label className="block">
+            <span className="sr-only">Status</span>
+            <select
+              value={status}
+              onChange={(event) => { resetPage(); setStatus(event.target.value as Status); }}
+              className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-sm font-semibold text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
+            >
+              <option value="">All statuses</option>
+              <option value="open">Open</option>
+              <option value="acknowledged">Acknowledged</option>
+              <option value="reviewed">Reviewed</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="sr-only">Risk level</span>
+            <select
+              value={riskLevel}
+              onChange={(event) => { resetPage(); setRiskLevel(event.target.value); }}
+              className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-sm font-semibold text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
+            >
+              <option value="">All risk levels</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </label>
+        </div>
+      }
     >
-      <div className="grid gap-2 border-b border-[var(--color-border)] bg-[var(--color-background)]/40 p-4 sm:grid-cols-2 lg:grid-cols-3">
-        <label className="relative block">
-          <span className="sr-only">Search by account</span>
-          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" aria-hidden="true" />
-          <input
-            value={query}
-            onChange={(event) => { setPage(1); setQuery(event.target.value); }}
-            placeholder="Search name or email"
-            className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] py-2 pl-9 pr-3 text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
-          />
-        </label>
-        <label className="block">
-          <span className="sr-only">Status</span>
-          <select
-            value={status}
-            onChange={(event) => { setPage(1); setStatus(event.target.value as Status); }}
-            className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-sm font-semibold text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
-          >
-            <option value="">All statuses</option>
-            <option value="open">Open</option>
-            <option value="acknowledged">Acknowledged</option>
-            <option value="reviewed">Reviewed</option>
-          </select>
-        </label>
-        <label className="block">
-          <span className="sr-only">Risk level</span>
-          <select
-            value={riskLevel}
-            onChange={(event) => { setPage(1); setRiskLevel(event.target.value); }}
-            className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-sm font-semibold text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
-          >
-            <option value="">All risk levels</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="critical">Critical</option>
-          </select>
-        </label>
-      </div>
-
-      {notice && (
-        <p role="status" className="bg-emerald-500/10 p-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">{notice}</p>
+      {error && alerts.length === 0 ? null : (
+        <DataTable
+          columns={columns}
+          rows={alerts}
+          rowKey={(row) => row.id}
+          caption="Security alerts"
+          loading={loading}
+          emptyLabel={"No alerts in this view. Switch the status filter to see acknowledged or reviewed alerts."}
+          server={serverProps(loading)}
+        />
       )}
-
-      {alerts.map((alert) => (
-        <article key={alert.id} className="p-4 sm:p-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-            <div className="min-w-0 space-y-1">
-              <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-[var(--color-text)]">
-                <ShieldAlert size={15} className="text-[var(--brand-copper)]" aria-hidden="true" />
-                {alert.title}
-                <span className="rounded-md bg-[var(--color-surface-secondary)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
-                  {alert.type_label}
-                </span>
-              </p>
-              <p className="text-xs text-[var(--color-text-secondary)]">
-                {accountLabel(alert.account)} · {accountKindLabel(alert.account)} · {formatSecurityMoment(alert.created_at)}
-              </p>
-              {alert.message && <p className="text-xs text-[var(--color-text-secondary)]">{alert.message}</p>}
-              <p className="text-xs text-[var(--color-text-secondary)]">
-                {alert.device_label ?? "Unknown device"}
-                {alert.location ? ` · ${locationSummary(alert.location)}` : ""}
-                {alert.notified_at ? ` · owner notified ${formatSecurityMoment(alert.notified_at)}` : " · owner not notified"}
-              </p>
-              {alert.risk_reasons.length > 0 && (
-                <p className="text-xs text-[var(--color-text-secondary)]">Detected: {alert.risk_reasons.join("; ")}</p>
-              )}
-              {alert.review_notes && (
-                <p className="text-xs text-[var(--color-text-secondary)]">Investigation note: {alert.review_notes}</p>
-              )}
-              {alert.notification_error && (
-                <p className="text-[11px] text-[var(--color-text-secondary)]">Email not delivered: {alert.notification_error}</p>
-              )}
-            </div>
-
-            <div className="flex shrink-0 flex-col items-stretch gap-2 lg:items-end">
-              <span className={riskClassName(alert.risk_level)}>{riskLabel(alert.risk_level)} risk</span>
-              <span className="text-[11px] text-[var(--color-text-secondary)] lg:text-right">
-                {alert.status === "open" ? "Open" : alert.status === "acknowledged" ? "Acknowledged" : "Reviewed"}
-                {alert.reviewed_at ? ` · ${formatSecurityMoment(alert.reviewed_at)}` : ""}
-              </span>
-
-              {canManage && alert.status !== "reviewed" && (
-                <div className="w-full space-y-2 lg:w-64">
-                  <label className="block">
-                    <span className="sr-only">Investigation note</span>
-                    <textarea
-                      value={notes[alert.id] ?? ""}
-                      onChange={(event) => setNotes((current) => ({ ...current, [alert.id]: event.target.value }))}
-                      maxLength={2000}
-                      rows={2}
-                      placeholder="Investigation note (optional)"
-                      className="w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-background)] px-2.5 py-2 text-xs text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
-                    />
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {alert.status === "open" && (
-                      <button
-                        type="button"
-                        disabled={busy !== null}
-                        onClick={() => void review(alert, "acknowledged")}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-50"
-                      >
-                        <CheckCircle2 size={13} aria-hidden="true" /> Acknowledge
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      disabled={busy !== null}
-                      onClick={() => void review(alert, "reviewed")}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--brand-copper)] px-2.5 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                    >
-                      {busy === alert.id ? "Saving…" : "Mark reviewed"}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </article>
-      ))}
     </SecurityTableShell>
   );
 }

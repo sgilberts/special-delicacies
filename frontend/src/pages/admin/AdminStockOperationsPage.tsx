@@ -4,6 +4,8 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   MOVEMENT_TYPE_OPTIONS,
   apiMessage,
@@ -23,15 +25,10 @@ import {
   EmptyState,
   ErrorBanner,
   Field,
-  LoadingState,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
-  TableShell,
   Tabs,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
@@ -69,6 +66,137 @@ const emptyOperation: OperationFormState = {
   destination_location_id: "",
 };
 
+interface TransferRow {
+  reference: string;
+  item: { sku: string; name: string } | null;
+  from: string | null;
+  to: string | null;
+  quantity: string;
+  unit: string | null;
+  batch: string | null;
+  actor: string | null;
+  reason: string | null;
+  transferred_at: string | null;
+  atomic: boolean;
+}
+
+// Sort keys match the backend whitelists; columns resolved from a relation
+// carry no sortValue.
+const MOVEMENT_COLUMNS: DataTableColumn<StockMovementRow>[] = [
+  {
+    key: "occurred_at",
+    label: "When",
+    cellClassName: "whitespace-nowrap text-xs",
+    sortValue: (row) => row.occurred_at,
+    sortType: "date",
+    render: (row) => formatDateTime(row.occurred_at),
+  },
+  {
+    key: "reference",
+    label: "Reference",
+    cardTitle: true,
+    cellClassName: "font-mono text-xs",
+    sortValue: (row) => row.reference,
+    sortType: "reference",
+    render: (row) => row.reference,
+  },
+  {
+    key: "item",
+    label: "Item",
+    render: (row) => (
+      <>
+        <span className="font-semibold">{row.item?.name ?? "—"}</span>
+        <span className="block text-xs text-[var(--color-text-secondary)]">{row.item?.sku}</span>
+      </>
+    ),
+  },
+  {
+    key: "movement_type",
+    label: "Type",
+    sortValue: (row) => row.movement_type,
+    sortType: "status",
+    render: (row) => <StatusPill label={row.movement_label} tone={directionTone(row.direction)} />,
+  },
+  {
+    key: "location",
+    label: "Location",
+    hideBelow: "md",
+    render: (row) => row.location ?? "—",
+  },
+  {
+    key: "quantity",
+    label: "Quantity",
+    align: "right",
+    cellClassName: "font-semibold",
+    sortValue: (row) => row.quantity,
+    sortType: "number",
+    render: (row) => `${directionSign(row.direction)}${formatQuantity(row.quantity, row.unit)}`,
+  },
+  {
+    key: "batch",
+    label: "Batch",
+    hideBelow: "lg",
+    render: (row) => row.batch ?? "—",
+  },
+  {
+    key: "actor",
+    label: "By",
+    hideBelow: "lg",
+    cellClassName: "text-xs",
+    render: (row) => row.actor ?? "—",
+  },
+];
+
+const TRANSFER_COLUMNS: DataTableColumn<TransferRow>[] = [
+  {
+    key: "transferred_at",
+    label: "When",
+    cellClassName: "whitespace-nowrap text-xs",
+    sortValue: (row) => row.transferred_at,
+    sortType: "date",
+    render: (row) => formatDateTime(row.transferred_at),
+  },
+  {
+    key: "reference",
+    label: "Reference",
+    cardTitle: true,
+    cellClassName: "font-mono text-xs",
+    sortValue: (row) => row.reference,
+    sortType: "reference",
+    render: (row) => row.reference,
+  },
+  {
+    key: "item",
+    label: "Item",
+    render: (row) => row.item?.name ?? "—",
+  },
+  {
+    key: "from",
+    label: "From",
+    hideBelow: "md",
+    render: (row) => row.from ?? "—",
+  },
+  {
+    key: "to",
+    label: "To",
+    hideBelow: "md",
+    render: (row) => row.to ?? "—",
+  },
+  {
+    key: "quantity",
+    label: "Quantity",
+    align: "right",
+    sortValue: (row) => row.quantity,
+    sortType: "number",
+    render: (row) => formatQuantity(row.quantity, row.unit),
+  },
+  {
+    key: "atomic",
+    label: "Atomic",
+    render: (row) => <StatusPill label={row.atomic ? "Both posted" : "Incomplete"} tone={row.atomic ? "success" : "danger"} />,
+  },
+];
+
 export default function AdminStockOperationsPage() {
   const { user } = useAuth();
   const { success } = useToast();
@@ -87,14 +215,16 @@ export default function AdminStockOperationsPage() {
   const [movements, setMovements] = useState<StockMovementRow[]>([]);
   const [movementMeta, setMovementMeta] = useState<PageMeta | null>(null);
   const [movementPage, setMovementPage] = useState(1);
+  const [movementPageSize, setMovementPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [movementSort, setMovementSort] = useState<SortState>(null);
   const [filters, setFilters] = useState({ search: "", movement_type: "", location_id: "", from: "", to: "" });
   const [loadingMovements, setLoadingMovements] = useState(true);
 
-  const [transfers, setTransfers] = useState<
-    { reference: string; item: { sku: string; name: string } | null; from: string | null; to: string | null; quantity: string; unit: string | null; batch: string | null; actor: string | null; reason: string | null; transferred_at: string | null; atomic: boolean }[]
-  >([]);
+  const [transfers, setTransfers] = useState<TransferRow[]>([]);
   const [transferMeta, setTransferMeta] = useState<PageMeta | null>(null);
   const [transferPage, setTransferPage] = useState(1);
+  const [transferPageSize, setTransferPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [transferSort, setTransferSort] = useState<SortState>(null);
   const [loadingTransfers, setLoadingTransfers] = useState(false);
 
   const [error, setError] = useState("");
@@ -120,7 +250,8 @@ export default function AdminStockOperationsPage() {
       const response = await api.get<{ data: StockMovementRow[]; meta: PageMeta }>("/admin/inventory/movements", {
         params: {
           page: movementPage,
-          per_page: 25,
+          per_page: movementPageSize,
+          ...serverSortParams(movementSort),
           ...(filters.search ? { search: filters.search } : {}),
           ...(filters.movement_type ? { movement_type: filters.movement_type } : {}),
           ...(filters.location_id ? { location_id: filters.location_id } : {}),
@@ -135,13 +266,13 @@ export default function AdminStockOperationsPage() {
     } finally {
       setLoadingMovements(false);
     }
-  }, [movementPage, filters]);
+  }, [movementPage, movementPageSize, movementSort, filters]);
 
   const loadTransfers = useCallback(async () => {
     setLoadingTransfers(true);
     try {
-      const response = await api.get<{ data: typeof transfers; meta: PageMeta }>("/admin/inventory/transfers", {
-        params: { page: transferPage, per_page: 25 },
+      const response = await api.get<{ data: TransferRow[]; meta: PageMeta }>("/admin/inventory/transfers", {
+        params: { page: transferPage, per_page: transferPageSize, ...serverSortParams(transferSort) },
       });
       setTransfers(response.data.data);
       setTransferMeta(response.data.meta);
@@ -150,7 +281,7 @@ export default function AdminStockOperationsPage() {
     } finally {
       setLoadingTransfers(false);
     }
-  }, [transferPage]);
+  }, [transferPage, transferPageSize, transferSort]);
 
   useEffect(() => {
     void loadReference();
@@ -422,6 +553,8 @@ export default function AdminStockOperationsPage() {
         active={tab}
         onChange={(next) => {
           setTab(next);
+          setMovementPage(1);
+          setTransferPage(1);
           setFormError("");
           setLastResult("");
         }}
@@ -470,55 +603,36 @@ export default function AdminStockOperationsPage() {
                 </option>
               ))}
             </select>
-            <input type="date" className={inputClass} value={filters.from} onChange={(event) => setFilters({ ...filters, from: event.target.value })} />
-            <input type="date" className={inputClass} value={filters.to} onChange={(event) => setFilters({ ...filters, to: event.target.value })} />
+            <input type="date" className={inputClass} value={filters.from} onChange={(event) => { setMovementPage(1); setFilters({ ...filters, from: event.target.value }); }} aria-label="Occurred from" />
+            <input type="date" className={inputClass} value={filters.to} onChange={(event) => { setMovementPage(1); setFilters({ ...filters, to: event.target.value }); }} aria-label="Occurred to" />
           </div>
 
-          {loadingMovements ? (
-            <LoadingState />
-          ) : movements.length === 0 ? (
-            <EmptyState message="No stock movement matches these filters." />
-          ) : (
-            <>
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>When</Th>
-                    <Th>Reference</Th>
-                    <Th>Item</Th>
-                    <Th>Type</Th>
-                    <Th>Location</Th>
-                    <Th className="text-right">Quantity</Th>
-                    <Th>Batch</Th>
-                    <Th>By</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {movements.map((movement) => (
-                    <tr key={movement.id}>
-                      <Td className="whitespace-nowrap text-xs">{formatDateTime(movement.occurred_at)}</Td>
-                      <Td className="font-mono text-xs">{movement.reference}</Td>
-                      <Td>
-                        <span className="font-semibold">{movement.item?.name ?? "—"}</span>
-                        <span className="block text-xs text-[var(--color-text-secondary)]">{movement.item?.sku}</span>
-                      </Td>
-                      <Td>
-                        <StatusPill label={movement.movement_label} tone={directionTone(movement.direction)} />
-                      </Td>
-                      <Td>{movement.location ?? "—"}</Td>
-                      <Td className="text-right font-semibold">
-                        {directionSign(movement.direction)}
-                        {formatQuantity(movement.quantity, movement.unit)}
-                      </Td>
-                      <Td>{movement.batch ?? "—"}</Td>
-                      <Td className="text-xs">{movement.actor ?? "—"}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-              <Pager meta={movementMeta} onPage={setMovementPage} />
-            </>
-          )}
+          <DataTable
+            columns={MOVEMENT_COLUMNS}
+            rows={movements}
+            rowKey={(row) => row.id}
+            caption="Stock ledger movements"
+            density="compact"
+            loading={loadingMovements}
+            server={{
+              page: movementPage,
+              pageCount: movementMeta?.last_page ?? 1,
+              total: movementMeta?.total ?? 0,
+              pageSize: movementPageSize,
+              sort: movementSort,
+              onPage: setMovementPage,
+              onPageSizeChange: (size) => {
+                setMovementPageSize(size);
+                setMovementPage(1);
+              },
+              onSort: (next) => {
+                setMovementSort(next);
+                setMovementPage(1);
+              },
+              busy: loadingMovements,
+            }}
+            emptyLabel="No stock movement matches these filters."
+          />
         </Panel>
       )}
 
@@ -633,43 +747,32 @@ export default function AdminStockOperationsPage() {
 
           <Panel>
             <h2 className="mb-3 text-sm font-bold text-[var(--color-text)]">Recent transfers</h2>
-            {loadingTransfers ? (
-              <LoadingState />
-            ) : transfers.length === 0 ? (
-              <EmptyState message="No stock transfer has been recorded." />
-            ) : (
-              <>
-                <TableShell>
-                  <thead>
-                    <tr>
-                      <Th>When</Th>
-                      <Th>Reference</Th>
-                      <Th>Item</Th>
-                      <Th>From</Th>
-                      <Th>To</Th>
-                      <Th className="text-right">Quantity</Th>
-                      <Th>Atomic</Th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
-                    {transfers.map((transfer) => (
-                      <tr key={transfer.reference}>
-                        <Td className="whitespace-nowrap text-xs">{formatDateTime(transfer.transferred_at)}</Td>
-                        <Td className="font-mono text-xs">{transfer.reference}</Td>
-                        <Td>{transfer.item?.name ?? "—"}</Td>
-                        <Td>{transfer.from ?? "—"}</Td>
-                        <Td>{transfer.to ?? "—"}</Td>
-                        <Td className="text-right">{formatQuantity(transfer.quantity, transfer.unit)}</Td>
-                        <Td>
-                          <StatusPill label={transfer.atomic ? "Both posted" : "Incomplete"} tone={transfer.atomic ? "success" : "danger"} />
-                        </Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableShell>
-                <Pager meta={transferMeta} onPage={setTransferPage} />
-              </>
-            )}
+            <DataTable
+              columns={TRANSFER_COLUMNS}
+              rows={transfers}
+              rowKey={(row) => row.reference}
+              caption="Recent stock transfers"
+              density="compact"
+              loading={loadingTransfers}
+              server={{
+                page: transferPage,
+                pageCount: transferMeta?.last_page ?? 1,
+                total: transferMeta?.total ?? 0,
+                pageSize: transferPageSize,
+                sort: transferSort,
+                onPage: setTransferPage,
+                onPageSizeChange: (size) => {
+                  setTransferPageSize(size);
+                  setTransferPage(1);
+                },
+                onSort: (next) => {
+                  setTransferSort(next);
+                  setTransferPage(1);
+                },
+                busy: loadingTransfers,
+              }}
+              emptyLabel="No stock transfer has been recorded."
+            />
           </Panel>
         </div>
       )}

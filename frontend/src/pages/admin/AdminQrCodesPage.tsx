@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import {
   QrCode,
@@ -23,7 +23,7 @@ import type { TableQrCode, PaginationMeta, QrGenerateResult } from "@/types/api"
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { useRestaurantName } from "@/hooks/useRestaurantName";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 
 function formatDate(str?: string | null) {
   if (!str) return "—";
@@ -43,7 +43,8 @@ export default function AdminQrCodesPage() {
   const tableParam = searchParams.get("table");
 
   const [qrCodes, setQrCodes] = useState<TableQrCode[]>([]);
-  const [meta, setMeta] = useState<PaginationMeta>({ current_page: 1, last_page: 1, per_page: 15, total: 0 });
+  const [meta, setMeta] = useState<PaginationMeta>({ current_page: 1, last_page: 1, per_page: DEFAULT_PAGE_SIZE, total: 0 });
+  const [stats, setStats] = useState({ total: 0, active: 0, revoked: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,6 +53,7 @@ export default function AdminQrCodesPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "revoked">("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
 
   // Action states
   const [regeneratingItem, setRegeneratingItem] = useState<TableQrCode | null>(null);
@@ -71,17 +73,18 @@ export default function AdminQrCodesPage() {
     setLoading(true);
     setError(null);
     try {
-      const params: Record<string, string | number> = { page, per_page: pageSize };
+      const params: Record<string, string | number> = { page, per_page: pageSize, ...serverSortParams(sort) };
       if (search) params.search = search;
       if (statusFilter !== "all") {
         params.is_active = statusFilter === "active" ? 1 : 0;
       }
 
-      const resp = await cachedGet<{ success: boolean; data: TableQrCode[]; meta?: PaginationMeta }>("/admin/tables/qr", 15_000, { params });
+      const resp = await cachedGet<{ success: boolean; data: TableQrCode[]; meta?: PaginationMeta; stats?: typeof stats }>("/admin/tables/qr", 15_000, { params });
       const d = resp.data;
       if (d?.success) {
         setQrCodes(Array.isArray(d.data) ? d.data : []);
         if (d.meta) setMeta(d.meta);
+        if (d.stats) setStats(d.stats);
       } else {
         setError("Failed to load QR code records.");
       }
@@ -90,24 +93,12 @@ export default function AdminQrCodesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, search, statusFilter]);
+  }, [page, pageSize, sort, search, statusFilter]);
 
   useEffect(() => {
     document.title = `QR Codes | ${restaurantName} Admin`;
     fetchQrCodes();
   }, [fetchQrCodes, restaurantName]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [search, statusFilter]);
-
-  // Derived stats from loaded data / total
-  const stats = useMemo(() => {
-    const total = meta.total || qrCodes.length;
-    const active = qrCodes.filter((q) => q.is_active).length;
-    const revoked = qrCodes.filter((q) => !q.is_active).length;
-    return { total, active, revoked };
-  }, [meta.total, qrCodes]);
 
   // Regenerate handler
   const handleRegenerate = async () => {
@@ -189,6 +180,11 @@ export default function AdminQrCodesPage() {
     setPage(1);
   };
 
+  const handleSortChange = (next: SortState) => {
+    setSort(next);
+    setPage(1);
+  };
+
   const openPreview = (item: TableQrCode) => {
     setPreviewModal({
       tableNumber: item.table?.table_number || String(item.restaurant_table_id),
@@ -197,11 +193,12 @@ export default function AdminQrCodesPage() {
     });
   };
 
-  // The API paginates and orders the records, so no header claims a sort it cannot do.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<TableQrCode>[] = [
     {
       key: "table",
       label: "Table #",
+      sortValue: (item) => item.table?.table_number,
       cardTitle: true,
       render: (item) => (
         <span className="font-bold text-[var(--color-text)]">
@@ -212,6 +209,7 @@ export default function AdminQrCodesPage() {
     {
       key: "capacity",
       label: "Capacity",
+      sortValue: (item) => item.table?.capacity,
       hideBelow: "md",
       render: (item) => (
         <span className="text-[var(--color-text-secondary)]">
@@ -222,6 +220,7 @@ export default function AdminQrCodesPage() {
     {
       key: "status",
       label: "QR Status",
+      sortValue: (item) => Number(item.is_active),
       render: (item) => (
         <span
           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
@@ -238,11 +237,13 @@ export default function AdminQrCodesPage() {
     {
       key: "generated_at",
       label: "Generated At",
+      sortValue: (item) => item.created_at,
       render: (item) => <span className="text-xs text-[var(--color-text-secondary)]">{formatDate(item.created_at)}</span>,
     },
     {
       key: "revoked_at",
       label: "Revoked At",
+      sortValue: (item) => item.revoked_at,
       hideBelow: "lg",
       render: (item) => <span className="text-xs text-[var(--color-text-secondary)]">{formatDate(item.revoked_at)}</span>,
     },
@@ -268,7 +269,7 @@ export default function AdminQrCodesPage() {
             <button
               type="button"
               onClick={() => setRegeneratingItem(item)}
-              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--brand-gold)] transition-colors hover:bg-[var(--color-surface-secondary)]"
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--color-accent)] transition-colors hover:bg-[var(--color-surface-secondary)]"
               aria-label={`Regenerate the QR code for table ${item.table?.table_number ?? item.restaurant_table_id}`}
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -394,13 +395,13 @@ export default function AdminQrCodesPage() {
             type="text"
             placeholder="Search by table number…"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm text-[var(--color-text)] placeholder-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/40"
           />
         </div>
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as "all" | "active" | "revoked")}
+          onChange={(e) => { setStatusFilter(e.target.value as "all" | "active" | "revoked"); setPage(1); }}
           className="px-3 py-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]/40"
         >
           <option value="all">All QR Status</option>
@@ -437,10 +438,10 @@ export default function AdminQrCodesPage() {
           pageCount: meta.last_page,
           total: meta.total,
           pageSize,
-          sort: null,
+          sort,
           onPage: setPage,
           onPageSizeChange: handlePageSizeChange,
-          onSort: () => undefined,
+          onSort: handleSortChange,
           busy: loading,
         }}
       />

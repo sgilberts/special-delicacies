@@ -10,13 +10,12 @@ import {
   Panel,
   StatCard,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   buttonSecondary,
 } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import { Metric, PeriodControls, WarningsPanel, periodParams, type PeriodState } from "@/components/intelligence/IntelligenceUi";
-import { formatMoney, formatPercent, type MenuPlanningResult } from "@/lib/intelligence";
+import { formatMoney, formatPercent, type MenuPlanningItem, type MenuPlanningResult } from "@/lib/intelligence";
 
 // Phase 27 — menu planning insight. Demand, margin and constraint signals from
 // recorded sales and recipe costs. No menu item or price is changed here.
@@ -45,6 +44,100 @@ export default function AdminMenuPlanningPage() {
   }, [load]);
 
   const weekday = Object.entries(data?.insights.weekday_demand ?? {});
+
+  // The item list arrives complete in one response, so the shared table sorts and pages it.
+  const itemColumns: DataTableColumn<MenuPlanningItem>[] = [
+    {
+      key: "item",
+      label: "Menu item",
+      cardTitle: true,
+      sortValue: (item) => item.name,
+      sortType: "text",
+      render: (item) => (
+        <>
+          <span className="font-medium">{item.name}</span>
+          <span className="block text-[11px] text-[var(--color-text-secondary)]">
+            {item.category ?? "Uncategorised"}
+            {item.recipe_reference ? ` · ${item.recipe_reference}` : " · no approved recipe"}
+          </span>
+          {item.allergens && item.allergens.length > 0 && (
+            <span className="mt-1 block text-[11px] text-[var(--color-text-secondary)]">
+              Allergens: {item.allergens.join(", ")}
+              {item.allergens_verified ? "" : " (unverified)"}
+            </span>
+          )}
+          {item.ingredient_constraints.length > 0 && (
+            <span className="mt-1 block text-[11px] text-amber-700 dark:text-amber-300">
+              Constrained: {item.ingredient_constraints.map((constraint) => constraint.name).join(", ")}
+            </span>
+          )}
+        </>
+      ),
+    },
+    {
+      key: "sold",
+      label: "Sold",
+      align: "right",
+      sortValue: (item) => item.quantity_sold,
+      sortType: "number",
+      render: (item) => <span className="tabular-nums">{item.quantity_sold}</span>,
+    },
+    {
+      key: "revenue",
+      label: "Revenue",
+      align: "right",
+      sortValue: (item) => item.revenue,
+      sortType: "currency",
+      render: (item) => <span className="tabular-nums">{formatMoney(item.revenue)}</span>,
+    },
+    {
+      key: "price",
+      label: "Price",
+      align: "right",
+      sortValue: (item) => item.menu_price,
+      sortType: "currency",
+      render: (item) => <span className="tabular-nums">{formatMoney(item.menu_price)}</span>,
+    },
+    {
+      key: "cost_per_portion",
+      label: "Cost per portion",
+      align: "right",
+      sortValue: (item) => item.cost?.cost_per_portion ?? null,
+      sortType: "currency",
+      render: (item) =>
+        item.cost?.cost_per_portion ? (
+          <span className="tabular-nums">{formatMoney(item.cost.cost_per_portion)}</span>
+        ) : (
+          <span className="text-[var(--color-text-secondary)]">Cost incomplete</span>
+        ),
+    },
+    {
+      key: "margin",
+      label: "Margin",
+      align: "right",
+      sortValue: (item) => item.cost?.margin_amount ?? null,
+      sortType: "currency",
+      render: (item) =>
+        item.cost?.margin_amount ? (
+          <>
+            <span className="tabular-nums">{formatMoney(item.cost.margin_amount)}</span>
+            <span className="block text-[11px] text-[var(--color-text-secondary)]">{formatPercent(item.cost.margin_percentage)}</span>
+          </>
+        ) : (
+          "—"
+        ),
+    },
+    {
+      key: "food_cost",
+      label: "Food cost",
+      align: "right",
+      sortValue: (item) => item.cost?.food_cost_percentage ?? null,
+      sortType: "number",
+      render: (item) => (
+        <span className="tabular-nums">{item.cost?.food_cost_percentage ? formatPercent(item.cost.food_cost_percentage) : "—"}</span>
+      ),
+    },
+  ];
 
   return (
     <div>
@@ -76,61 +169,14 @@ export default function AdminMenuPlanningPage() {
 
           <Panel className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">Item performance</h2>
-            {data.items.length === 0 ? (
-              <EmptyState message="No menu sales are recorded for this period." />
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Menu item</Th>
-                    <Th>Sold</Th>
-                    <Th>Revenue</Th>
-                    <Th>Price</Th>
-                    <Th>Cost per portion</Th>
-                    <Th>Margin</Th>
-                    <Th>Food cost</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {data.items.map((item) => (
-                    <tr key={item.menu_item_id}>
-                      <Td>
-                        <span className="font-medium">{item.name}</span>
-                        <span className="block text-[11px] text-[var(--color-text-secondary)]">
-                          {item.category ?? "Uncategorised"}
-                          {item.recipe_reference ? ` · ${item.recipe_reference}` : " · no approved recipe"}
-                        </span>
-                        {item.allergens && item.allergens.length > 0 && (
-                          <span className="mt-1 block text-[11px] text-[var(--color-text-secondary)]">
-                            Allergens: {item.allergens.join(", ")}{item.allergens_verified ? "" : " (unverified)"}
-                          </span>
-                        )}
-                        {item.ingredient_constraints.length > 0 && (
-                          <span className="mt-1 block text-[11px] text-amber-700 dark:text-amber-300">
-                            Constrained: {item.ingredient_constraints.map((constraint) => constraint.name).join(", ")}
-                          </span>
-                        )}
-                      </Td>
-                      <Td>{item.quantity_sold}</Td>
-                      <Td>{formatMoney(item.revenue)}</Td>
-                      <Td>{formatMoney(item.menu_price)}</Td>
-                      <Td>{item.cost?.cost_per_portion ? formatMoney(item.cost.cost_per_portion) : "Cost incomplete"}</Td>
-                      <Td>
-                        {item.cost?.margin_amount ? (
-                          <>
-                            {formatMoney(item.cost.margin_amount)}
-                            <span className="block text-[11px] text-[var(--color-text-secondary)]">{formatPercent(item.cost.margin_percentage)}</span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </Td>
-                      <Td>{item.cost?.food_cost_percentage ? formatPercent(item.cost.food_cost_percentage) : "—"}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
+            <DataTable
+              columns={itemColumns}
+              rows={data.items}
+              rowKey={(item) => item.menu_item_id}
+              caption="Menu item performance"
+              emptyLabel="No menu sales are recorded for this period."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
 
           <div className="mb-4 grid gap-4 lg:grid-cols-2">

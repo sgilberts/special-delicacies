@@ -17,8 +17,13 @@ class BlockedDeviceController extends SecurityAdminController
     public function index(Request $request): JsonResponse
     {
         $query = AccountBlockedDevice::query()
-            ->with(['account', 'device'])
-            ->orderByDesc('blocked_at');
+            ->with(['account', 'device']);
+
+        $this->applySort($query, $request, [
+            'blocked_at' => 'blocked_at',
+            // Active blocks have no lift date, so ascending lists them first.
+            'status' => 'unblocked_at',
+        ], 'blocked_at');
 
         $this->applyAudience($query, $request);
 

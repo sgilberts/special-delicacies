@@ -14,13 +14,25 @@ use Illuminate\Support\Facades\DB;
  */
 class ReservationReportService extends BaseReportService
 {
+    /** On-screen sort key => column or select alias. */
+    public const SORTS = [
+        'reference' => 'r.reference',
+        'status' => 'r.status',
+        'resource_mode' => 'r.resource_mode',
+        'party_size' => 'r.party_size',
+        'starts_at' => 'r.starts_at',
+        'payment_status' => 'r.payment_status',
+    ];
+
     /**
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
     public function build(ReportPeriod $period, array $filters, int $page, int $perPage, bool $includeFinancial): array
     {
-        $paginated = $this->paginated($this->query($period, $filters), $page, $perPage);
+        // Ordering by price would reveal it, so it needs the same access as the figure.
+        $sorts = $includeFinancial ? self::SORTS + ['price_total' => 'r.price_total'] : self::SORTS;
+        $paginated = $this->paginated($this->sorted($this->query($period, $filters), $filters, $sorts, 'r.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),

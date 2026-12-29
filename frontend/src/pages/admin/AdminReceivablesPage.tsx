@@ -5,7 +5,7 @@ import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   Definitions,
   ErrorBanner,
@@ -16,9 +16,6 @@ import {
   PageHeader,
   Panel,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   apiMessage,
   buttonPrimary,
   buttonSecondary,
@@ -38,6 +35,50 @@ const STATUS_OPTIONS = [
   { value: "all", label: "All invoices" },
 ];
 
+type Allocation = ReceivableDetail["allocations"][number];
+
+const ALLOCATION_COLUMNS: DataTableColumn<Allocation>[] = [
+  {
+    key: "operation_reference",
+    label: "Operation",
+    cardTitle: true,
+    cellClassName: "font-mono text-xs",
+    sortValue: (row) => row.operation_reference ?? `#${row.id}`,
+    sortType: "reference",
+    render: (row) => row.operation_reference ?? `#${row.id}`,
+  },
+  {
+    key: "amount",
+    label: "Amount",
+    align: "right",
+    sortValue: (row) => row.amount,
+    sortType: "currency",
+    render: (row) => formatMoney(row.amount, row.currency),
+  },
+  {
+    key: "allocated_at",
+    label: "Allocated",
+    sortValue: (row) => row.allocated_at,
+    sortType: "date",
+    render: (row) => formatDate(row.allocated_at),
+  },
+  {
+    key: "allocated_by",
+    label: "By",
+    hideBelow: "sm",
+    sortValue: (row) => row.allocated_by,
+    sortType: "text",
+    render: (row) => row.allocated_by ?? "—",
+  },
+  {
+    key: "state",
+    label: "State",
+    sortValue: (row) => row.reversed ? "Reversed" : "Active",
+    sortType: "status",
+    render: (row) => <StatusPill label={row.reversed ? "Reversed" : "Active"} tone={row.reversed ? "danger" : "success"} />,
+  },
+];
+
 export default function AdminReceivablesPage() {
   const { user } = useAuth();
   const { error: toastError } = useToast();
@@ -49,6 +90,7 @@ export default function AdminReceivablesPage() {
   const [meta, setMeta] = useState<FinanceMeta | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [status, setStatus] = useState("open");
   const [search, setSearch] = useState("");
   const [from, setFrom] = useState("");
@@ -67,7 +109,7 @@ export default function AdminReceivablesPage() {
     try {
       const [summaryResponse, listResponse] = await Promise.all([
         financeApi.receivables.summary({}),
-        financeApi.receivables.list({ ...filters, page, per_page: pageSize }),
+        financeApi.receivables.list({ ...filters, page, per_page: pageSize, ...serverSortParams(sort) }),
       ]);
       setSummary(summaryResponse.data.data ?? null);
       setRows(listResponse.data.data ?? []);
@@ -78,7 +120,7 @@ export default function AdminReceivablesPage() {
       setLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, status, search, from, to]);
+  }, [page, pageSize, status, search, from, to, sort]);
 
   useEffect(() => {
     void load();
@@ -101,31 +143,38 @@ export default function AdminReceivablesPage() {
     setPage(1);
   };
 
-  // The receivables endpoint paginates on the server and takes no sort
-  // parameter, so the shared table keeps the server pager and no sortable
-  // headers. Every balance stays visible on phones; only the dates are hidden.
+  // The receivables endpoint paginates and sorts on the server; each sortable key
+  // is one it whitelists. Every balance stays visible on phones; only the dates are hidden.
   const columns: DataTableColumn<ReceivableInvoice>[] = [
     {
-      key: "invoice",
+      key: "document_number",
       label: "Invoice",
       cardTitle: true,
+      sortValue: (invoice) => invoice.document_number,
+      sortType: "reference",
       render: (invoice) => <span className="font-mono text-xs">{invoice.document_number}</span>,
     },
     {
       key: "payer",
       label: "Payer",
+      sortValue: (invoice) => invoice.payer,
+      sortType: "text",
       render: (invoice) => invoice.payer ?? "—",
     },
     {
-      key: "issued",
+      key: "issue_date",
       label: "Issued",
       hideBelow: "md",
+      sortValue: (invoice) => invoice.issue_date,
+      sortType: "date",
       render: (invoice) => formatDate(invoice.issue_date),
     },
     {
-      key: "due",
+      key: "due_date",
       label: "Due",
       hideBelow: "md",
+      sortValue: (invoice) => invoice.due_date,
+      sortType: "date",
       render: (invoice) => (
         <>
           {formatDate(invoice.due_date)}
@@ -136,34 +185,44 @@ export default function AdminReceivablesPage() {
       ),
     },
     {
-      key: "total",
+      key: "invoice_total",
       label: "Total",
       align: "right",
+      sortValue: (invoice) => invoice.invoice_total,
+      sortType: "currency",
       render: (invoice) => <span className="tabular-nums">{formatMoney(invoice.invoice_total, invoice.currency)}</span>,
     },
     {
-      key: "allocated",
+      key: "allocated_amount",
       label: "Allocated",
       align: "right",
+      sortValue: (invoice) => invoice.allocated_amount,
+      sortType: "currency",
       render: (invoice) => <span className="tabular-nums">{formatMoney(invoice.allocated_amount, invoice.currency)}</span>,
     },
     {
-      key: "credit",
+      key: "credit_applied_amount",
       label: "Credit",
       align: "right",
+      sortValue: (invoice) => invoice.credit_applied_amount,
+      sortType: "currency",
       render: (invoice) => <span className="tabular-nums">{formatMoney(invoice.credit_applied_amount, invoice.currency)}</span>,
     },
     {
-      key: "outstanding",
+      key: "outstanding_balance",
       label: "Outstanding",
       align: "right",
+      sortValue: (invoice) => invoice.outstanding_balance,
+      sortType: "currency",
       render: (invoice) => (
         <span className="font-semibold tabular-nums">{formatMoney(invoice.outstanding_balance, invoice.currency)}</span>
       ),
     },
     {
-      key: "state",
+      key: "payment_state",
       label: "State",
+      sortValue: (invoice) => invoice.payment_state,
+      sortType: "status",
       render: (invoice) => <StatusPill label={humanize(invoice.payment_state)} tone={statusTone(invoice.payment_state)} />,
     },
     {
@@ -280,10 +339,10 @@ export default function AdminReceivablesPage() {
             pageCount: meta?.last_page ?? 1,
             total: meta?.total ?? 0,
             pageSize,
-            sort: null,
+            sort,
             onPage: setPage,
             onPageSizeChange: handlePageSizeChange,
-            onSort: () => undefined,
+            onSort: (next) => { setSort(next); setPage(1); },
             busy: loading,
           }}
         />
@@ -315,34 +374,14 @@ export default function AdminReceivablesPage() {
 
             <div>
               <h3 className="text-sm font-semibold text-[var(--color-text)]">Payment allocations</h3>
-              {detail.allocations.length === 0 ? (
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">No allocations recorded against this invoice.</p>
-              ) : (
-                <TableShell>
-                  <thead>
-                    <tr>
-                      <Th>Operation</Th>
-                      <Th className="text-right">Amount</Th>
-                      <Th>Allocated</Th>
-                      <Th className="hidden sm:table-cell">By</Th>
-                      <Th>State</Th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.allocations.map((allocation) => (
-                      <tr key={allocation.id}>
-                        <Td><span className="font-mono text-xs">{allocation.operation_reference ?? `#${allocation.id}`}</span></Td>
-                        <Td className="text-right">{formatMoney(allocation.amount, allocation.currency)}</Td>
-                        <Td>{formatDate(allocation.allocated_at)}</Td>
-                        <Td className="hidden sm:table-cell">{allocation.allocated_by ?? "—"}</Td>
-                        <Td>
-                          <StatusPill label={allocation.reversed ? "Reversed" : "Active"} tone={allocation.reversed ? "danger" : "success"} />
-                        </Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableShell>
-              )}
+              <DataTable
+                columns={ALLOCATION_COLUMNS}
+                rows={detail.allocations}
+                rowKey={(row) => row.id}
+                caption="Payment allocations"
+                density="compact"
+                emptyLabel="No allocations recorded against this invoice."
+              />
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

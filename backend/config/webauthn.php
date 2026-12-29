@@ -40,7 +40,7 @@ return [
     */
 
     'rp_id' => (string) (env('WEBAUTHN_RP_ID') ?: $originHost($appUrl)),
-    'rp_name' => (string) env('WEBAUTHN_RP_NAME', env('APP_NAME', 'Special Delicacies')),
+    'rp_name' => env('WEBAUTHN_RP_NAME'),
 
     /*
     |--------------------------------------------------------------------------

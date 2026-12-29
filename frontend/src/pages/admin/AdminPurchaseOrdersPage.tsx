@@ -6,7 +6,7 @@ import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   PURCHASE_ORDER_STATUSES,
   apiMessage,
@@ -19,6 +19,7 @@ import {
   type Paged,
   type PageMeta,
   type PurchaseOrderDetail,
+  type PurchaseOrderLine,
   type PurchaseOrderRow,
   type StockItemSelection,
   type StockLocation,
@@ -32,9 +33,6 @@ import {
   PageHeader,
   Panel,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   buttonDanger,
   buttonPrimary,
   buttonSecondary,
@@ -78,6 +76,7 @@ export default function AdminPurchaseOrdersPage() {
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -112,6 +111,7 @@ export default function AdminPurchaseOrdersPage() {
         params: {
           page,
           per_page: pageSize,
+          ...serverSortParams(sort),
           ...(statusFilter ? { status: statusFilter } : {}),
           ...(supplierFilter ? { supplier_id: supplierFilter } : {}),
           ...(search ? { search } : {}),
@@ -124,7 +124,7 @@ export default function AdminPurchaseOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, statusFilter, supplierFilter, search]);
+  }, [page, pageSize, sort, statusFilter, supplierFilter, search]);
 
   useEffect(() => {
     void load();
@@ -286,13 +286,19 @@ export default function AdminPurchaseOrdersPage() {
     setPage(1);
   };
 
-  // The API owns paging for this register and accepts no sort parameter, so the
-  // shared table keeps the server pager and offers no sortable headers.
+  const handleSortChange = (next: SortState) => {
+    setSort(next);
+    setPage(1);
+  };
+
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<PurchaseOrderRow>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
+      sortValue: (row) => row.reference,
+      sortType: "reference",
       render: (row) => <span className="font-mono text-xs">{row.reference}</span>,
     },
     {
@@ -303,12 +309,16 @@ export default function AdminPurchaseOrdersPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (row) => row.status,
+      sortType: "status",
       render: (row) => <StatusPill label={row.status_label ?? humanize(row.status)} tone={statusTone(row.status)} />,
     },
     {
       key: "total",
       label: "Total",
       align: "right",
+      sortValue: (row) => row.total_amount,
+      sortType: "currency",
       render: (row) => <span className="tabular-nums">{formatMoney(row.total_amount, row.currency)}</span>,
     },
     {
@@ -325,6 +335,8 @@ export default function AdminPurchaseOrdersPage() {
       key: "expected",
       label: "Expected",
       hideBelow: "md",
+      sortValue: (row) => row.expected_delivery_date,
+      sortType: "date",
       render: (row) => <span className="text-xs">{formatDate(row.expected_delivery_date)}</span>,
     },
     {
@@ -338,6 +350,63 @@ export default function AdminPurchaseOrdersPage() {
           </button>
         </Tooltip>
       ),
+    },
+  ];
+
+  const lineColumns: DataTableColumn<PurchaseOrderLine>[] = [
+    {
+      key: "item",
+      label: "Item",
+      cardTitle: true,
+      sortValue: (row) => row.item,
+      sortType: "text",
+      render: (row) => (
+        <>
+          <span className="font-semibold">{row.item ?? "—"}</span>
+          <span className="block text-xs text-[var(--color-text-secondary)]">{row.sku}</span>
+        </>
+      ),
+    },
+    {
+      key: "quantity",
+      label: "Ordered",
+      align: "right",
+      sortValue: (row) => row.quantity,
+      sortType: "number",
+      render: (row) => formatQuantity(row.quantity, row.unit),
+    },
+    {
+      key: "received_quantity",
+      label: "Received",
+      align: "right",
+      sortValue: (row) => row.received_quantity,
+      sortType: "number",
+      render: (row) => formatQuantity(row.received_quantity, row.unit),
+    },
+    {
+      key: "remaining_quantity",
+      label: "Remaining",
+      align: "right",
+      cellClassName: "font-semibold",
+      sortValue: (row) => row.remaining_quantity,
+      sortType: "number",
+      render: (row) => formatQuantity(row.remaining_quantity, row.unit),
+    },
+    {
+      key: "unit_price",
+      label: "Unit price",
+      align: "right",
+      sortValue: (row) => row.unit_price,
+      sortType: "currency",
+      render: (row) => formatMoney(row.unit_price, detail?.currency),
+    },
+    {
+      key: "line_total",
+      label: "Line total",
+      align: "right",
+      sortValue: (row) => row.line_total,
+      sortType: "currency",
+      render: (row) => formatMoney(row.line_total, detail?.currency),
     },
   ];
 
@@ -423,10 +492,10 @@ export default function AdminPurchaseOrdersPage() {
             pageCount: meta?.last_page ?? 1,
             total: meta?.total ?? 0,
             pageSize,
-            sort: null,
+            sort,
             onPage: setPage,
             onPageSizeChange: handlePageSizeChange,
-            onSort: () => undefined,
+            onSort: handleSortChange,
             busy: loading,
           }}
         />
@@ -584,33 +653,15 @@ export default function AdminPurchaseOrdersPage() {
             </div>
           </div>
 
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Item</Th>
-                <Th className="text-right">Ordered</Th>
-                <Th className="text-right">Received</Th>
-                <Th className="text-right">Remaining</Th>
-                <Th className="text-right">Unit price</Th>
-                <Th className="text-right">Line total</Th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
-              {detail.lines.map((line) => (
-                <tr key={line.id}>
-                  <Td>
-                    <span className="font-semibold">{line.item ?? "—"}</span>
-                    <span className="block text-xs text-[var(--color-text-secondary)]">{line.sku}</span>
-                  </Td>
-                  <Td className="text-right">{formatQuantity(line.quantity, line.unit)}</Td>
-                  <Td className="text-right">{formatQuantity(line.received_quantity, line.unit)}</Td>
-                  <Td className="text-right font-semibold">{formatQuantity(line.remaining_quantity, line.unit)}</Td>
-                  <Td className="text-right">{formatMoney(line.unit_price, detail.currency)}</Td>
-                  <Td className="text-right">{formatMoney(line.line_total, detail.currency)}</Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
+          <DataTable
+            key={detail.id}
+            columns={lineColumns}
+            rows={detail.lines}
+            rowKey={(line, index) => line.id ?? index}
+            caption="Purchase order lines"
+            density="compact"
+            emptyLabel="This order has no lines."
+          />
 
           {canManage && detail.status !== "cancelled" && detail.status !== "fully_received" && (
             <div className="mt-4">

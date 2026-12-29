@@ -9,7 +9,7 @@ import {
   ErrorBanner, Modal, PageHeader, Panel, StatCard, StatusPill,
   buttonPrimary, buttonSecondary, inputClass,
 } from "@/components/inventory/InventoryUi";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import { formatCedis } from "@/lib/hospitality";
 import { financialTone } from "@/lib/serviceFinancials";
 import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
@@ -73,6 +73,7 @@ export default function AdminReservationsPage() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [action, setAction] = useState<{ reservation: ReservationRecord; kind: "decline" | "cancel" } | null>(null);
   const [reason, setReason] = useState("");
@@ -97,7 +98,7 @@ export default function AdminReservationsPage() {
     setLoading(true);
     setError("");
     try {
-      const params: Record<string, string | number> = { page, per_page: pageSize };
+      const params: Record<string, string | number> = { page, per_page: pageSize, ...serverSortParams(sort) };
       if (statusFilter !== "all") params.status = statusFilter;
       if (search.trim()) params.search = search.trim();
       const res = await api.get<{ data: ReservationRecord[]; meta: typeof meta; stats?: StatsPayload }>("/admin/reservations", { params });
@@ -109,7 +110,7 @@ export default function AdminReservationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, statusFilter, search]);
+  }, [page, pageSize, sort, statusFilter, search]);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -198,13 +199,14 @@ export default function AdminReservationsPage() {
     }
   }
 
-  // The reservations API does not accept a sort parameter, so no header claims
-  // a sort the backend would not perform.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<ReservationRecord>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
+      sortValue: (reservation) => reservation.reference,
+      sortType: "reference",
       render: (reservation) => (
         <span data-focus-record={reservation.id} className="font-mono text-xs font-bold">{reservation.reference}</span>
       ),
@@ -212,6 +214,8 @@ export default function AdminReservationsPage() {
     {
       key: "guest",
       label: "Guest",
+      sortValue: (reservation) => reservation.contact.name,
+      sortType: "text",
       render: (reservation) => (
         <>
           <p className="font-semibold">{reservation.contact.name}</p>
@@ -234,6 +238,8 @@ export default function AdminReservationsPage() {
     {
       key: "time",
       label: "Time",
+      sortValue: (reservation) => reservation.starts_at,
+      sortType: "date",
       render: (reservation) => (
         <span className="whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
           {new Date(reservation.starts_at).toLocaleString()}
@@ -243,6 +249,8 @@ export default function AdminReservationsPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (reservation) => reservation.status,
+      sortType: "status",
       render: (reservation) => (
         <div>
           <StatusPill label={reservation.status_label} tone={toneFor(reservation.status)} />
@@ -351,10 +359,10 @@ export default function AdminReservationsPage() {
           pageCount: Math.max(1, meta?.last_page ?? 1),
           total: meta?.total ?? rows.length,
           pageSize,
-          sort: null,
+          sort,
           onPage: setPage,
           onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-          onSort: () => undefined,
+          onSort: (next) => { setSort(next); setPage(1); },
           busy: loading,
         }}
       />

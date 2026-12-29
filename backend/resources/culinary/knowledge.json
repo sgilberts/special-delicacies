@@ -1,7 +1,7 @@
 {
   "version": 1,
   "updated_at": "2026-02-01",
-  "note": "Curated offline culinary reference for Special Delicacies. Entries are working kitchen guidance, not published recipes; quantities, allergens and nutrition are estimates that the kitchen must verify before service.",
+  "note": "Curated offline culinary reference for the restaurant kitchen. Entries are working kitchen guidance, not published recipes; quantities, allergens and nutrition are estimates that the kitchen must verify before service.",
   "recipes": [
     {
       "id": "gh-smoky-jollof",
@@ -64,7 +64,7 @@
       ],
       "verification": "Kitchen verification required: portion weights, allergen labels and the base-catch timing for your pot.",
       "keywords": ["jollof", "rice", "party", "ghanaian", "smoky", "one pot"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "gh-banku-tilapia",
@@ -124,7 +124,7 @@
       ],
       "verification": "Kitchen verification required: banku fermentation level, fish weight and grill timing.",
       "keywords": ["banku", "tilapia", "fish", "pepper sauce", "ghanaian", "grill"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "gh-waakye",
@@ -183,7 +183,7 @@
       ],
       "verification": "Kitchen verification required: bean soaking time and the shito supplier's allergen declaration.",
       "keywords": ["waakye", "rice and beans", "shito", "kelewele", "ghanaian", "breakfast"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "gh-groundnut-soup",
@@ -242,7 +242,7 @@
       ],
       "verification": "Kitchen verification required: allergen controls for peanut and the soup's holding temperature.",
       "keywords": ["groundnut", "peanut", "soup", "rice balls", "ghanaian", "nketenkete"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "gh-kontomire-stew",
@@ -298,7 +298,7 @@
       ],
       "verification": "Kitchen verification required: leaf availability and the crayfish allergen declaration.",
       "keywords": ["kontomire", "cocoyam", "stew", "yam", "ghanaian", "vegetarian"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "cn-ginger-spring-onion-chicken",
@@ -357,7 +357,7 @@
       ],
       "verification": "Kitchen verification required: sauce labels for soy, wheat and mollusc.",
       "keywords": ["chinese", "stir fry", "chicken", "ginger", "spring onion", "wok"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "cn-vegetable-fried-rice",
@@ -416,7 +416,7 @@
       ],
       "verification": "Kitchen verification required: rice cooling records and allergen labels.",
       "keywords": ["chinese", "fried rice", "vegetable", "vegetarian", "egg"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "it-penne-pomodoro",
@@ -472,7 +472,7 @@
       ],
       "verification": "Kitchen verification required: pasta supplier's allergen statement and cheese rennet status.",
       "keywords": ["italian", "pasta", "tomato", "vegetarian", "penne", "basil"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "it-chicken-cacciatore",
@@ -530,7 +530,7 @@
       ],
       "verification": "Kitchen verification required: chicken core temperature (75°C) before service.",
       "keywords": ["italian", "chicken", "braise", "cacciatore", "tomato", "peppers"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "ct-lemon-herb-chicken",
@@ -586,7 +586,7 @@
       ],
       "verification": "Kitchen verification required: core temperature records and carving portions.",
       "keywords": ["continental", "roast chicken", "lemon", "herb", "dinner", "oven"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     },
     {
       "id": "af-chickpea-coconut-curry",
@@ -644,7 +644,7 @@
       ],
       "verification": "Kitchen verification required: curry powder allergen statement and vegan stock.",
       "keywords": ["vegan", "vegetarian", "chickpea", "coconut", "curry", "gluten free", "fusion"],
-      "sources": [{ "type": "internal_knowledge_base", "label": "Special Delicacies offline culinary reference" }]
+      "sources": [{ "type": "internal_knowledge_base", "label": "Offline culinary reference" }]
     }
   ]
 }

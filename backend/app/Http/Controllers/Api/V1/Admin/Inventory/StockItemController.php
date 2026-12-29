@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin\Inventory;
 
 use App\Exceptions\InventoryRuleException;
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\StockItem;
 use App\Models\StockLocation;
@@ -24,6 +25,8 @@ use Illuminate\Validation\Rule;
  */
 class StockItemController extends Controller
 {
+    use SortsListings;
+
     public function __construct(private readonly AuditService $audit) {}
 
     public function index(Request $request): JsonResponse
@@ -50,7 +53,14 @@ class StockItemController extends Controller
             $query->where('is_active', $request->query('status') === 'active');
         }
 
-        $page = $query->orderBy('name')->paginate(max(1, min($request->integer('per_page', 25), 100)));
+        $this->applySort($query, $request, [
+            'sku' => 'sku',
+            'item' => 'name',
+            'minimum' => 'minimum_stock_quantity',
+            'status' => 'is_active',
+        ], 'name', 'asc');
+
+        $page = $query->paginate(max(1, min($request->integer('per_page', 25), 100)));
 
         return response()->json([
             'success' => true,

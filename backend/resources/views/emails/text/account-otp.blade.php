@@ -1,4 +1,4 @@
-@php($brandName = $brand['name'] ?? 'Special Delicacies')
+@php($brandName = $brand['name'] ?? app(\App\Services\RestaurantBranding::class)->name())
 {{ $brandName }} — your verification code
 
 Hello,

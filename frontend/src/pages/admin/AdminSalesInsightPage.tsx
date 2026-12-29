@@ -5,17 +5,15 @@ import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { apiMessage } from "@/lib/inventory";
 import {
-  EmptyState,
   ErrorBanner,
   LoadingState,
   PageHeader,
   Panel,
   StatCard,
-  TableShell,
-  Td,
-  Th,
   buttonSecondary,
 } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import {
   DefinitionList,
   Metric,
@@ -25,6 +23,10 @@ import {
   type PeriodState,
 } from "@/components/intelligence/IntelligenceUi";
 import { formatMoney, type ProfitabilityResult, type SalesResult } from "@/lib/intelligence";
+
+type OrderTypeRow = SalesResult["sales"]["by_order_type"][number];
+type ProgrammeRow = SalesResult["sales"]["by_programme"][number];
+type TopItemRow = SalesResult["top_items"][number];
 
 // Phase 27 — sales and profitability intelligence. Sales, cash and estimated
 // margin are separate measures and are never combined into a profit figure.
@@ -64,6 +66,88 @@ export default function AdminSalesInsightPage() {
 
   const currency = sales?.currency ?? "GHS";
 
+  // Each breakdown arrives complete in one response, so the shared table sorts and pages it.
+  const orderTypeColumns: DataTableColumn<OrderTypeRow>[] = [
+    {
+      key: "order_type",
+      label: "Order type",
+      cardTitle: true,
+      sortValue: (row) => row.order_type,
+      sortType: "text",
+      render: (row) => <span className="font-medium">{row.order_type}</span>,
+    },
+    {
+      key: "orders",
+      label: "Orders",
+      align: "right",
+      sortValue: (row) => row.orders,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.orders}</span>,
+    },
+    {
+      key: "value",
+      label: "Value",
+      align: "right",
+      sortValue: (row) => row.value,
+      sortType: "currency",
+      render: (row) => <span className="tabular-nums">{formatMoney(row.value, currency)}</span>,
+    },
+  ];
+
+  const programmeColumns: DataTableColumn<ProgrammeRow>[] = [
+    {
+      key: "programme",
+      label: "Programme",
+      cardTitle: true,
+      sortValue: (row) => row.programme,
+      sortType: "text",
+      render: (row) => <span className="font-medium">{row.programme}</span>,
+    },
+    {
+      key: "orders",
+      label: "Orders",
+      align: "right",
+      sortValue: (row) => row.orders,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.orders}</span>,
+    },
+    {
+      key: "value",
+      label: "Value",
+      align: "right",
+      sortValue: (row) => row.value,
+      sortType: "currency",
+      render: (row) => <span className="tabular-nums">{formatMoney(row.value, currency)}</span>,
+    },
+  ];
+
+  const topItemColumns: DataTableColumn<TopItemRow>[] = [
+    {
+      key: "item",
+      label: "Item",
+      cardTitle: true,
+      sortValue: (row) => row.name,
+      sortType: "text",
+      render: (row) => <span className="font-medium">{row.name}</span>,
+    },
+    {
+      key: "quantity",
+      label: "Quantity",
+      align: "right",
+      sortValue: (row) => row.quantity,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.quantity}</span>,
+    },
+    {
+      key: "revenue",
+      label: "Revenue",
+      align: "right",
+      sortValue: (row) => row.revenue,
+      sortType: "currency",
+      render: (row) => <span className="tabular-nums">{formatMoney(row.revenue, currency)}</span>,
+    },
+  ];
+
   return (
     <div>
       <PageHeader
@@ -95,54 +179,26 @@ export default function AdminSalesInsightPage() {
           <div className="mb-4 grid gap-4 lg:grid-cols-2">
             <Panel>
               <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">By order type</h2>
-              {sales.sales.by_order_type.length === 0 ? (
-                <EmptyState message="No orders recorded for this period." />
-              ) : (
-                <TableShell>
-                  <thead>
-                    <tr>
-                      <Th>Order type</Th>
-                      <Th>Orders</Th>
-                      <Th>Value</Th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
-                    {sales.sales.by_order_type.map((row) => (
-                      <tr key={row.order_type}>
-                        <Td className="font-medium">{row.order_type}</Td>
-                        <Td>{row.orders}</Td>
-                        <Td>{formatMoney(row.value, currency)}</Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableShell>
-              )}
+              <DataTable
+                columns={orderTypeColumns}
+                rows={sales.sales.by_order_type}
+                rowKey={(row) => row.order_type}
+                caption="Orders by order type"
+                emptyLabel="No orders recorded for this period."
+                defaultPageSize={DEFAULT_PAGE_SIZE}
+              />
             </Panel>
 
             <Panel>
               <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">By programme</h2>
-              {sales.sales.by_programme.length === 0 ? (
-                <EmptyState message="No programme orders recorded for this period." />
-              ) : (
-                <TableShell>
-                  <thead>
-                    <tr>
-                      <Th>Programme</Th>
-                      <Th>Orders</Th>
-                      <Th>Value</Th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
-                    {sales.sales.by_programme.map((row) => (
-                      <tr key={row.programme}>
-                        <Td className="font-medium">{row.programme}</Td>
-                        <Td>{row.orders}</Td>
-                        <Td>{formatMoney(row.value, currency)}</Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableShell>
-              )}
+              <DataTable
+                columns={programmeColumns}
+                rows={sales.sales.by_programme}
+                rowKey={(row) => row.programme}
+                caption="Orders by programme"
+                emptyLabel="No programme orders recorded for this period."
+                defaultPageSize={DEFAULT_PAGE_SIZE}
+              />
             </Panel>
           </div>
 
@@ -167,28 +223,14 @@ export default function AdminSalesInsightPage() {
 
           <Panel className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">Top selling items</h2>
-            {sales.top_items.length === 0 ? (
-              <EmptyState message="No item sales recorded for this period." />
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Item</Th>
-                    <Th>Quantity</Th>
-                    <Th>Revenue</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {sales.top_items.map((item) => (
-                    <tr key={item.name}>
-                      <Td className="font-medium">{item.name}</Td>
-                      <Td>{item.quantity}</Td>
-                      <Td>{formatMoney(item.revenue, currency)}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
+            <DataTable
+              columns={topItemColumns}
+              rows={sales.top_items}
+              rowKey={(row) => row.name}
+              caption="Top selling items"
+              emptyLabel="No item sales recorded for this period."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
 
           {canViewProfitability && profitability && (

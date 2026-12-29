@@ -5,7 +5,7 @@ import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -53,6 +53,7 @@ export default function AdminRecurringMealsPage() {
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [search, setSearch] = useState("");
   const [from, setFrom] = useState(isoDate(0));
   const [to, setTo] = useState(isoDate(13));
@@ -68,6 +69,7 @@ export default function AdminRecurringMealsPage() {
   const [planMeta, setPlanMeta] = useState<PageMeta | null>(null);
   const [planPage, setPlanPage] = useState(1);
   const [planPageSize, setPlanPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [planSort, setPlanSort] = useState<SortState>(null);
   const [planStatus, setPlanStatus] = useState("");
   const [generateTarget, setGenerateTarget] = useState<{ plan: ContractPlan; from: string; to: string } | null>(null);
 
@@ -82,6 +84,7 @@ export default function AdminRecurringMealsPage() {
         confirmation_status: confirmation || undefined,
         search: search || undefined,
         per_page: pageSize,
+        ...serverSortParams(sort),
       });
       setOccurrences(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
@@ -90,13 +93,13 @@ export default function AdminRecurringMealsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, from, to, confirmation, search]);
+  }, [page, pageSize, sort, from, to, confirmation, search]);
 
   const loadPlans = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const response = await plansApi.list({ page: planPage, status: planStatus || undefined, search: search || undefined, per_page: planPageSize });
+      const response = await plansApi.list({ page: planPage, status: planStatus || undefined, search: search || undefined, per_page: planPageSize, ...serverSortParams(planSort) });
       setPlans(response.data.data ?? []);
       setPlanMeta(response.data.meta ?? null);
     } catch (caught) {
@@ -104,7 +107,7 @@ export default function AdminRecurringMealsPage() {
     } finally {
       setLoading(false);
     }
-  }, [planPage, planPageSize, planStatus, search]);
+  }, [planPage, planPageSize, planSort, planStatus, search]);
 
   useEffect(() => {
     if (tab === "occurrences") void loadOccurrences();
@@ -131,18 +134,30 @@ export default function AdminRecurringMealsPage() {
     setPage(1);
   };
 
+  const handleSortChange = (next: SortState) => {
+    setSort(next);
+    setPage(1);
+  };
+
   const handlePlanPageSizeChange = (size: PageSizeOption) => {
     setPlanPageSize(size);
     setPlanPage(1);
   };
 
-  // Both registers are paginated by the API, which takes no sort parameter, so
-  // the shared tables keep the server pager and offer no sortable headers.
+  const handlePlanSortChange = (next: SortState) => {
+    setPlanSort(next);
+    setPlanPage(1);
+  };
+
+  // The API sorts and paginates both registers; `sortValue` only marks the
+  // headers it accepts as sort keys.
   const occurrenceColumns: DataTableColumn<OccurrenceRow>[] = [
     {
       key: "service_date",
       label: "Date",
       cardTitle: true,
+      sortValue: (occurrence) => occurrence.service_date,
+      sortType: "date",
       render: (occurrence) => (
         <>
           <div className="font-semibold text-[var(--color-text)]">{formatDate(occurrence.service_date)}</div>
@@ -163,6 +178,8 @@ export default function AdminRecurringMealsPage() {
     {
       key: "meal",
       label: "Meal",
+      sortValue: (occurrence) => occurrence.meal_type,
+      sortType: "text",
       render: (occurrence) => (
         <>
           {humanize(occurrence.meal_type)}
@@ -180,17 +197,23 @@ export default function AdminRecurringMealsPage() {
       key: "planned",
       label: "Planned",
       align: "right",
+      sortValue: (occurrence) => occurrence.planned_quantity,
+      sortType: "number",
       render: (occurrence) => <span className="tabular-nums">{occurrence.planned_quantity}</span>,
     },
     {
       key: "confirmed",
       label: "Confirmed",
       align: "right",
+      sortValue: (occurrence) => occurrence.confirmed_quantity,
+      sortType: "number",
       render: (occurrence) => <span className="tabular-nums">{occurrence.confirmed_quantity ?? "—"}</span>,
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (occurrence) => occurrence.confirmation_status,
+      sortType: "status",
       render: (occurrence) => (
         <>
           <StatusPill
@@ -254,6 +277,8 @@ export default function AdminRecurringMealsPage() {
       key: "plan",
       label: "Plan",
       cardTitle: true,
+      sortValue: (plan) => plan.name,
+      sortType: "text",
       render: (plan) => (
         <>
           <div className="font-semibold text-[var(--color-text)]">{plan.name}</div>
@@ -271,6 +296,8 @@ export default function AdminRecurringMealsPage() {
     {
       key: "meal",
       label: "Meal",
+      sortValue: (plan) => plan.meal_type,
+      sortType: "text",
       render: (plan) => (
         <>
           {humanize(plan.meal_type)}
@@ -282,23 +309,31 @@ export default function AdminRecurringMealsPage() {
       key: "price",
       label: "Price",
       align: "right",
+      sortValue: (plan) => plan.unit_price,
+      sortType: "currency",
       render: (plan) => <span className="tabular-nums">{Number(plan.unit_price).toFixed(2)}</span>,
     },
     {
       key: "quantity",
       label: "Quantity",
       align: "right",
+      sortValue: (plan) => plan.default_quantity,
+      sortType: "number",
       render: (plan) => <span className="tabular-nums">{plan.default_quantity}</span>,
     },
     {
       key: "schedule",
       label: "Schedule",
       hideBelow: "md",
+      sortValue: (plan) => plan.frequency,
+      sortType: "text",
       render: (plan) => humanize(plan.frequency),
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (plan) => plan.status,
+      sortType: "status",
       render: (plan) => <StatusPill label={humanize(plan.status)} tone={statusTone(plan.status)} />,
     },
     {
@@ -422,10 +457,10 @@ export default function AdminRecurringMealsPage() {
                   pageCount: meta?.last_page ?? 1,
                   total: meta?.total ?? 0,
                   pageSize,
-                  sort: null,
+                  sort,
                   onPage: setPage,
                   onPageSizeChange: handlePageSizeChange,
-                  onSort: () => undefined,
+                  onSort: handleSortChange,
                   busy: loading,
                 }}
               />
@@ -468,10 +503,10 @@ export default function AdminRecurringMealsPage() {
                   pageCount: planMeta?.last_page ?? 1,
                   total: planMeta?.total ?? 0,
                   pageSize: planPageSize,
-                  sort: null,
+                  sort: planSort,
                   onPage: setPlanPage,
                   onPageSizeChange: handlePlanPageSizeChange,
-                  onSort: () => undefined,
+                  onSort: handlePlanSortChange,
                   busy: loading,
                 }}
               />

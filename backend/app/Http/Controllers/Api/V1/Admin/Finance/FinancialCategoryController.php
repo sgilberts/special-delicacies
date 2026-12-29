@@ -23,7 +23,7 @@ class FinancialCategoryController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        return $this->paginated($this->categories->list($request->query()), [
+        return $this->paginated($this->categories->list($request->query(), $this->requestedSort($request, FinancialCategoryService::SORTS)), [
             'definitions' => [
                 'income_category' => 'A classification for income activity. A category does not reclassify any historical receipt.',
                 'expense_category' => 'A classification for expense activity. No expense record exists in Phase 25.',

@@ -25,6 +25,19 @@ use Illuminate\Support\Facades\DB;
  */
 class ReceivablesService
 {
+    /** List sort key => SQL expression. Nothing else can be sorted on. */
+    public const SORTS = [
+        'document_number' => 'invoices.document_number',
+        'payer' => "COALESCE(NULLIF(invoices.organisation_name, ''), invoices.customer_name)",
+        'issue_date' => 'invoices.issue_date',
+        'due_date' => 'invoices.expiry_date',
+        'invoice_total' => 'invoices.total',
+        'allocated_amount' => 'invoices.allocated_amount',
+        'credit_applied_amount' => 'invoices.credit_applied_amount',
+        'outstanding_balance' => self::OUTSTANDING,
+        'payment_state' => 'CASE WHEN '.self::OUTSTANDING." <= 0 THEN 'fully_paid' WHEN ".self::SETTLED." > 0 THEN 'partially_paid' ELSE 'unpaid' END",
+    ];
+
     /**
      * The outstanding expression, over the derived table aliased `invoices`.
      * Kept in one place so every query and the summary agree exactly.
@@ -107,8 +120,9 @@ class ReceivablesService
      * Paginated receivable invoice list.
      *
      * @param  array<string, mixed>  $filters
+     * @param  array{column: string, direction: string}|null  $sort  a whitelisted sort, or null for the default order
      */
-    public function invoices(array $filters = []): LengthAwarePaginator
+    public function invoices(array $filters = [], ?array $sort = null): LengthAwarePaginator
     {
         $asOf = $this->asOf($filters);
         $query = $this->outstandingQuery($asOf, $filters)
@@ -120,10 +134,17 @@ class ReceivablesService
             ])
             ->selectRaw(self::OUTSTANDING.' as outstanding')
             ->selectRaw($this->daysOverdueExpression($asOf).' as days_overdue')
-            ->selectRaw($this->bucketCase($asOf).' as ageing_bucket')
-            ->orderByRaw(self::OUTSTANDING.' desc')
-            ->orderBy('invoices.issue_date')
-            ->orderBy('invoices.id');
+            ->selectRaw($this->bucketCase($asOf).' as ageing_bucket');
+
+        if ($sort !== null) {
+            $query->reorder()
+                ->orderByRaw($sort['column'].' '.$sort['direction'])
+                ->orderBy('invoices.id', $sort['direction']);
+        } else {
+            $query->orderByRaw(self::OUTSTANDING.' desc')
+                ->orderBy('invoices.issue_date')
+                ->orderBy('invoices.id');
+        }
 
         return $query->paginate(max(1, min((int) ($filters['per_page'] ?? 20), 100)))
             ->through(fn ($row): array => $this->presentInvoice($row, $asOf));

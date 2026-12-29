@@ -4,6 +4,9 @@ import { useAuth } from "@/app/providers/useAuth";
 import { useConfirm, usePrompt } from "@/components/ui/ConfirmDialog";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
+import { loadAllPages } from "@/lib/loadAllPages";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import type { PaginationMeta } from "@/types/api";
 
 type Payer = { type: string; id: number; name: string };
 type EligibleEntry = {
@@ -17,7 +20,12 @@ type ReversalRequest = {
   requested_by: string | null; requested_at: string; approved_by: string | null; approved_at: string | null;
   rejected_at: string | null; rejection_reason: string | null; reversal_ledger_entry_id: number | null;
 };
-type Page<T> = { data: T[] };
+type Page<T> = { data: T[]; meta: PaginationMeta };
+
+const EMPTY_META: PaginationMeta = { current_page: 1, last_page: 1, per_page: DEFAULT_PAGE_SIZE, total: 0 };
+
+const LOAD_ERROR = "Credit reversal information could not be loaded.";
+const ELIGIBLE_ERROR = "Reversible credit entries could not be loaded.";
 
 export default function AdminCreditReversalsPage() {
   const { user } = useAuth();
@@ -36,22 +44,52 @@ export default function AdminCreditReversalsPage() {
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [meta, setMeta] = useState<PaginationMeta>(EMPTY_META);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
+  const [loading, setLoading] = useState(true);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [working, setBusy] = useState(false);
+  // Row actions stay disabled until the list reflects the last change.
+  const busy = working || loading;
 
-  const refresh = useCallback(async () => {
-    const [entryResponse, requestResponse] = await Promise.all([
-      canInitiate ? api.get<Page<EligibleEntry>>("/admin/financials/credit-reversals/eligible", { params: { per_page: 50 } }) : Promise.resolve({ data: { data: [] as EligibleEntry[] } }),
-      canView ? api.get<Page<ReversalRequest>>("/admin/financials/credit-reversals", { params: { per_page: 50 } }) : Promise.resolve({ data: { data: [] as ReversalRequest[] } }),
-    ]);
-    setEntries(entryResponse.data.data);
-    setRequests(requestResponse.data.data);
-  }, [canView, canInitiate]);
+  const refresh = useCallback(() => setReloadKey((key) => key + 1), []);
 
-  useEffect(() => { void refresh().catch(() => setError("Credit reversal information could not be loaded.")); }, [refresh]);
+  useEffect(() => {
+    if (!canView) return;
+    let active = true;
+    setLoading(true);
+    api.get<Page<ReversalRequest>>("/admin/financials/credit-reversals", { params: { page, per_page: pageSize, ...serverSortParams(sort) } })
+      .then(({ data }) => {
+        if (!active) return;
+        // An action can empty the last page; step back to one that still exists.
+        if (data.data.length === 0 && page > 1) { setPage(Math.max(1, Math.min(page - 1, data.meta.last_page))); return; }
+        setRequests(data.data);
+        setMeta(data.meta);
+        setError((current) => (current === LOAD_ERROR ? "" : current));
+      })
+      .catch(() => { if (active) setError(LOAD_ERROR); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [canView, page, pageSize, sort, reloadKey]);
+
+  useEffect(() => {
+    if (!canInitiate) return;
+    let active = true;
+    loadAllPages<EligibleEntry>("/admin/financials/credit-reversals/eligible")
+      .then((rows) => {
+        if (!active) return;
+        setEntries(rows);
+        setError((current) => (current === ELIGIBLE_ERROR ? "" : current));
+      })
+      .catch(() => { if (active) setError(ELIGIBLE_ERROR); });
+    return () => { active = false; };
+  }, [canInitiate, reloadKey]);
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true); setError(""); setMessage("");
-    try { await action(); setMessage(success); await refresh(); }
+    try { await action(); setMessage(success); refresh(); }
     catch (cause) {
       const response = (cause as { response?: { data?: { message?: string } } }).response;
       setError(response?.data?.message ?? "The credit reversal operation was rejected.");
@@ -103,22 +141,18 @@ export default function AdminCreditReversalsPage() {
 
   if (!canView) return <p className="p-6 text-sm text-[var(--color-text-secondary)]">You do not have permission to view credit reversals.</p>;
 
-  // The reversal list arrives in one request, so the shared table sorts and
-  // pages those rows in the browser and no sort parameters are sent.
+  // The API sorts and paginates; `sortValue` only marks the headers it accepts as sort keys.
   const columns: DataTableColumn<ReversalRequest>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
       sortValue: (request) => request.operation_reference,
-      sortType: "reference",
       render: (request) => <span className="font-semibold">{request.operation_reference}</span>,
     },
     {
       key: "payer",
       label: "Payer",
-      sortValue: (request) => request.payer.name,
-      sortType: "text",
       render: (request) => <>
         {request.payer.name}
         <small className="block text-[var(--color-text-secondary)]">{request.reason}</small>
@@ -127,8 +161,6 @@ export default function AdminCreditReversalsPage() {
     {
       key: "original",
       label: "Original credit",
-      sortValue: (request) => request.original_entry?.reference ?? "",
-      sortType: "reference",
       render: (request) => <>
         {request.original_entry?.reference ?? "—"}
         <small className="block text-[var(--color-text-secondary)]">{request.original_entry?.entry_type}</small>
@@ -139,14 +171,12 @@ export default function AdminCreditReversalsPage() {
       label: "Amount",
       align: "right",
       sortValue: (request) => request.amount,
-      sortType: "currency",
       render: (request) => <span className="font-semibold">{request.currency} {request.amount}</span>,
     },
     {
       key: "status",
       label: "Status",
       sortValue: (request) => request.status,
-      sortType: "status",
       render: (request) => <>
         <span className="font-semibold">{request.status}</span>
         {request.rejection_reason ? <small className="block font-normal text-[var(--color-danger)]">{request.rejection_reason}</small> : null}
@@ -157,7 +187,6 @@ export default function AdminCreditReversalsPage() {
       key: "requested",
       label: "Requested",
       sortValue: (request) => request.requested_at,
-      sortType: "date",
       render: (request) => <>
         {request.requested_by ?? "—"}
         <small className="block text-[var(--color-text-secondary)]">{new Date(request.requested_at).toLocaleString()}</small>
@@ -215,6 +244,18 @@ export default function AdminCreditReversalsPage() {
           rows={requests}
           rowKey={(request) => request.id}
           caption="Credit reversal requests"
+          loading={loading}
+          server={{
+            page,
+            pageCount: meta.last_page,
+            total: meta.total,
+            pageSize,
+            sort,
+            onPage: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+            onSort: (next) => { setSort(next); setPage(1); },
+            busy: loading,
+          }}
           emptyLabel="No reversal requests recorded."
         />
       </div>

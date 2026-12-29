@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   DEFAULT_PAGE_SIZE,
+  HIDE_BELOW_WIDTHS,
   PAGE_SIZE_OPTIONS,
   ariaSortFor,
   clampPage,
@@ -11,6 +13,7 @@ import {
   rangeLabel,
   serverSortParams,
   sortRows,
+  widestHideBelow,
 } from "../src/lib/tableModel.ts";
 
 // ---------------------------------------------------------------- page sizes
@@ -145,4 +148,33 @@ test("aria-sort describes the current direction for screen readers", () => {
 test("server requests carry a validated sort key and direction, or nothing", () => {
   assert.deepEqual(serverSortParams({ key: "received_at", direction: "desc" }), { sort: "received_at", direction: "desc" });
   assert.deepEqual(serverSortParams(null), {});
+});
+
+// ------------------------------------------------------------ hidden columns
+
+test("the details control lasts until the widest hidden column is visible", () => {
+  assert.equal(widestHideBelow([{}, {}]), null);
+  assert.equal(widestHideBelow([{ hideBelow: "md" }, {}, { hideBelow: "sm" }]), "md");
+  assert.equal(widestHideBelow([{ hideBelow: "lg" }, { hideBelow: "xl" }]), "xl");
+});
+
+test("every hideBelow breakpoint has a hide rule and a matching details rule at the same width", () => {
+  const css = readFileSync(new URL("../src/index.css", import.meta.url), "utf8");
+  for (const [name, width] of Object.entries(HIDE_BELOW_WIDTHS)) {
+    // The doubled attribute out-ranks `.sd-table tbody td { display: flex }` of the phone cards.
+    assert.ok(
+      css.includes(`@media (max-width: ${width - 1}.98px) { .sd-table [data-hide-below="${name}"][data-hide-below] { display: none; } }`),
+      `${name} hide rule`,
+    );
+    assert.ok(
+      css.includes(`@media (min-width: ${width}px) { .sd-table [data-show-below="${name}"][data-show-below] { display: none; } }`),
+      `${name} details rule`,
+    );
+  }
+});
+
+test("columns are not hidden with layered utilities, which the card layout overrides", () => {
+  const source = readFileSync(new URL("../src/components/ui/DataTable.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /hidden (sm|md|lg|xl):table-cell/);
+  assert.match(source, /data-hide-below=\{column\.hideBelow\}/);
 });

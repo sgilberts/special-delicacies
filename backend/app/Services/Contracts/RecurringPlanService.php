@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\DB;
  */
 class RecurringPlanService
 {
+    use SortsContractListings;
+
     public function __construct(private readonly AuditService $audit) {}
 
     /** @param array<string, mixed> $filters */
@@ -55,8 +57,19 @@ class RecurringPlanService
                 ->orWhere('meal_type', 'like', $term));
         }
 
-        return $query->orderByRaw("CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END")
-            ->orderByDesc('id')
+        if (! $this->applyRequestedSort($query, $filters, [
+            'plan' => 'name',
+            'meal' => 'meal_type',
+            'price' => 'unit_price',
+            'quantity' => 'default_quantity',
+            'schedule' => 'frequency',
+            'status' => 'status',
+        ])) {
+            $query->orderByRaw("CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END")
+                ->orderByDesc('id');
+        }
+
+        return $query
             ->paginate(max(1, min((int) ($filters['per_page'] ?? 25), 100)))
             ->through(fn (RecurringServicePlan $plan): array => $this->present($plan));
     }

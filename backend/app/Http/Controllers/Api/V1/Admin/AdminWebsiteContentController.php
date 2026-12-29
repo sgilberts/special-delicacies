@@ -42,13 +42,13 @@ class AdminWebsiteContentController extends Controller
         return response()->json([
             'success' => true,
             'data'    => [
-                'hero_title'         => $settings['hero_title'] ?? 'Special Delicacies',
+                'hero_title'         => $settings['hero_title'] ?? app(RestaurantBranding::class)->name(),
                 'hero_subtitle'      => $settings['hero_subtitle'] ?? 'Fine Dining & Takeaway Experience',
                 'hero_announcement'  => $settings['hero_announcement'] ?? 'Authentic culinary craftsmanship, served daily',
                 'about_story'        => $settings['about_story'] ?? '',
                 'about_mission'      => $settings['about_mission'] ?? '',
                 'opening_hours_days' => $settings['opening_hours_days'] ?? 'Monday - Sunday: 11:00 AM - 10:00 PM',
-                'restaurant_name'    => $settings['restaurant_name'] ?? 'Special Delicacies',
+                'restaurant_name'    => app(RestaurantBranding::class)->name(),
                 'restaurant_phone'   => $settings['restaurant_phone'] ?? '',
                 'restaurant_email'   => $settings['restaurant_email'] ?? '',
                 'restaurant_address' => $settings['restaurant_address'] ?? '',

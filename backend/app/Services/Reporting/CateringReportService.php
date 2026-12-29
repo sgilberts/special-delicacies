@@ -13,13 +13,24 @@ use Illuminate\Support\Facades\DB;
  */
 class CateringReportService extends BaseReportService
 {
+    /** On-screen sort key => column or select alias. */
+    public const SORTS = [
+        'reference' => 'cr.reference',
+        'event_name' => 'cr.event_name',
+        'status' => 'cr.status',
+        'event_date' => 'cr.event_date',
+        'guest_count' => 'cr.guest_count',
+        'quotation' => 'q.document_number',
+        'created_at' => 'cr.created_at',
+    ];
+
     /**
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
     public function build(ReportPeriod $period, array $filters, int $page, int $perPage): array
     {
-        $paginated = $this->paginated($this->query($period, $filters), $page, $perPage);
+        $paginated = $this->paginated($this->sorted($this->query($period, $filters), $filters, self::SORTS, 'cr.id'), $page, $perPage);
 
         return [
             'period' => $period->meta(),

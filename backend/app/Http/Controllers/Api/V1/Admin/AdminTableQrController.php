@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\RestaurantTable;
 use App\Models\TableQrCode;
@@ -8,15 +9,37 @@ use App\Services\QrCodeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\Response;
 
 class AdminTableQrController extends Controller
 {
+    use SortsListings;
+
+    /** Table number and capacity live on the related table, so they sort through the join. */
+    private const SORT_COLUMNS = [
+        'table' => 'restaurant_tables.table_number',
+        'capacity' => 'restaurant_tables.capacity',
+        'status' => 'table_qr_codes.is_active',
+        'generated_at' => 'table_qr_codes.created_at',
+        'revoked_at' => 'table_qr_codes.revoked_at',
+    ];
+
     public function __construct(protected QrCodeService $qrCodeService) {}
 
     public function index(Request $request): JsonResponse
     {
-        $query = TableQrCode::with('table');
+        $validated = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'per_page' => ['sometimes', 'integer', Rule::in(self::PAGE_SIZES)],
+            'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'sort' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(self::SORT_COLUMNS))],
+            'direction' => ['sometimes', 'nullable', 'string', Rule::in(['asc', 'desc'])],
+        ]);
+
+        $query = TableQrCode::with('table')
+            ->leftJoin('restaurant_tables', 'restaurant_tables.id', '=', 'table_qr_codes.restaurant_table_id')
+            ->select('table_qr_codes.*');
 
         if ($search = $request->query('search')) {
             $query->whereHas('table', fn($q) => $q->where('table_number', 'like', "%{$search}%"));
@@ -24,10 +47,12 @@ class AdminTableQrController extends Controller
 
         if ($request->has('is_active')) {
             $isActive = filter_var($request->query('is_active'), FILTER_VALIDATE_BOOLEAN);
-            $query->where('is_active', $isActive);
+            $query->where('table_qr_codes.is_active', $isActive);
         }
 
-        $qrCodes = $query->orderByDesc('created_at')->paginate(15);
+        $this->applySort($query, $request, self::SORT_COLUMNS, 'table_qr_codes.created_at');
+
+        $qrCodes = $query->paginate((int) ($validated['per_page'] ?? 10));
 
         // Strip token_hash from response - never expose it
         $items = $qrCodes->getCollection()->map(function ($qr) {

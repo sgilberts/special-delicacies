@@ -4,21 +4,17 @@ import { Archive, ChefHat, Loader2, Plus, RefreshCw, Search } from "lucide-react
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
 import { useToast } from "@/components/ui/useToast";
 import { apiMessage, formatDate, type PageMeta } from "@/lib/inventory";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
-  LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
@@ -30,6 +26,7 @@ import {
   type RecipeCatalogue,
   type RecipeRow,
 } from "@/lib/recipes";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 
 export default function AdminRecipesPage() {
   const navigate = useNavigate();
@@ -42,6 +39,8 @@ export default function AdminRecipesPage() {
   const [recipes, setRecipes] = useState<RecipeRow[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [filters, setFilters] = useState({ search: "", status: "", category_id: "", include_archived: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -64,6 +63,8 @@ export default function AdminRecipesPage() {
       const response = await api.get("/admin/recipes", {
         params: {
           page,
+          per_page: pageSize,
+          ...serverSortParams(sort),
           search: filters.search || undefined,
           status: filters.status || undefined,
           category_id: filters.category_id || undefined,
@@ -77,7 +78,7 @@ export default function AdminRecipesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, filters]);
+  }, [page, pageSize, sort, filters]);
 
   useEffect(() => {
     void load();
@@ -142,6 +143,87 @@ export default function AdminRecipesPage() {
       setArchiving(false);
     }
   };
+
+  // The keys of the sortable columns are the sort keys the recipes API accepts.
+  const columns: DataTableColumn<RecipeRow>[] = [
+    {
+      key: "name",
+      label: "Recipe",
+      cardTitle: true,
+      sortValue: (recipe) => recipe.name,
+      sortType: "text",
+      render: (recipe) => (
+        <>
+          <button
+            type="button"
+            className="text-left font-semibold text-[var(--color-accent)] hover:underline"
+            onClick={() => navigate(`/admin/recipes/${recipe.id}`)}
+          >
+            {recipe.name}
+          </button>
+          <p className="text-xs text-[var(--color-text-secondary)]">{recipe.reference}</p>
+        </>
+      ),
+    },
+    { key: "category", label: "Category", render: (recipe) => recipe.category ?? "—" },
+    {
+      key: "menu_item",
+      label: "Menu item",
+      hideBelow: "md",
+      render: (recipe) => recipe.menu_item?.name ?? <span className="text-[var(--color-text-secondary)]">Not linked</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (recipe) => recipe.status,
+      sortType: "status",
+      render: (recipe) => <StatusPill label={recipe.status_label} tone={recipeStatusTone(recipe.status)} />,
+    },
+    {
+      key: "current_version",
+      label: "Current version",
+      hideBelow: "lg",
+      render: (recipe) =>
+        recipe.current_version
+          ? `v${recipe.current_version.version_number} · ${recipe.current_version.ingredients_count ?? 0} ingredient(s)`
+          : "—",
+    },
+    {
+      key: "active",
+      label: "Active",
+      render: (recipe) => <StatusPill label={recipe.is_active ? "Active" : "Inactive"} tone={recipe.is_active ? "success" : "neutral"} />,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (recipe) => (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Tooltip label="Open recipe">
+            <button type="button" className={buttonSecondary} aria-label={`Open ${recipe.name}`} onClick={() => navigate(`/admin/recipes/${recipe.id}`)}>
+              Open
+            </button>
+          </Tooltip>
+          {canArchive && recipe.status !== "archived" && (
+            <Tooltip label="Archive recipe">
+              <button
+                type="button"
+                className={buttonSecondary}
+                aria-label={`Archive ${recipe.name}`}
+                onClick={() => {
+                  setArchiveReason("");
+                  setArchiveTarget(recipe);
+                }}
+              >
+                <Archive className="h-4 w-4" /> Archive
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div>
@@ -228,74 +310,25 @@ export default function AdminRecipesPage() {
       </Panel>
 
       <Panel>
-        {loading ? (
-          <LoadingState label="Loading recipes…" />
-        ) : recipes.length === 0 ? (
-          <EmptyState message="No recipes yet. Create the first recipe to define its ingredients and yield." />
-        ) : (
-          <>
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Recipe</Th>
-                  <Th>Category</Th>
-                  <Th>Menu item</Th>
-                  <Th>Status</Th>
-                  <Th>Current version</Th>
-                  <Th>Active</Th>
-                  <Th />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {recipes.map((recipe) => (
-                  <tr key={recipe.id}>
-                    <Td>
-                      <button
-                        type="button"
-                        className="text-left font-semibold text-[var(--color-accent)] hover:underline"
-                        onClick={() => navigate(`/admin/recipes/${recipe.id}`)}
-                      >
-                        {recipe.name}
-                      </button>
-                      <p className="text-xs text-[var(--color-text-secondary)]">{recipe.reference}</p>
-                    </Td>
-                    <Td>{recipe.category ?? "—"}</Td>
-                    <Td>{recipe.menu_item?.name ?? <span className="text-[var(--color-text-secondary)]">Not linked</span>}</Td>
-                    <Td><StatusPill label={recipe.status_label} tone={recipeStatusTone(recipe.status)} /></Td>
-                    <Td>
-                      {recipe.current_version
-                        ? `v${recipe.current_version.version_number} · ${recipe.current_version.ingredients_count ?? 0} ingredient(s)`
-                        : "—"}
-                    </Td>
-                    <Td>
-                      <StatusPill label={recipe.is_active ? "Active" : "Inactive"} tone={recipe.is_active ? "success" : "neutral"} />
-                    </Td>
-                    <Td>
-                      <div className="flex justify-end gap-2">
-                        <button type="button" className={buttonSecondary} onClick={() => navigate(`/admin/recipes/${recipe.id}`)}>
-                          Open
-                        </button>
-                        {canArchive && recipe.status !== "archived" && (
-                          <button
-                            type="button"
-                            className={buttonSecondary}
-                            onClick={() => {
-                              setArchiveReason("");
-                              setArchiveTarget(recipe);
-                            }}
-                          >
-                            <Archive className="h-4 w-4" /> Archive
-                          </button>
-                        )}
-                      </div>
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableShell>
-            <Pager meta={meta} onPage={setPage} />
-          </>
-        )}
+        <DataTable
+          columns={columns}
+          rows={recipes}
+          rowKey={(recipe) => recipe.id}
+          caption="Recipes"
+          loading={loading}
+          emptyLabel="No recipes yet. Create the first recipe to define its ingredients and yield."
+          server={{
+            page,
+            pageCount: Math.max(1, meta?.last_page ?? 1),
+            total: meta?.total ?? recipes.length,
+            pageSize,
+            sort,
+            onPage: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+            onSort: (next) => { setSort(next); setPage(1); },
+            busy: loading,
+          }}
+        />
       </Panel>
 
       {createOpen && (

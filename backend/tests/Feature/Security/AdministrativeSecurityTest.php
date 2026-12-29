@@ -34,7 +34,8 @@ class AdministrativeSecurityTest extends TestCase
         $adminToken = $this->token($this->signInStaff($this->staff('super-admin'))->assertOk());
 
         $this->withToken($adminToken)
-            ->getJson('/api/v1/admin/security/login-activity')
+            // The administrator's own sign-in is newer, so list customers only.
+            ->getJson('/api/v1/admin/security/login-activity?account_type=customer')
             ->assertOk()
             ->assertJsonPath('data.can_view_sensitive', true)
             ->assertJsonPath('data.events.0.account.name', 'Ama Mensah')

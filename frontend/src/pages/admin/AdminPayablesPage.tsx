@@ -4,7 +4,7 @@ import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Figure,
@@ -36,6 +36,7 @@ export default function AdminPayablesPage() {
   const [meta, setMeta] = useState<FinanceMeta | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -47,8 +48,8 @@ export default function AdminPayablesPage() {
       const [summaryResponse, listResponse] = await Promise.all([
         financeApi.payables.summary({}),
         view === "invoices"
-          ? financeApi.payables.list({ page, per_page: pageSize, search: search || undefined })
-          : financeApi.payables.suppliers({ page, per_page: pageSize, search: search || undefined }),
+          ? financeApi.payables.list({ page, per_page: pageSize, search: search || undefined, ...serverSortParams(sort) })
+          : financeApi.payables.suppliers({ page, per_page: pageSize, search: search || undefined, ...serverSortParams(sort) }),
       ]);
       setSummary(summaryResponse.data.data ?? null);
       if (view === "invoices") {
@@ -62,7 +63,7 @@ export default function AdminPayablesPage() {
     } finally {
       setLoading(false);
     }
-  }, [view, page, pageSize, search]);
+  }, [view, page, pageSize, search, sort]);
 
   useEffect(() => {
     void load();
@@ -73,36 +74,46 @@ export default function AdminPayablesPage() {
     setPage(1);
   };
 
-  // Both registers are paginated by the API, which takes no sort parameter, so
-  // the shared table keeps the server pager and offers no sortable headers.
+  // Both registers are paginated and sorted by the API. Each sortable key is one
+  // the endpoint whitelists; settlement and payments are fixed labels, not data.
   const invoiceColumns: DataTableColumn<SupplierInvoiceRow>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
+      sortValue: (invoice) => invoice.reference,
+      sortType: "reference",
       render: (invoice) => <span className="font-mono text-xs">{invoice.reference}</span>,
     },
     {
       key: "supplier",
       label: "Supplier",
+      sortValue: (invoice) => invoice.supplier,
+      sortType: "text",
       render: (invoice) => invoice.supplier,
     },
     {
       key: "invoice_number",
       label: "Supplier invoice",
       hideBelow: "md",
+      sortValue: (invoice) => invoice.invoice_number,
+      sortType: "reference",
       render: (invoice) => invoice.invoice_number,
     },
     {
       key: "invoice_date",
       label: "Invoice date",
       hideBelow: "md",
+      sortValue: (invoice) => invoice.invoice_date,
+      sortType: "date",
       render: (invoice) => formatDate(invoice.invoice_date),
     },
     {
       key: "due_date",
       label: "Due",
       hideBelow: "lg",
+      sortValue: (invoice) => invoice.due_date,
+      sortType: "date",
       render: (invoice) => (
         <>
           {formatDate(invoice.due_date)}
@@ -114,14 +125,18 @@ export default function AdminPayablesPage() {
       key: "amount",
       label: "Recorded amount",
       align: "right",
+      sortValue: (invoice) => invoice.amount,
+      sortType: "currency",
       render: (invoice) => (
         <span className="font-semibold tabular-nums">{formatMoney(invoice.amount, invoice.currency)}</span>
       ),
     },
     {
-      key: "procurement",
+      key: "purchase_order_reference",
       label: "Procurement",
       hideBelow: "xl",
+      sortValue: (invoice) => invoice.purchase_order_reference,
+      sortType: "reference",
       render: (invoice) => (
         <>
           {invoice.purchase_order_reference ?? "—"}
@@ -141,23 +156,31 @@ export default function AdminPayablesPage() {
       key: "supplier",
       label: "Supplier",
       cardTitle: true,
+      sortValue: (supplier) => supplier.supplier,
+      sortType: "text",
       render: (supplier) => supplier.supplier,
     },
     {
       key: "currency",
       label: "Currency",
+      sortValue: (supplier) => supplier.currency,
+      sortType: "text",
       render: (supplier) => supplier.currency,
     },
     {
-      key: "invoices",
+      key: "invoice_count",
       label: "Invoices",
       align: "right",
+      sortValue: (supplier) => supplier.invoice_count,
+      sortType: "number",
       render: (supplier) => <span className="tabular-nums">{supplier.invoice_count}</span>,
     },
     {
       key: "recorded_total",
       label: "Recorded total",
       align: "right",
+      sortValue: (supplier) => supplier.recorded_total,
+      sortType: "currency",
       render: (supplier) => (
         <span className="font-semibold tabular-nums">{formatMoney(supplier.recorded_total, supplier.currency)}</span>
       ),
@@ -166,14 +189,18 @@ export default function AdminPayablesPage() {
       key: "due_passed_total",
       label: "Past due date",
       align: "right",
+      sortValue: (supplier) => supplier.due_passed_total,
+      sortType: "currency",
       render: (supplier) => (
         <span className="tabular-nums">{formatMoney(supplier.due_passed_total, supplier.currency)}</span>
       ),
     },
     {
-      key: "latest_invoice",
+      key: "latest_invoice_date",
       label: "Latest invoice",
       hideBelow: "md",
+      sortValue: (supplier) => supplier.latest_invoice_date,
+      sortType: "date",
       render: (supplier) => formatDate(supplier.latest_invoice_date),
     },
     {
@@ -240,6 +267,8 @@ export default function AdminPayablesPage() {
         active={view}
         onChange={(next) => {
           setView(next);
+          // The two registers have different sort keys.
+          setSort(null);
           setPage(1);
         }}
       />
@@ -272,10 +301,10 @@ export default function AdminPayablesPage() {
               pageCount: meta?.last_page ?? 1,
               total: meta?.total ?? 0,
               pageSize,
-              sort: null,
+              sort,
               onPage: setPage,
               onPageSizeChange: handlePageSizeChange,
-              onSort: () => undefined,
+              onSort: (next) => { setSort(next); setPage(1); },
               busy: loading,
             }}
           />
@@ -306,10 +335,10 @@ export default function AdminPayablesPage() {
               pageCount: meta?.last_page ?? 1,
               total: meta?.total ?? 0,
               pageSize,
-              sort: null,
+              sort,
               onPage: setPage,
               onPageSizeChange: handlePageSizeChange,
-              onSort: () => undefined,
+              onSort: (next) => { setSort(next); setPage(1); },
               busy: loading,
             }}
           />

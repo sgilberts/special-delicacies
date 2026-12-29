@@ -10,15 +10,16 @@ import {
   PageHeader,
   Panel,
   StatCard,
-  TableShell,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
 } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import { Metric, SeverityPill } from "@/components/intelligence/IntelligenceUi";
 import { formatDateTime, type AnomalyResult } from "@/lib/intelligence";
+
+type ThresholdRule = AnomalyResult["rules"][number];
 
 // Phase 27 — evidence-based operational anomaly indicators. Acknowledging an
 // indicator records that management has seen it; it does not fix anything.
@@ -63,6 +64,26 @@ export default function AdminAnomaliesPage() {
       setSaving(false);
     }
   };
+
+  // The rules arrive in one response, so the shared table sorts and pages them.
+  const ruleColumns: DataTableColumn<ThresholdRule>[] = [
+    {
+      key: "rule",
+      label: "Rule",
+      cardTitle: true,
+      sortValue: (rule) => rule.key,
+      sortType: "text",
+      render: (rule) => <span className="font-medium">{rule.key.replaceAll("_", " ")}</span>,
+    },
+    {
+      key: "description",
+      label: "Description",
+      hideBelow: "md",
+      sortValue: (rule) => rule.description,
+      sortType: "text",
+      render: (rule) => <span className="text-[var(--color-text-secondary)]">{rule.description}</span>,
+    },
+  ];
 
   return (
     <div>
@@ -142,22 +163,14 @@ export default function AdminAnomaliesPage() {
 
           <Panel className="mb-4">
             <h2 className="mb-2 text-sm font-bold text-[var(--color-text)]">Threshold rules in use</h2>
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Rule</Th>
-                  <Th>Description</Th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {data.rules.map((rule) => (
-                  <tr key={rule.key}>
-                    <Td className="font-medium">{rule.key.replaceAll("_", " ")}</Td>
-                    <Td className="text-[var(--color-text-secondary)]">{rule.description}</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableShell>
+            <DataTable
+              columns={ruleColumns}
+              rows={data.rules}
+              rowKey={(rule) => rule.key}
+              caption="Threshold rules in use"
+              emptyLabel="No threshold rule is documented."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
 
           <Panel>

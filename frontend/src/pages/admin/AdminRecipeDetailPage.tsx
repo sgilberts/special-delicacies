@@ -4,6 +4,7 @@ import { AlertTriangle, Check, ChevronLeft, Loader2, Plus, RefreshCw, Send, Tras
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import { useToast } from "@/components/ui/useToast";
 import { apiMessage, formatDateTime, formatMoney, formatQuantity } from "@/lib/inventory";
 import {
@@ -16,10 +17,7 @@ import {
   Panel,
   StatCard,
   StatusPill,
-  TableShell,
   Tabs,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
@@ -32,11 +30,99 @@ import {
   recipeStatusTone,
   versionStatusTone,
   type CostEstimate,
+  type CostLine,
   type CostSnapshot,
   type RecipeCatalogue,
   type RecipeDetail,
+  type RecipeIngredientRow,
   type RecipeVersionDetail,
+  type RecipeVersionSummary,
 } from "@/lib/recipes";
+
+// The recipe is loaded with all of its cost lines, versions and ingredients, so
+// these tables sort and page in the browser. Quantities may be entered in
+// different units, so they sort on the converted base quantity.
+const costColumns: DataTableColumn<CostLine>[] = [
+  {
+    key: "ingredient",
+    label: "Ingredient",
+    cardTitle: true,
+    sortValue: (line) => line.name,
+    sortType: "text",
+    render: (line) => <>{line.name}<p className="text-xs text-[var(--color-text-secondary)]">{line.sku}</p></>,
+  },
+  {
+    key: "quantity",
+    label: "Quantity",
+    align: "right",
+    sortValue: (line) => line.base_quantity,
+    sortType: "number",
+    render: (line) => <>{formatQuantity(line.quantity, line.unit)} <span className="text-xs text-[var(--color-text-secondary)]">({formatQuantity(line.base_quantity, line.base_unit)})</span></>,
+  },
+  {
+    key: "source",
+    label: "Cost source",
+    hideBelow: "md",
+    sortValue: (line) => label(line.source),
+    sortType: "text",
+    render: (line) => (
+      <>
+        {label(line.source)}
+        <p className="text-xs text-[var(--color-text-secondary)]">{formatMoney(line.source_unit_cost, line.currency)} / {line.source_unit}{line.source_reference ? ` · ${line.source_reference}` : ""}</p>
+      </>
+    ),
+  },
+  {
+    key: "line_cost",
+    label: "Line cost",
+    align: "right",
+    sortValue: (line) => line.line_cost,
+    sortType: "currency",
+    render: (line) => formatMoney(line.line_cost, line.currency),
+  },
+];
+
+const ingredientColumns: DataTableColumn<RecipeIngredientRow>[] = [
+  { key: "ingredient", label: "Ingredient", cardTitle: true, sortValue: (row) => row.item?.name, sortType: "text", render: (row) => row.item?.name ?? "—" },
+  { key: "quantity", label: "Quantity", align: "right", sortValue: (row) => row.base_quantity, sortType: "number", render: (row) => formatQuantity(row.quantity, row.unit) },
+  { key: "base_quantity", label: "Base quantity", align: "right", hideBelow: "md", sortValue: (row) => row.base_quantity, sortType: "number", render: (row) => formatQuantity(row.base_quantity, row.base_unit) },
+  { key: "note", label: "Note", sortValue: (row) => row.preparation_note, sortType: "text", render: (row) => row.preparation_note ?? "—" },
+];
+
+function versionColumns(currentVersionId: number | undefined): DataTableColumn<RecipeVersionSummary>[] {
+  return [
+    {
+      key: "version",
+      label: "Version",
+      cardTitle: true,
+      sortValue: (version) => version.version_number,
+      sortType: "number",
+      render: (version) => (
+        <span className="inline-flex flex-wrap items-center gap-2">
+          v{version.version_number}
+          {currentVersionId === version.id && <StatusPill label="Current" tone="success" />}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (version) => version.status_label ?? label(version.status),
+      sortType: "status",
+      render: (version) => <StatusPill label={version.status_label ?? label(version.status)} tone={versionStatusTone(version.status)} />,
+    },
+    { key: "yield", label: "Yield", align: "right", hideBelow: "md", sortValue: (version) => version.yield_quantity, sortType: "number", render: (version) => (version.yield_quantity ? formatQuantity(version.yield_quantity) : "—") },
+    { key: "portions", label: "Portions", align: "right", hideBelow: "md", sortValue: (version) => version.portion_count, sortType: "number", render: (version) => version.portion_count ?? "—" },
+    { key: "ingredients", label: "Ingredients", align: "right", hideBelow: "md", sortValue: (version) => version.ingredients_count ?? 0, sortType: "number", render: (version) => version.ingredients_count ?? 0 },
+    {
+      // An approval date or a rejection reason: two kinds of value, so no single order.
+      key: "decision",
+      label: "Decision",
+      render: (version) =>
+        version.approved_at ? `Approved ${formatDateTime(version.approved_at)}` : version.rejection_reason ? `Rejected: ${version.rejection_reason}` : "—",
+    },
+  ];
+}
 
 type TabKey = "workflow" | "ingredients" | "costing" | "history";
 
@@ -737,29 +823,12 @@ export default function AdminRecipeDetailPage() {
                 {!cost || cost.lines.length === 0 ? (
                   <EmptyState message={cost?.message ?? "No ingredient has a verified cost yet."} />
                 ) : (
-                  <TableShell>
-                    <thead>
-                      <tr>
-                        <Th>Ingredient</Th>
-                        <Th>Quantity</Th>
-                        <Th>Cost source</Th>
-                        <Th>Line cost</Th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--color-border)]">
-                      {cost.lines.map((line) => (
-                        <tr key={line.stock_item_id}>
-                          <Td>{line.name}<p className="text-xs text-[var(--color-text-secondary)]">{line.sku}</p></Td>
-                          <Td>{formatQuantity(line.quantity, line.unit)} <span className="text-xs text-[var(--color-text-secondary)]">({formatQuantity(line.base_quantity, line.base_unit)})</span></Td>
-                          <Td>
-                            {label(line.source)}
-                            <p className="text-xs text-[var(--color-text-secondary)]">{formatMoney(line.source_unit_cost, line.currency)} / {line.source_unit}{line.source_reference ? ` · ${line.source_reference}` : ""}</p>
-                          </Td>
-                          <Td>{formatMoney(line.line_cost, line.currency)}</Td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </TableShell>
+                  <DataTable
+                    columns={costColumns}
+                    rows={cost.lines}
+                    rowKey={(line) => line.stock_item_id}
+                    caption="Estimated ingredient costs"
+                  />
                 )}
 
                 {(cost?.missing_items?.length ?? 0) > 0 && (
@@ -793,39 +862,13 @@ export default function AdminRecipeDetailPage() {
 
       {tab === "history" && (
         <Panel>
-          {recipe.versions.length === 0 ? (
-            <EmptyState message="No versions yet." />
-          ) : (
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Version</Th>
-                  <Th>Status</Th>
-                  <Th>Yield</Th>
-                  <Th>Portions</Th>
-                  <Th>Ingredients</Th>
-                  <Th>Decision</Th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {recipe.versions.map((version) => (
-                  <tr key={version.id}>
-                    <Td>
-                      v{version.version_number}
-                      {recipe.current_version?.id === version.id && <StatusPill label="Current" tone="success" />}
-                    </Td>
-                    <Td><StatusPill label={version.status_label ?? label(version.status)} tone={versionStatusTone(version.status)} /></Td>
-                    <Td>{version.yield_quantity ? formatQuantity(version.yield_quantity) : "—"}</Td>
-                    <Td>{version.portion_count ?? "—"}</Td>
-                    <Td>{version.ingredients_count ?? 0}</Td>
-                    <Td>
-                      {version.approved_at ? `Approved ${formatDateTime(version.approved_at)}` : version.rejection_reason ? `Rejected: ${version.rejection_reason}` : "—"}
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableShell>
-          )}
+          <DataTable
+            columns={versionColumns(recipe.current_version?.id)}
+            rows={recipe.versions}
+            rowKey={(version) => version.id}
+            caption="Recipe version history"
+            emptyLabel="No versions yet."
+          />
         </Panel>
       )}
 
@@ -875,21 +918,13 @@ function ReadOnlyVersion({ version }: { version: RecipeVersionDetail }) {
         Version {version.version_number} · {version.status_label} · yield {formatQuantity(version.yield_quantity, version.yield_unit)}
         {version.portion_count ? ` · ${version.portion_count} portions` : ""}
       </p>
-      <TableShell>
-        <thead>
-          <tr><Th>Ingredient</Th><Th>Quantity</Th><Th>Base quantity</Th><Th>Note</Th></tr>
-        </thead>
-        <tbody className="divide-y divide-[var(--color-border)]">
-          {version.ingredients.map((ingredient) => (
-            <tr key={ingredient.id}>
-              <Td>{ingredient.item?.name ?? "—"}</Td>
-              <Td>{formatQuantity(ingredient.quantity, ingredient.unit)}</Td>
-              <Td>{formatQuantity(ingredient.base_quantity, ingredient.base_unit)}</Td>
-              <Td>{ingredient.preparation_note ?? "—"}</Td>
-            </tr>
-          ))}
-        </tbody>
-      </TableShell>
+      <DataTable
+        columns={ingredientColumns}
+        rows={version.ingredients}
+        rowKey={(ingredient) => ingredient.id}
+        caption={`Ingredients in version ${version.version_number}`}
+        emptyLabel="No ingredients recorded."
+      />
       {version.steps.length > 0 && (
         <ol className="list-inside list-decimal space-y-1 text-sm text-[var(--color-text)]">
           {version.steps.map((step) => <li key={step.id}>{step.instruction}</li>)}

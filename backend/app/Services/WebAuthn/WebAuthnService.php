@@ -2,6 +2,7 @@
 
 namespace App\Services\WebAuthn;
 
+use App\Services\RestaurantBranding;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\Serializer\SerializerInterface;
@@ -217,7 +218,7 @@ class WebAuthnService
     private function relyingParty(): PublicKeyCredentialRpEntity
     {
         return PublicKeyCredentialRpEntity::create(
-            (string) config('webauthn.rp_name', 'Special Delicacies'),
+            (string) (config('webauthn.rp_name') ?: app(RestaurantBranding::class)->name()),
             $this->rpId(),
         );
     }

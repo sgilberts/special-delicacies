@@ -7,7 +7,7 @@ import { useToast } from "@/components/ui/useToast";
 import { usePrompt } from "@/components/ui/ConfirmDialog";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   Definitions,
   ErrorBanner,
@@ -68,6 +68,7 @@ export default function AdminCreditLimitsPage() {
   const [meta, setMeta] = useState<FinanceMeta | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -88,7 +89,7 @@ export default function AdminCreditLimitsPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await financeApi.creditLimits.list({ page, per_page: pageSize, status: statusFilter || undefined, search: search || undefined });
+      const response = await financeApi.creditLimits.list({ page, per_page: pageSize, status: statusFilter || undefined, search: search || undefined, ...serverSortParams(sort) });
       setRows(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
       setEnforcement(response.data.enforcement ?? null);
@@ -97,7 +98,7 @@ export default function AdminCreditLimitsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, search, pageSize]);
+  }, [page, statusFilter, search, pageSize, sort]);
 
   useEffect(() => {
     void load();
@@ -178,14 +179,17 @@ export default function AdminCreditLimitsPage() {
 
   const payerOptions = form.payer_type === "customer" ? customers : organisations;
 
-  // The API paginates the register and takes no sort parameter, so no header
-  // claims a sort the endpoint cannot honour. Limits, exposure and the
-  // available balance stay visible on a phone; only "Proposed by" is secondary.
+  // Each sortable key is one the API whitelists, so a header orders the whole
+  // register and not just this page. Exposure and the available balance are
+  // worked out after the page is read, so they are not sortable. Both stay visible
+  // on a phone; only "Proposed by" is secondary.
   const columns: DataTableColumn<CreditLimit>[] = [
     {
       key: "payer",
       label: "Payer",
       cardTitle: true,
+      sortValue: (limit) => limit.payer,
+      sortType: "text",
       render: (limit) => (
         <Tooltip label="Open this credit limit and its decision history">
           <button
@@ -202,12 +206,16 @@ export default function AdminCreditLimitsPage() {
     {
       key: "payer_type",
       label: "Type",
+      sortValue: (limit) => limit.payer_type,
+      sortType: "text",
       render: (limit) => humanize(limit.payer_type),
     },
     {
-      key: "limit",
+      key: "limit_amount",
       label: "Limit",
       align: "right",
+      sortValue: (limit) => limit.limit_amount,
+      sortType: "currency",
       render: (limit) => <span className="tabular-nums">{formatMoney(limit.limit_amount, limit.currency)}</span>,
     },
     {
@@ -225,12 +233,16 @@ export default function AdminCreditLimitsPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (limit) => limit.status,
+      sortType: "status",
       render: (limit) => <StatusPill label={humanize(limit.status)} tone={statusTone(limit.status)} />,
     },
     {
       key: "proposed_by",
       label: "Proposed by",
       hideBelow: "lg",
+      sortValue: (limit) => limit.proposed_by,
+      sortType: "text",
       render: (limit) => limit.proposed_by ?? "—",
     },
     {
@@ -385,10 +397,10 @@ export default function AdminCreditLimitsPage() {
             pageCount: meta?.last_page ?? 1,
             total: meta?.total ?? rows.length,
             pageSize,
-            sort: null,
+            sort,
             onPage: setPage,
             onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-            onSort: () => undefined,
+            onSort: (next) => { setSort(next); setPage(1); },
             busy: loading,
           }}
         />

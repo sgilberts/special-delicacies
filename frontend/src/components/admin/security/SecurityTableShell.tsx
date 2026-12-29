@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight, RefreshCw, ShieldAlert } from "lucide-react";
-import type { PaginationMeta } from "@/lib/loginDevices";
+import { RefreshCw } from "lucide-react";
 
 type Props = {
   title: string;
@@ -9,19 +8,18 @@ type Props = {
   loading: boolean;
   error: string;
   onRetry: () => void;
-  empty: boolean;
-  emptyTitle: string;
-  emptyHint?: string;
-  meta?: PaginationMeta | null;
-  page: number;
-  onPage: (page: number) => void;
+  /** Outcome of the last row action. */
+  notice?: string;
+  /** Filter controls; they stay mounted whatever the table is showing. */
+  filters?: ReactNode;
+  /** The panel's DataTable. */
   children: ReactNode;
 };
 
 /**
- * The loading, empty, error and paging frame shared by every administrative
- * security panel. Records are rendered as responsive rows rather than a wide
- * table so nothing needs horizontal scrolling on a tablet or a phone.
+ * The titled frame shared by every administrative security panel: heading,
+ * refresh, filters, action notice and error with retry. The DataTable inside
+ * owns the rows, the loading and empty states and the only pager.
  */
 export default function SecurityTableShell({
   title,
@@ -30,12 +28,8 @@ export default function SecurityTableShell({
   loading,
   error,
   onRetry,
-  empty,
-  emptyTitle,
-  emptyHint,
-  meta,
-  page,
-  onPage,
+  notice,
+  filters,
   children,
 }: Props) {
   return (
@@ -61,6 +55,12 @@ export default function SecurityTableShell({
         </div>
       </div>
 
+      {filters}
+
+      {notice && (
+        <p role="status" className="bg-emerald-500/10 p-3 text-xs font-semibold text-emerald-700 dark:text-emerald-300">{notice}</p>
+      )}
+
       {error && (
         <div role="alert" className="m-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900/50 dark:bg-rose-950/30 dark:text-rose-300">
           <p>{error}</p>
@@ -70,46 +70,7 @@ export default function SecurityTableShell({
         </div>
       )}
 
-      {loading && (
-        <div className="space-y-3 p-10 text-center text-[var(--color-text-secondary)]">
-          <RefreshCw size={22} className="mx-auto animate-spin text-[var(--brand-copper)]" aria-hidden="true" />
-          <p className="text-sm font-medium">Loading…</p>
-        </div>
-      )}
-
-      {!loading && !error && empty && (
-        <div className="space-y-2 p-10 text-center text-[var(--color-text-secondary)]">
-          <ShieldAlert size={28} className="mx-auto opacity-50" aria-hidden="true" />
-          <p className="text-sm font-semibold text-[var(--color-text)]">{emptyTitle}</p>
-          {emptyHint && <p className="text-xs">{emptyHint}</p>}
-        </div>
-      )}
-
-      {!loading && !error && !empty && <div className="divide-y divide-[var(--color-border)]">{children}</div>}
-
-      {meta && meta.last_page > 1 && (
-        <div className="flex items-center justify-between gap-2 border-t border-[var(--color-border)] p-3">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => onPage(Math.max(1, page - 1))}
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-40"
-          >
-            <ChevronLeft size={13} aria-hidden="true" /> Previous
-          </button>
-          <span className="text-xs text-[var(--color-text-secondary)]">
-            Page {meta.current_page} of {meta.last_page} · {meta.total} record{meta.total === 1 ? "" : "s"}
-          </span>
-          <button
-            type="button"
-            disabled={page >= meta.last_page}
-            onClick={() => onPage(page + 1)}
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-40"
-          >
-            Next <ChevronRight size={13} aria-hidden="true" />
-          </button>
-        </div>
-      )}
+      {children && <div className="p-4 sm:p-5">{children}</div>}
     </section>
   );
 }

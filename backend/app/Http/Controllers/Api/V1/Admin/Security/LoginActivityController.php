@@ -24,8 +24,14 @@ class LoginActivityController extends SecurityAdminController
         $presenter = $this->presenter();
 
         $query = AccountLoginEvent::query()
-            ->with(['account', 'device', 'session'])
-            ->orderByDesc('occurred_at');
+            ->with(['account', 'device', 'session']);
+
+        $this->selectRiskRank($query);
+        $this->applySort($query, $request, [
+            'occurred_at' => 'occurred_at',
+            'result' => 'result',
+            'risk_level' => 'risk_rank',
+        ], 'occurred_at');
 
         $this->applyAudience($query, $request);
         $this->applyFilters($query, $request);

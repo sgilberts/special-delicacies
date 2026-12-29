@@ -8,9 +8,6 @@ import {
   Modal,
   Panel,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   apiMessage,
   buttonPrimary,
   buttonSecondary,
@@ -20,7 +17,9 @@ import {
   inputClass,
   statusTone,
 } from "@/components/finance/FinanceUi";
-import { contractsApi, plansApi, type ContractDetail, type ContractPlan } from "@/lib/contracts";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { contractsApi, plansApi, type ContractDetail, type ContractOccurrence, type ContractPlan } from "@/lib/contracts";
 
 const WEEKDAYS = [
   { value: 1, label: "Mon" },
@@ -30,6 +29,30 @@ const WEEKDAYS = [
   { value: 5, label: "Fri" },
   { value: 6, label: "Sat" },
   { value: 7, label: "Sun" },
+];
+
+// The contract detail response carries every plan and the first 60 occurrences
+// by date, without pagination, so both tables sort and page in the browser.
+const occurrenceColumns: DataTableColumn<ContractOccurrence>[] = [
+  { key: "date", label: "Date", cardTitle: true, sortValue: (occurrence) => occurrence.service_date, sortType: "date", render: (occurrence) => formatDate(occurrence.service_date) },
+  {
+    key: "meal",
+    label: "Meal",
+    sortValue: (occurrence) => humanize(occurrence.meal_type),
+    sortType: "text",
+    render: (occurrence) => <>{humanize(occurrence.meal_type)}<div className="text-xs text-[var(--color-text-secondary)]">{occurrence.menu_name}</div></>,
+  },
+  { key: "location", label: "Location", hideBelow: "md", sortValue: (occurrence) => occurrence.location, sortType: "text", render: (occurrence) => occurrence.location ?? "—" },
+  { key: "planned", label: "Planned", align: "right", sortValue: (occurrence) => occurrence.planned_quantity, sortType: "number", render: (occurrence) => occurrence.planned_quantity },
+  { key: "confirmed", label: "Confirmed", align: "right", sortValue: (occurrence) => occurrence.confirmed_quantity, sortType: "number", render: (occurrence) => occurrence.confirmed_quantity ?? "—" },
+  {
+    key: "generation",
+    label: "Generation",
+    sortValue: (occurrence) => humanize(occurrence.operational_status),
+    sortType: "status",
+    render: (occurrence) => <StatusPill label={humanize(occurrence.operational_status)} tone={statusTone(occurrence.operational_status)} />,
+  },
+  { key: "order", label: "Order", hideBelow: "md", sortValue: (occurrence) => occurrence.order?.order_number, sortType: "reference", render: (occurrence) => occurrence.order?.order_number ?? "—" },
 ];
 
 const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack", "other"];
@@ -177,6 +200,83 @@ export default function ContractDetailModal({
   }
 
   const contract = detail?.contract;
+
+  const planColumns = (currency: string | undefined): DataTableColumn<ContractPlan>[] => [
+    {
+      key: "plan",
+      label: "Plan",
+      cardTitle: true,
+      sortValue: (plan) => plan.name,
+      sortType: "text",
+      render: (plan) => (
+        <>
+          <div className="font-semibold text-[var(--color-text)]">{plan.name}</div>
+          <div className="text-xs text-[var(--color-text-secondary)]">{plan.reference} · v{plan.version}</div>
+        </>
+      ),
+    },
+    {
+      key: "meal",
+      label: "Meal",
+      sortValue: (plan) => humanize(plan.meal_type),
+      sortType: "text",
+      render: (plan) => <>{humanize(plan.meal_type)}<div className="text-xs text-[var(--color-text-secondary)]">{plan.menu_name}</div></>,
+    },
+    { key: "price", label: "Price", align: "right", sortValue: (plan) => plan.unit_price, sortType: "currency", render: (plan) => formatMoney(plan.unit_price, currency) },
+    {
+      key: "quantity",
+      label: "Quantity",
+      align: "right",
+      sortValue: (plan) => plan.default_quantity,
+      sortType: "number",
+      render: (plan) => <>{plan.default_quantity}{plan.min_quantity || plan.max_quantity ? <span className="block text-xs text-[var(--color-text-secondary)]">{plan.min_quantity ?? "—"}–{plan.max_quantity ?? "—"}</span> : null}</>,
+    },
+    {
+      key: "schedule",
+      label: "Schedule",
+      hideBelow: "lg",
+      sortValue: (plan) => humanize(plan.frequency),
+      sortType: "text",
+      render: (plan) => (
+        <>
+          {humanize(plan.frequency)}
+          {plan.service_days?.length ? <span className="block text-xs text-[var(--color-text-secondary)]">{plan.service_days.map((day) => WEEKDAYS.find((weekday) => weekday.value === day)?.label ?? day).join(", ")}</span> : null}
+        </>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (plan) => humanize(plan.status),
+      sortType: "status",
+      render: (plan) => <StatusPill label={humanize(plan.status)} tone={statusTone(plan.status)} />,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (plan) => (
+        <>
+          {canManage && plan.status === "draft" && (
+            <Tooltip label="Activate plan">
+              <button type="button" className={buttonSecondary} aria-label={`Activate ${plan.name}`} onClick={() => void run(`activate-${plan.id}`, () => plansApi.activate(plan.id))}>
+                Activate
+              </button>
+            </Tooltip>
+          )}
+          {canGenerate && plan.status === "active" && (
+            <Tooltip label="Generate service occurrences">
+              <button type="button" className={buttonSecondary} aria-label={`Generate occurrences for ${plan.name}`} disabled={busy === `generate-${plan.id}`} onClick={() => void generate(plan)}>
+                {busy === `generate-${plan.id}` ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Play className="mr-1 h-4 w-4" />}
+                Generate
+              </button>
+            </Tooltip>
+          )}
+        </>
+      ),
+    },
+  ];
 
   return (
     <Modal title={contract ? `${contract.reference} · ${contract.title}` : "Service contract"} onClose={onClose} wide>
@@ -376,45 +476,14 @@ export default function ContractDetailModal({
             {detail.plans.length === 0 && !planForm ? (
               <EmptyState message="No recurring plan yet. A contract needs at least one plan before it can be submitted." />
             ) : (
-              <div className="mt-3 overflow-x-auto">
-                <TableShell>
-                  <thead>
-                    <tr>
-                      <Th>Plan</Th><Th>Meal</Th><Th>Price</Th><Th>Quantity</Th><Th>Schedule</Th><Th>Status</Th><Th>Actions</Th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {detail.plans.map((plan) => (
-                      <tr key={plan.id}>
-                        <Td>
-                          <div className="font-semibold text-[var(--color-text)]">{plan.name}</div>
-                          <div className="text-xs text-[var(--color-text-secondary)]">{plan.reference} · v{plan.version}</div>
-                        </Td>
-                        <Td>{humanize(plan.meal_type)}<div className="text-xs text-[var(--color-text-secondary)]">{plan.menu_name}</div></Td>
-                        <Td>{formatMoney(plan.unit_price, detail.billing.currency)}</Td>
-                        <Td>{plan.default_quantity}{plan.min_quantity || plan.max_quantity ? <span className="block text-xs text-[var(--color-text-secondary)]">{plan.min_quantity ?? "—"}–{plan.max_quantity ?? "—"}</span> : null}</Td>
-                        <Td>
-                          {humanize(plan.frequency)}
-                          {plan.service_days?.length ? <span className="block text-xs text-[var(--color-text-secondary)]">{plan.service_days.map((day) => WEEKDAYS.find((weekday) => weekday.value === day)?.label ?? day).join(", ")}</span> : null}
-                        </Td>
-                        <Td><StatusPill label={humanize(plan.status)} tone={statusTone(plan.status)} /></Td>
-                        <Td>
-                          {canManage && plan.status === "draft" && (
-                            <button type="button" className={buttonSecondary} onClick={() => void run(`activate-${plan.id}`, () => plansApi.activate(plan.id))}>
-                              Activate
-                            </button>
-                          )}
-                          {canGenerate && plan.status === "active" && (
-                            <button type="button" className={buttonSecondary} disabled={busy === `generate-${plan.id}`} onClick={() => void generate(plan)}>
-                              {busy === `generate-${plan.id}` ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Play className="mr-1 h-4 w-4" />}
-                              Generate
-                            </button>
-                          )}
-                        </Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableShell>
+              <div className="mt-3">
+                <DataTable
+                  columns={planColumns(detail.billing.currency)}
+                  rows={detail.plans}
+                  rowKey={(plan) => plan.id}
+                  caption="Recurring service plans"
+                  emptyLabel="No recurring plan yet."
+                />
               </div>
             )}
 
@@ -433,30 +502,15 @@ export default function ContractDetailModal({
 
           <Panel>
             <h3 className="text-sm font-bold text-[var(--color-text)]">Recurring service occurrences</h3>
-            {detail.occurrences.length === 0 ? (
-              <EmptyState message="No occurrence has been generated yet." />
-            ) : (
-              <div className="mt-2 overflow-x-auto">
-                <TableShell>
-                  <thead>
-                    <tr><Th>Date</Th><Th>Meal</Th><Th>Location</Th><Th>Planned</Th><Th>Confirmed</Th><Th>Generation</Th><Th>Order</Th></tr>
-                  </thead>
-                  <tbody>
-                    {detail.occurrences.map((occurrence) => (
-                      <tr key={occurrence.id}>
-                        <Td>{formatDate(occurrence.service_date)}</Td>
-                        <Td>{humanize(occurrence.meal_type)}<div className="text-xs text-[var(--color-text-secondary)]">{occurrence.menu_name}</div></Td>
-                        <Td>{occurrence.location ?? "—"}</Td>
-                        <Td>{occurrence.planned_quantity}</Td>
-                        <Td>{occurrence.confirmed_quantity ?? "—"}</Td>
-                        <Td><StatusPill label={humanize(occurrence.operational_status)} tone={statusTone(occurrence.operational_status)} /></Td>
-                        <Td>{occurrence.order?.order_number ?? "—"}</Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableShell>
-              </div>
-            )}
+            <div className="mt-2">
+              <DataTable
+                columns={occurrenceColumns}
+                rows={detail.occurrences}
+                rowKey={(occurrence) => occurrence.id}
+                caption="Recurring service occurrences"
+                emptyLabel="No occurrence has been generated yet."
+              />
+            </div>
           </Panel>
 
           <Panel>

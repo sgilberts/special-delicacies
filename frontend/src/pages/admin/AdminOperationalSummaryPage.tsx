@@ -12,9 +12,6 @@ import {
   Panel,
   PolicyBanner,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   apiMessage,
   buttonPrimary,
   buttonSecondary,
@@ -22,7 +19,11 @@ import {
   humanize,
   inputClass,
 } from "@/components/finance/FinanceUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import { financeApi, type OperationalSummary } from "@/lib/finance";
+
+type GatewayVerifiedRow = OperationalSummary["receipts"]["gateway_verified"][number];
 
 export default function AdminOperationalSummaryPage() {
   const { user } = useAuth();
@@ -52,6 +53,48 @@ export default function AdminOperationalSummaryPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The gateway rows arrive complete in one response, so the shared table sorts and pages them.
+  const gatewayColumns: DataTableColumn<GatewayVerifiedRow>[] = [
+    {
+      key: "provider",
+      label: "Provider",
+      cardTitle: true,
+      sortValue: (row) => row.provider,
+      sortType: "text",
+      render: (row) => <span className="font-medium">{humanize(row.provider)}</span>,
+    },
+    {
+      key: "currency",
+      label: "Currency",
+      sortValue: (row) => row.currency,
+      sortType: "reference",
+      render: (row) => <span className="font-mono text-xs">{row.currency}</span>,
+    },
+    {
+      key: "amount",
+      label: "Verified amount",
+      align: "right",
+      sortValue: (row) => row.amount,
+      sortType: "currency",
+      render: (row) => <span className="tabular-nums">{formatMoney(row.amount, row.currency)}</span>,
+    },
+    {
+      key: "receipts",
+      label: "Receipts",
+      align: "right",
+      sortValue: (row) => row.receipt_count,
+      sortType: "number",
+      render: (row) => <span className="tabular-nums">{row.receipt_count}</span>,
+    },
+    {
+      key: "settlement",
+      label: "Settlement",
+      sortValue: () => "Not available",
+      sortType: "status",
+      render: () => <StatusPill label="Not available" tone="neutral" />,
+    },
+  ];
 
   return (
     <div className="space-y-4">
@@ -164,32 +207,14 @@ export default function AdminOperationalSummaryPage() {
           <Panel>
             <h2 className="text-sm font-semibold text-[var(--color-text)]">Gateway verification is not settlement</h2>
             <p className="mt-1 text-xs text-[var(--color-text-secondary)]">{summary.receipts.provider_settlement.reason}</p>
-            {summary.receipts.gateway_verified.length === 0 ? (
-              <p className="mt-2 text-xs text-[var(--color-text-secondary)]">No gateway-verified receipts in this period.</p>
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Provider</Th>
-                    <Th>Currency</Th>
-                    <Th className="text-right">Verified amount</Th>
-                    <Th className="text-right">Receipts</Th>
-                    <Th>Settlement</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summary.receipts.gateway_verified.map((row) => (
-                    <tr key={`${row.provider}-${row.currency}`}>
-                      <Td>{humanize(row.provider)}</Td>
-                      <Td>{row.currency}</Td>
-                      <Td className="text-right">{formatMoney(row.amount, row.currency)}</Td>
-                      <Td className="text-right">{row.receipt_count}</Td>
-                      <Td><StatusPill label="Not available" tone="neutral" /></Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
+            <DataTable
+              columns={gatewayColumns}
+              rows={summary.receipts.gateway_verified}
+              rowKey={(row) => `${row.provider}-${row.currency}`}
+              caption="Gateway-verified receipts"
+              emptyLabel="No gateway-verified receipts in this period."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
 
           <Panel>

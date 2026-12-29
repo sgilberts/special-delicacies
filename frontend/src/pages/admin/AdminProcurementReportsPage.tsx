@@ -4,6 +4,8 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import DataTable, { type DataTableColumn, type DataTableServer } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 import {
   apiMessage,
   formatDate,
@@ -25,13 +27,9 @@ import {
   LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
-  TableShell,
   Tabs,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
@@ -94,15 +92,327 @@ interface DemandSummary {
   ingredient_demand: { available: boolean; message: string };
 }
 
+type DemandItem = DemandSummary["confirmed_orders"]["items"][number];
+
+interface ReportRows {
+  requisitions: ReportRequisitionRow[];
+  "purchase-orders": ReportOrderRow[];
+  receipts: GoodsReceiptRow[];
+  invoices: SupplierInvoiceRow[];
+  suppliers: ReportSupplierRow[];
+}
+
+const EMPTY_ROWS: ReportRows = { requisitions: [], "purchase-orders": [], receipts: [], invoices: [], suppliers: [] };
+
+// Sort keys match the whitelists in ProcurementReportService; columns resolved
+// from a relation or computed per row carry no sortValue.
+const REQUISITION_COLUMNS: DataTableColumn<ReportRequisitionRow>[] = [
+  {
+    key: "reference",
+    label: "Reference",
+    cardTitle: true,
+    cellClassName: "font-mono text-xs",
+    sortValue: (row) => row.reference,
+    sortType: "reference",
+    render: (row) => row.reference,
+  },
+  {
+    key: "status",
+    label: "Status",
+    sortValue: (row) => row.status,
+    sortType: "status",
+    render: (row) => <StatusPill label={humanize(row.status)} tone={statusTone(row.status)} />,
+  },
+  {
+    key: "requester",
+    label: "Requester",
+    render: (row) => row.requester ?? "—",
+  },
+  {
+    key: "reviewer",
+    label: "Reviewer",
+    hideBelow: "lg",
+    render: (row) => row.reviewer ?? "—",
+  },
+  {
+    key: "location",
+    label: "Location",
+    hideBelow: "md",
+    render: (row) => row.location ?? "—",
+  },
+  {
+    key: "lines_count",
+    label: "Lines",
+    align: "right",
+    sortValue: (row) => row.lines_count,
+    sortType: "number",
+    render: (row) => row.lines_count,
+  },
+  {
+    key: "submitted_at",
+    label: "Submitted",
+    cellClassName: "text-xs",
+    sortValue: (row) => row.submitted_at,
+    sortType: "date",
+    render: (row) => formatDateTime(row.submitted_at),
+  },
+];
+
+const ORDER_COLUMNS: DataTableColumn<ReportOrderRow>[] = [
+  {
+    key: "reference",
+    label: "Reference",
+    cardTitle: true,
+    cellClassName: "font-mono text-xs",
+    sortValue: (row) => row.reference,
+    sortType: "reference",
+    render: (row) => row.reference,
+  },
+  {
+    key: "supplier",
+    label: "Supplier",
+    render: (row) => row.supplier ?? "—",
+  },
+  {
+    key: "status",
+    label: "Status",
+    sortValue: (row) => row.status,
+    sortType: "status",
+    render: (row) => <StatusPill label={row.status_label ?? humanize(row.status)} tone={statusTone(row.status)} />,
+  },
+  {
+    key: "total_amount",
+    label: "Total",
+    align: "right",
+    sortValue: (row) => row.total_amount,
+    sortType: "currency",
+    render: (row) => formatMoney(row.total_amount, row.currency),
+  },
+  {
+    key: "progress",
+    label: "Progress",
+    align: "right",
+    cellClassName: "text-xs",
+    render: (row) => (
+      <>
+        {row.progress}%
+        <span className="block text-[var(--color-text-secondary)]">
+          {formatQuantity(row.received_quantity)} / {formatQuantity(row.ordered_quantity)}
+        </span>
+      </>
+    ),
+  },
+  {
+    key: "expected_delivery_date",
+    label: "Expected",
+    cellClassName: "text-xs",
+    sortValue: (row) => row.expected_delivery_date,
+    sortType: "date",
+    render: (row) => formatDate(row.expected_delivery_date),
+  },
+  {
+    key: "approved_by",
+    label: "Approved by",
+    hideBelow: "lg",
+    cellClassName: "text-xs",
+    render: (row) => row.approved_by ?? "—",
+  },
+];
+
+const RECEIPT_COLUMNS: DataTableColumn<GoodsReceiptRow>[] = [
+  {
+    key: "reference",
+    label: "Reference",
+    cardTitle: true,
+    cellClassName: "font-mono text-xs",
+    sortValue: (row) => row.reference,
+    sortType: "reference",
+    render: (row) => row.reference,
+  },
+  {
+    key: "purchase_order",
+    label: "Purchase order",
+    cellClassName: "font-mono text-xs",
+    render: (row) => row.purchase_order ?? "—",
+  },
+  {
+    key: "supplier",
+    label: "Supplier",
+    render: (row) => row.supplier ?? "—",
+  },
+  {
+    key: "received_by",
+    label: "Received by",
+    hideBelow: "lg",
+    render: (row) => row.received_by ?? "—",
+  },
+  {
+    key: "received_at",
+    label: "Received",
+    cellClassName: "text-xs",
+    sortValue: (row) => row.received_at,
+    sortType: "date",
+    render: (row) => formatDateTime(row.received_at),
+  },
+  {
+    key: "lines",
+    label: "Lines",
+    cellClassName: "text-xs",
+    render: (row) => row.lines
+        .map((line) => `${line.item ?? line.sku}: ${line.accepted_quantity} accepted / ${line.delivered_quantity}`)
+        .join(" · "),
+  },
+];
+
+const INVOICE_COLUMNS: DataTableColumn<SupplierInvoiceRow>[] = [
+  {
+    key: "reference",
+    label: "Reference",
+    cardTitle: true,
+    cellClassName: "font-mono text-xs",
+    sortValue: (row) => row.reference,
+    sortType: "reference",
+    render: (row) => row.reference,
+  },
+  {
+    key: "supplier",
+    label: "Supplier",
+    render: (row) => row.supplier ?? "—",
+  },
+  {
+    key: "invoice_number",
+    label: "Invoice",
+    sortValue: (row) => row.invoice_number,
+    sortType: "reference",
+    render: (row) => row.invoice_number,
+  },
+  {
+    key: "invoice_date",
+    label: "Date",
+    hideBelow: "md",
+    cellClassName: "text-xs",
+    sortValue: (row) => row.invoice_date,
+    sortType: "date",
+    render: (row) => formatDate(row.invoice_date),
+  },
+  {
+    key: "due_date",
+    label: "Due",
+    cellClassName: "text-xs",
+    sortValue: (row) => row.due_date,
+    sortType: "date",
+    render: (row) => formatDate(row.due_date),
+  },
+  {
+    key: "amount",
+    label: "Amount",
+    align: "right",
+    cellClassName: "font-semibold",
+    sortValue: (row) => row.amount,
+    sortType: "currency",
+    render: (row) => formatMoney(row.amount, row.currency),
+  },
+  {
+    key: "purchase_order",
+    label: "Purchase order",
+    hideBelow: "lg",
+    cellClassName: "font-mono text-xs",
+    render: (row) => row.purchase_order ?? "—",
+  },
+  {
+    key: "status",
+    label: "Status",
+    render: (row) => <StatusPill label={humanize(row.status)} tone="neutral" />,
+  },
+];
+
+const SUPPLIER_COLUMNS: DataTableColumn<ReportSupplierRow>[] = [
+  {
+    key: "name",
+    label: "Supplier",
+    cardTitle: true,
+    sortValue: (row) => row.name,
+    sortType: "text",
+    render: (row) => (
+      <>
+        <span className="font-semibold">{row.name}</span>
+        <span className="block font-mono text-xs text-[var(--color-text-secondary)]">{row.code}</span>
+      </>
+    ),
+  },
+  {
+    key: "categories",
+    label: "Categories",
+    hideBelow: "lg",
+    cellClassName: "text-xs",
+    render: (row) => row.categories.join(", ") || "—",
+  },
+  {
+    key: "purchase_order_count",
+    label: "Orders",
+    align: "right",
+    render: (row) => row.purchase_order_count,
+  },
+  {
+    key: "receipt_count",
+    label: "Receipts",
+    align: "right",
+    render: (row) => row.receipt_count,
+  },
+  {
+    key: "last_delivery_date",
+    label: "Last delivery",
+    hideBelow: "md",
+    cellClassName: "text-xs",
+    render: (row) => formatDate(row.last_delivery_date),
+  },
+  {
+    key: "rejected_or_damaged_lines",
+    label: "Rejected / damaged",
+    align: "right",
+    render: (row) => row.rejected_or_damaged_lines,
+  },
+];
+
+const DEMAND_COLUMNS: DataTableColumn<DemandItem>[] = [
+  {
+    key: "name",
+    label: "Item",
+    cardTitle: true,
+    cellClassName: "font-semibold",
+    sortValue: (row) => row.name,
+    sortType: "text",
+    render: (row) => row.name,
+  },
+  {
+    key: "quantity",
+    label: "Quantity",
+    align: "right",
+    sortValue: (row) => row.quantity,
+    sortType: "number",
+    render: (row) => row.quantity,
+  },
+  {
+    key: "orders",
+    label: "Orders",
+    align: "right",
+    sortValue: (row) => row.orders,
+    sortType: "number",
+    render: (row) => row.orders,
+  },
+];
+
 export default function AdminProcurementReportsPage() {
   const { user } = useAuth();
   const { success } = useToast();
   const canRecordInvoice = hasAnyPermission(user?.permissions ?? [], ["procurement.manage_supplier_invoices"], user?.roles);
 
   const [tab, setTab] = useState<TabKey>("requisitions");
-  const [rows, setRows] = useState<Record<TabKey, unknown[]>>({ requisitions: [], "purchase-orders": [], receipts: [], invoices: [], suppliers: [], demand: [] });
+  const [rows, setRows] = useState<ReportRows>(EMPTY_ROWS);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -136,21 +446,10 @@ export default function AdminProcurementReportsPage() {
         return;
       }
 
-      const endpoint =
-        tab === "requisitions"
-          ? "/admin/procurement/reports/requisitions"
-          : tab === "purchase-orders"
-            ? "/admin/procurement/reports/purchase-orders"
-            : tab === "receipts"
-              ? "/admin/procurement/reports/receipts"
-              : tab === "invoices"
-                ? "/admin/procurement/reports/invoices"
-                : "/admin/procurement/reports/suppliers";
-
-      const params: Record<string, string | number> = { page, per_page: 25 };
+      const params: Record<string, string | number> = { page, per_page: pageSize, ...serverSortParams(sort) };
       if (statusFilter && (tab === "requisitions" || tab === "purchase-orders")) params.status = statusFilter;
 
-      const response = await api.get<{ data: unknown[]; meta: PageMeta; outstanding_recorded_amount?: string; policy?: string }>(endpoint, { params });
+      const response = await api.get<{ data: ReportRows[typeof tab]; meta: PageMeta; outstanding_recorded_amount?: string; policy?: string }>(`/admin/procurement/reports/${tab}`, { params });
       setRows((previous) => ({ ...previous, [tab]: response.data.data }));
       setMeta(response.data.meta);
       setOutstanding(response.data.outstanding_recorded_amount ?? null);
@@ -160,7 +459,7 @@ export default function AdminProcurementReportsPage() {
     } finally {
       setLoading(false);
     }
-  }, [tab, page, statusFilter]);
+  }, [tab, page, pageSize, sort, statusFilter]);
 
   useEffect(() => {
     void load();
@@ -198,6 +497,24 @@ export default function AdminProcurementReportsPage() {
     }
   };
 
+  const server: DataTableServer = {
+    page,
+    pageCount: meta?.last_page ?? 1,
+    total: meta?.total ?? 0,
+    pageSize,
+    sort,
+    onPage: setPage,
+    onPageSizeChange: (size) => {
+      setPageSize(size);
+      setPage(1);
+    },
+    onSort: (next) => {
+      setSort(next);
+      setPage(1);
+    },
+    busy: loading,
+  };
+
   return (
     <div>
       <PageHeader
@@ -230,6 +547,8 @@ export default function AdminProcurementReportsPage() {
         onChange={(next) => {
           setTab(next);
           setPage(1);
+          setSort(null);
+          if (next !== tab) setMeta(null);
           setStatusFilter("");
           setError("");
         }}
@@ -268,10 +587,10 @@ export default function AdminProcurementReportsPage() {
           </div>
         )}
 
-        {loading ? (
-          <LoadingState />
-        ) : tab === "demand" ? (
-          demand ? (
+        {tab === "demand" ? (
+          loading ? (
+            <LoadingState />
+          ) : demand ? (
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="rounded-xl border border-[var(--color-border)] p-4">
@@ -287,28 +606,14 @@ export default function AdminProcurementReportsPage() {
 
               <div>
                 <h3 className="mb-2 text-sm font-bold text-[var(--color-text)]">Demanded menu items</h3>
-                {demand.confirmed_orders.items.length === 0 ? (
-                  <EmptyState message="No confirmed order line is outstanding." />
-                ) : (
-                  <TableShell>
-                    <thead>
-                      <tr>
-                        <Th>Item</Th>
-                        <Th className="text-right">Quantity</Th>
-                        <Th className="text-right">Orders</Th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[var(--color-border)]">
-                      {demand.confirmed_orders.items.map((item) => (
-                        <tr key={item.name}>
-                          <Td className="font-semibold">{item.name}</Td>
-                          <Td className="text-right">{item.quantity}</Td>
-                          <Td className="text-right">{item.orders}</Td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </TableShell>
-                )}
+                <DataTable
+                  columns={DEMAND_COLUMNS}
+                  rows={demand.confirmed_orders.items}
+                  rowKey={(row) => row.name}
+                  caption="Demanded menu items"
+                  density="compact"
+                  emptyLabel="No confirmed order line is outstanding."
+                />
               </div>
 
               <div className="rounded-xl border border-[var(--color-border)] p-4 text-xs text-[var(--color-text-secondary)]">
@@ -320,164 +625,66 @@ export default function AdminProcurementReportsPage() {
           ) : (
             <EmptyState message="Demand visibility is unavailable." />
           )
-        ) : rows[tab].length === 0 ? (
-          <EmptyState message="No record matches this filter." />
+        ) : tab === "requisitions" ? (
+          <DataTable
+            columns={REQUISITION_COLUMNS}
+            rows={rows.requisitions}
+            rowKey={(row) => row.id}
+            caption="Requisition report"
+            density="compact"
+            key={tab}
+            loading={loading}
+            server={server}
+            emptyLabel="No record matches this filter."
+          />
+        ) : tab === "purchase-orders" ? (
+          <DataTable
+            columns={ORDER_COLUMNS}
+            rows={rows["purchase-orders"]}
+            rowKey={(row) => row.id}
+            caption="Purchase order report"
+            density="compact"
+            key={tab}
+            loading={loading}
+            server={server}
+            emptyLabel="No record matches this filter."
+          />
+        ) : tab === "receipts" ? (
+          <DataTable
+            columns={RECEIPT_COLUMNS}
+            rows={rows.receipts}
+            rowKey={(row) => row.id}
+            caption="Goods receipt report"
+            density="compact"
+            key={tab}
+            loading={loading}
+            server={server}
+            emptyLabel="No record matches this filter."
+          />
+        ) : tab === "invoices" ? (
+          <DataTable
+            columns={INVOICE_COLUMNS}
+            rows={rows.invoices}
+            rowKey={(row) => row.id}
+            caption="Supplier invoice report"
+            density="compact"
+            key={tab}
+            loading={loading}
+            server={server}
+            emptyLabel="No record matches this filter."
+          />
         ) : (
-          <>
-            {tab === "requisitions" ? (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Reference</Th>
-                    <Th>Status</Th>
-                    <Th>Requester</Th>
-                    <Th>Reviewer</Th>
-                    <Th>Location</Th>
-                    <Th className="text-right">Lines</Th>
-                    <Th>Submitted</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {(rows.requisitions as ReportRequisitionRow[]).map((row) => (
-                    <tr key={row.id}>
-                      <Td className="font-mono text-xs">{row.reference}</Td>
-                      <Td>
-                        <StatusPill label={humanize(row.status)} tone={statusTone(row.status)} />
-                      </Td>
-                      <Td>{row.requester ?? "—"}</Td>
-                      <Td>{row.reviewer ?? "—"}</Td>
-                      <Td>{row.location ?? "—"}</Td>
-                      <Td className="text-right">{row.lines_count}</Td>
-                      <Td className="text-xs">{formatDateTime(row.submitted_at)}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            ) : tab === "purchase-orders" ? (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Reference</Th>
-                    <Th>Supplier</Th>
-                    <Th>Status</Th>
-                    <Th className="text-right">Total</Th>
-                    <Th className="text-right">Progress</Th>
-                    <Th>Expected</Th>
-                    <Th>Approved by</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {(rows["purchase-orders"] as ReportOrderRow[]).map((row) => (
-                    <tr key={row.id}>
-                      <Td className="font-mono text-xs">{row.reference}</Td>
-                      <Td>{row.supplier ?? "—"}</Td>
-                      <Td>
-                        <StatusPill label={row.status_label ?? humanize(row.status)} tone={statusTone(row.status)} />
-                      </Td>
-                      <Td className="text-right">{formatMoney(row.total_amount, row.currency)}</Td>
-                      <Td className="text-right text-xs">
-                        {row.progress}%
-                        <span className="block text-[var(--color-text-secondary)]">
-                          {formatQuantity(row.received_quantity)} / {formatQuantity(row.ordered_quantity)}
-                        </span>
-                      </Td>
-                      <Td className="text-xs">{formatDate(row.expected_delivery_date)}</Td>
-                      <Td className="text-xs">{row.approved_by ?? "—"}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            ) : tab === "receipts" ? (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Reference</Th>
-                    <Th>Purchase order</Th>
-                    <Th>Supplier</Th>
-                    <Th>Received by</Th>
-                    <Th>Received</Th>
-                    <Th>Lines</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {(rows.receipts as GoodsReceiptRow[]).map((row) => (
-                    <tr key={row.id}>
-                      <Td className="font-mono text-xs">{row.reference}</Td>
-                      <Td className="font-mono text-xs">{row.purchase_order ?? "—"}</Td>
-                      <Td>{row.supplier ?? "—"}</Td>
-                      <Td>{row.received_by ?? "—"}</Td>
-                      <Td className="text-xs">{formatDateTime(row.received_at)}</Td>
-                      <Td className="text-xs">
-                        {row.lines
-                          .map((line) => `${line.item ?? line.sku}: ${line.accepted_quantity} accepted / ${line.delivered_quantity}`)
-                          .join(" · ")}
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            ) : tab === "invoices" ? (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Reference</Th>
-                    <Th>Supplier</Th>
-                    <Th>Invoice</Th>
-                    <Th>Date</Th>
-                    <Th>Due</Th>
-                    <Th className="text-right">Amount</Th>
-                    <Th>Purchase order</Th>
-                    <Th>Status</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {(rows.invoices as SupplierInvoiceRow[]).map((row) => (
-                    <tr key={row.id}>
-                      <Td className="font-mono text-xs">{row.reference}</Td>
-                      <Td>{row.supplier ?? "—"}</Td>
-                      <Td>{row.invoice_number}</Td>
-                      <Td className="text-xs">{formatDate(row.invoice_date)}</Td>
-                      <Td className="text-xs">{formatDate(row.due_date)}</Td>
-                      <Td className="text-right font-semibold">{formatMoney(row.amount, row.currency)}</Td>
-                      <Td className="font-mono text-xs">{row.purchase_order ?? "—"}</Td>
-                      <Td>
-                        <StatusPill label={humanize(row.status)} tone="neutral" />
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            ) : (
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Supplier</Th>
-                    <Th>Categories</Th>
-                    <Th className="text-right">Orders</Th>
-                    <Th className="text-right">Receipts</Th>
-                    <Th>Last delivery</Th>
-                    <Th className="text-right">Rejected / damaged</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {(rows.suppliers as ReportSupplierRow[]).map((row) => (
-                    <tr key={row.id}>
-                      <Td>
-                        <span className="font-semibold">{row.name}</span>
-                        <span className="block font-mono text-xs text-[var(--color-text-secondary)]">{row.code}</span>
-                      </Td>
-                      <Td className="text-xs">{row.categories.join(", ") || "—"}</Td>
-                      <Td className="text-right">{row.purchase_order_count}</Td>
-                      <Td className="text-right">{row.receipt_count}</Td>
-                      <Td className="text-xs">{formatDate(row.last_delivery_date)}</Td>
-                      <Td className="text-right">{row.rejected_or_damaged_lines}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            )}
-            <Pager meta={meta} onPage={setPage} />
-          </>
+          <DataTable
+            columns={SUPPLIER_COLUMNS}
+            rows={rows.suppliers}
+            rowKey={(row) => row.id}
+            caption="Supplier activity report"
+            density="compact"
+            key={tab}
+            loading={loading}
+            server={server}
+            emptyLabel="No record matches this filter."
+          />
         )}
       </Panel>
 

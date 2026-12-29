@@ -382,6 +382,7 @@ h1, h2, h3, h4, .font-display {
   --text-headline-sm: 18px;
   --text-body-lg: 16px;
   --text-body-md: 14px;
+  --text-body-sm: 13px;
   --text-label-lg: 14px;
   --text-label-sm: 12px;
 
@@ -871,7 +872,7 @@ h1, h2, h3, h4, .font-display {
 .sd-table tbody tr { transition: background-color 120ms ease-out; }
 .sd-table tbody tr:hover { background: color-mix(in srgb, var(--color-surface-secondary) 60%, transparent); }
 
-@media (max-width: 767px) {
+@media (max-width: 767.98px) {
   .sd-table-wrap {
     overflow: visible;
     border: 0;
@@ -1024,8 +1025,15 @@ h1, h2, h3, h4, .font-display {
   align-items: center;
   gap: 8px;
 }
-.sd-table-pager__size-label { font-weight: 600; }
+.sd-table-pager__size-label { font-weight: 600; white-space: nowrap; }
+.sd-table-pager__select,
+.sd-table-sortbar .sd-select {
+  /* Native arrow: without it the control reads as a text field. */
+  -webkit-appearance: auto;
+  appearance: auto;
+}
 .sd-table-pager__select {
+  width: auto;
   min-height: 40px;
   min-width: 76px;
   padding: 4px 10px;
@@ -1063,7 +1071,7 @@ h1, h2, h3, h4, .font-display {
   opacity: 0.45;
   cursor: not-allowed;
 }
-@media (max-width: 767px) {
+@media (max-width: 767.98px) {
   .sd-table-pager {
     flex-direction: column;
     align-items: stretch;
@@ -1071,6 +1079,84 @@ h1, h2, h3, h4, .font-display {
   }
   .sd-table-pager__controls { justify-content: space-between; }
   .sd-table-pager__button { min-width: 44px; min-height: 44px; }
+}
+
+/* Columns with `hideBelow`, and the per-row details that replace them.
+   These rules are unlayered like the card layout above, so a Tailwind utility
+   (`hidden md:table-cell` lives in a cascade layer) could never win against it.
+   The doubled attribute keeps them stronger than every `td` rule in this file. */
+@media (max-width: 639.98px) { .sd-table [data-hide-below="sm"][data-hide-below] { display: none; } }
+@media (max-width: 767.98px) { .sd-table [data-hide-below="md"][data-hide-below] { display: none; } }
+@media (max-width: 1023.98px) { .sd-table [data-hide-below="lg"][data-hide-below] { display: none; } }
+@media (max-width: 1279.98px) { .sd-table [data-hide-below="xl"][data-hide-below] { display: none; } }
+@media (min-width: 640px) { .sd-table [data-show-below="sm"][data-show-below] { display: none; } }
+@media (min-width: 768px) { .sd-table [data-show-below="md"][data-show-below] { display: none; } }
+@media (min-width: 1024px) { .sd-table [data-show-below="lg"][data-show-below] { display: none; } }
+@media (min-width: 1280px) { .sd-table [data-show-below="xl"][data-show-below] { display: none; } }
+
+.sd-table__details-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 36px;
+  min-height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-body-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.sd-table__details-toggle:hover { border-color: var(--color-accent); color: var(--color-accent); }
+.sd-table__details-toggle:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.sd-table__details-toggle svg { transition: transform 120ms ease-out; }
+.sd-table__details-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.sd-table__details-text { display: none; }
+.sd-table tbody tr.sd-table__details,
+.sd-table tbody tr.sd-table__details:hover { background: var(--color-surface-secondary); }
+.sd-table__details dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+  text-align: left;
+}
+.sd-table__details dt {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.sd-table__details dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+
+/* Phone cards have no header row, so sorting moves into its own control. */
+.sd-table-sortbar { display: none; }
+@media (max-width: 767.98px) {
+  .sd-table-sortbar { display: flex; align-items: flex-end; gap: 8px; }
+  .sd-table-sortbar__field {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--color-text-secondary);
+    font-size: var(--text-body-sm);
+    font-weight: 600;
+  }
+  .sd-table__details-toggle { width: 100%; min-height: 44px; }
+  .sd-table__details-text { display: inline; }
+  /* First in the row for tables, last in the card. */
+  .sd-table tbody td[data-card-details] { order: 1; }
+  .sd-table tbody tr[data-expanded] { border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .sd-table tbody tr.sd-table__details {
+    margin-top: -10px;
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .sd-table tbody tr.sd-table__details td { display: block; text-align: left; }
 }
 
 /* Tooltips: portal bubble, theme-aware ---------------------- */

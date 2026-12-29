@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin\Recipes;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\IngredientRequirementRun;
 use App\Models\StockLocation;
@@ -18,6 +19,8 @@ use Illuminate\Http\Request;
  */
 class IngredientRequirementController extends Controller
 {
+    use SortsListings;
+
     public function __construct(
         private readonly IngredientRequirementService $requirements,
         private readonly RecipePresenter $presenter,
@@ -36,10 +39,15 @@ class IngredientRequirementController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $page = IngredientRequirementRun::query()
-            ->with('requester:id,name')
-            ->orderByDesc('id')
-            ->paginate(max(1, min($request->integer('per_page', 20), 100)));
+        $query = IngredientRequirementRun::query()->with('requester:id,name');
+
+        $this->applySort($query, $request, [
+            'reference' => 'reference',
+            'created_at' => 'created_at',
+            'window_from' => 'window_from',
+        ], 'id', 'desc');
+
+        $page = $query->paginate(max(1, min($request->integer('per_page', 20), 100)));
 
         return response()->json([
             'success' => true,

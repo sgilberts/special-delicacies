@@ -28,7 +28,19 @@ class SessionController extends SecurityAdminController
         $query = AccountLoginSession::query()
             ->with(['account', 'device'])
             ->whereNull('revoked_at')
-            ->orderByDesc('authenticated_at');
+            // A session whose token has gone, or that has expired, is not active
+            // whatever the row says. Filtering here keeps the totals accurate.
+            ->whereExists(fn ($token) => $token->selectRaw('1')
+                ->from('personal_access_tokens')
+                ->whereColumn('personal_access_tokens.id', 'account_login_sessions.personal_access_token_id'))
+            ->where(fn ($expiry) => $expiry->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+
+        $this->selectRiskRank($query);
+        $this->applySort($query, $request, [
+            'authenticated_at' => 'authenticated_at',
+            'last_activity_at' => 'last_activity_at',
+            'risk_level' => 'risk_rank',
+        ], 'authenticated_at');
 
         $this->applyAudience($query, $request);
 
@@ -41,16 +53,7 @@ class SessionController extends SecurityAdminController
 
         $page = $query->paginate($this->perPage($request));
 
-        // Sessions whose token has already gone are not active, whatever the row says.
-        $tokenIds = collect($page->items())->pluck('personal_access_token_id')->filter()->all();
-        $live = $tokenIds === []
-            ? []
-            : \Laravel\Sanctum\PersonalAccessToken::query()->whereIn('id', $tokenIds)->pluck('id')->all();
-
         $sessions = collect($page->items())
-            ->filter(fn (AccountLoginSession $session) => $session->personal_access_token_id !== null
-                && in_array($session->personal_access_token_id, $live, true)
-                && ! $session->hasExpired())
             ->map(fn (AccountLoginSession $session) => array_merge(
                 $presenter->session($session, null, $sensitive),
                 ['account' => $this->accountPayload($session->account)],
