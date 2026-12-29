@@ -149,6 +149,44 @@ class PaymentGatewayManagementTest extends TestCase
         $this->assertSame('succeeded', $transaction->fresh()->status);
     }
 
+    public function test_an_online_charge_for_a_cancelled_order_is_recorded_but_held_for_refund(): void
+    {
+        $gateway = PaymentGateway::create([
+            'provider' => 'paystack', 'display_name' => 'Paystack', 'public_key' => 'pk_test',
+            'secret_key' => 'sk_test', 'is_enabled' => true, 'is_default' => true,
+        ]);
+        $order = Order::create([
+            'order_number' => 'ORD-LATE-CHARGE', 'order_type' => Order::TYPE_DELIVERY,
+            'customer_name' => 'Late Customer', 'customer_phone' => '+233200000002',
+            'customer_email' => 'late@example.test', 'delivery_address' => 'Accra',
+            'status' => Order::STATUS_CANCELLED, 'subtotal' => '25.50', 'delivery_fee' => '0.00',
+            'total' => '25.50', 'payment_method' => Order::PAYMENT_METHOD_GATEWAY,
+            'payment_status' => Order::PAYMENT_STATUS_PENDING, 'payment_reference' => 'SD-LATE-CHARGE',
+            'payment_gateway_id' => $gateway->id,
+        ]);
+
+        app(PaymentTransactionService::class)->recordGatewaySuccess($order, 'gateway-charge-late');
+
+        $this->assertSame(Order::PAYMENT_STATUS_PENDING, $order->fresh()->payment_status, 'A cancelled order is never marked paid.');
+        $this->assertSame(Order::STATUS_CANCELLED, $order->fresh()->status);
+
+        $transaction = PaymentTransaction::where('order_id', $order->id)->firstOrFail();
+        $this->assertSame(['succeeded', '25.50'], [$transaction->status, (string) $transaction->amount]);
+        $this->assertNotNull($transaction->received_at, 'The charge is still recorded as received money.');
+
+        // Staff are asked to return the money instead of it being applied.
+        $this->assertDatabaseHas('staff_notifications', ['event' => 'payment.held_for_refund', 'subject_reference' => 'ORD-LATE-CHARGE']);
+        $this->assertDatabaseMissing('staff_notifications', ['event' => 'payment.received', 'subject_reference' => 'ORD-LATE-CHARGE']);
+
+        // A later failure event must not repair the cancelled order into a paid one.
+        app(PaymentTransactionService::class)->recordGatewayStatus($order->fresh(), 'failed', 'late-failure');
+        $this->assertSame(Order::PAYMENT_STATUS_PENDING, $order->fresh()->payment_status);
+
+        // No new checkout may be opened for a cancelled order.
+        $this->expectException(\DomainException::class);
+        app(GatewayPaymentService::class)->initialize($order->fresh());
+    }
+
     public function test_admin_favicon_upload_is_saved_and_returned_to_the_public_content_api(): void
     {
         Storage::fake('public');

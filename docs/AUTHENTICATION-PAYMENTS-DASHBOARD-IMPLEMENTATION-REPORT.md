@@ -230,6 +230,66 @@ additional passing tests are the new `dialled international prefix` data sets.
 - `backend/routes/api.php` — throttle the customer and staff profile-update routes.
 - `backend/tests/Feature/PhoneOwnershipTest.php` — new `dialled international prefix` case.
 
+## Follow-up: financial remediation and integration checks
+
+PR #81 was already merged into `main` (`8bd753c`) when this work began, so these changes are on `fix-cancelled-settlement` as a follow-up. They close the four gaps listed above.
+
+**Decision: CONDITIONALLY READY.** The four defects are fixed and tested on MySQL. Live gateways, real email and SMS, and a staging migration still need credentials or infrastructure.
+
+| Item | Result |
+| --- | --- |
+| Settlement on cancelled services | FIXED. Refused before checkout; a late charge is recorded, not applied |
+| Refund accounting | FIXED. Refunded or refunding money can no longer settle an invoice or become credit |
+| Lock-order inversion | FIXED. Deadlock (error 1213) reproduced on the original code, none after |
+| Administrator phone edits | FIXED. Ownership enforced for everyone; audited override for verified numbers |
+| Paystack, Hubtel, Kora | NOT VERIFIED LIVE. No gateway or credentials exist here. Locally signed Paystack callbacks were used |
+| Email | Mailpit only, from the earlier review. No approved test mailbox exists here |
+| SMS | NOT VERIFIED. No provider, key or approved test number is configured |
+| Realtime | VERIFIED locally with Reverb and separate signed-in sessions |
+| High contrast | VERIFIED after fixes, on the screens below |
+| Staging migration | NOT RUN. No approved staging database was provided |
+
+Definitions and lock order: [payment lifecycle](RESERVATION-BOOKING-KITCHEN-BULK-PAYMENT-LIFECYCLE.md). Phone rules: [phone](PHONE-UNIQUENESS-AND-MARKETING-FORM-FIXES.md).
+
+### Realtime
+
+Staff, waiter, two customers and an anonymous visitor connected separately.
+
+- Reservation payment, kitchen bulk payment and profile updates reached the entitled sessions. Three identical callbacks produced one notification.
+- Private channels refused the waiter (403), another customer (403) and the anonymous visitor (401). A customer asking for the staff finance channel is also refused, but with a 500 error instead of 403; this is not changed.
+- Two defects were found and fixed. With the realtime server down, a bulk-order payment was saved but its staff and customer notices were lost for good. The staff bell also missed anything sent while disconnected; it now reloads on reconnect.
+
+### High contrast
+
+Status labels, error text, the unread badge and some buttons were too dark or too pale. After the fix, no measured text fell below WCAG AA on the staff dashboard, reservations, staff and notifications pages or the customer reservation page, on desktop and phone. Text over gradients was not measured. Tablet was measured before the last badge and button fix, which were the only failures there. System mode was not checked separately. In light mode two small copper labels are below AA (3.29 and 3.77); not changed.
+
+### Migration
+
+`2026_12_29_000001_add_phone_override_permission` adds one permission and grants it to Super Administrators. Applied, rolled back and re-applied on a disposable MySQL 8.4 database. `special_delicacies_db` and `erm_db` were never contacted.
+
+### Tests
+
+| Suite | Result |
+| --- | --- |
+| Full backend, SQLite, original code | 1,588 tests: 1,580 passed, 8 skipped, 9,756 assertions |
+| Full backend, SQLite, this branch | 1,623 tests: 1,608 passed, 0 failed, 15 skipped, 9,964 assertions |
+| MySQL 8.4 concurrency, separate processes | 7 passed, 204 assertions, no deadlock recorded |
+| MySQL 8.4 payment, refund, credit and phone suites | 105 passed, 693 assertions |
+| Frontend | 131 passed |
+| TypeScript, lint, production build | 0 errors; 0 errors and 207 existing warnings; succeeded |
+
+The seven extra skips are the MySQL-only concurrency tests, run separately above. Before the fix, 15 of the first 19 settlement and refund tests failed. The full suite was not run on MySQL.
+
+One existing assertion changed: `ProfileSynchronisationTest` expected an ordinary staff manager to replace a verified number. It now expects a refusal, then success with the override permission.
+
+`AdministrativeSecurityTest::test_a_super_administrator_can_read_login_activity` fails now and then. It failed 2 of 25 runs on the original code and 3 of 25 on this branch, and is not changed.
+
+### Owner decisions and limits
+
+- Cancellation fees, deposit forfeiture and automatic refunds have no approved policy, so none was added. Money on a cancelled service waits for staff.
+- An ordinary food order charged online after it was cancelled is recorded but not applied: the order keeps its own payment state and finance is notified to refund or credit the money. Opening a new checkout for a cancelled order is refused. Confirming cash on a cancelled order is refused too.
+- Staff roles that replace verified numbers need `security.phone_override` granted.
+
 ## Files modified
 
 - `backend/app/Http/Controllers/Api/V1/Admin/AdminNotificationController.php`
@@ -238,6 +298,7 @@ additional passing tests are the new `dialled international prefix` data sets.
 - `backend/app/Http/Controllers/Api/V1/CustomerController.php`
 - `backend/app/Http/Controllers/Api/V1/PasswordRecoveryController.php`
 - `backend/app/Models/CommercialDocument.php`
+- `backend/app/Models/Order.php`
 - `backend/app/Models/Reservation.php`
 - `backend/app/Models/StaffNotification.php`
 - `backend/app/Services/AccountSecurityService.php`
@@ -245,7 +306,10 @@ additional passing tests are the new `dialled international prefix` data sets.
 - `backend/app/Services/CustomerCreditService.php`
 - `backend/app/Services/CustomerInvoicePaymentService.php`
 - `backend/app/Services/CustomerManagementService.php`
+- `backend/app/Services/GatewayPaymentService.php`
+- `backend/app/Services/LifecycleNotifier.php`
 - `backend/app/Services/PaymentAllocationService.php`
+- `backend/app/Services/PaymentTransactionService.php`
 - `backend/app/Services/RefundService.php`
 - `backend/app/Services/ReservationInvoiceService.php`
 - `backend/app/Services/ReservationPaymentService.php`
@@ -253,6 +317,7 @@ additional passing tests are the new `dialled international prefix` data sets.
 - `backend/app/Services/StaffNotificationService.php`
 - `backend/routes/api.php`
 - `backend/routes/channels.php`
+- `backend/tests/Feature/PaymentGatewayManagementTest.php`
 - `frontend/package.json`
 - `frontend/src/App.tsx`
 - `frontend/src/components/admin/customers/CustomerDetailModal.tsx`

@@ -13,6 +13,12 @@ The database compared numbers as text, so `0241234567` and `+233 24 123 4567` co
 
 It applies to registration, customer and staff profile changes, and phone verification. Ownership is never transferred.
 
+### Staff editing someone else's number
+
+- The same check and per-number lock now cover customer and staff accounts created or edited by an administrator, and accounts claimed from a catering request. Nobody, including a Super Administrator, can assign a number another account of that type holds.
+- Replacing a **verified** number needs the `security.phone_override` permission and a written reason. It is recorded as `customer.phone_override` or `staff.phone_override`. Only Super Administrators have it by default.
+- The new number starts unverified, and a code sent to the old number cannot verify it.
+
 The verified response names no account. In registration it is given only when everything else in the form is valid, and that endpoint allows five attempts a minute. There is no separate lookup.
 
 `PhoneTakenDialog` shows the message. The form keeps what was typed. "Sign in instead" is offered only during registration.

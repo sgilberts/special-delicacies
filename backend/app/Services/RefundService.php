@@ -9,6 +9,7 @@ use App\Models\RefundEvent;
 use App\Models\RefundRequest;
 use App\Models\Reservation;
 use App\Models\User;
+use Closure;
 use DomainException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -20,6 +21,7 @@ class RefundService
         private readonly Stage4cPolicy $policy,
         private readonly GatewayPaymentService $gateway,
         private readonly AuditService $audit,
+        private readonly FinancialLocks $locks,
     ) {}
 
     public function eligiblePayments(array $filters = []): LengthAwarePaginator
@@ -96,8 +98,8 @@ class RefundService
         if (trim($reason) === '') throw new DomainException('A reason is required to request a refund.');
         $this->assertReference($reference);
 
-        return DB::transaction(function () use ($paymentId, $minor, $reason, $reference, $actor): RefundRequest {
-            $payment = PaymentTransaction::query()->lockForUpdate()->findOrFail($paymentId);
+        return $this->locks->run(function () use ($paymentId, $minor, $reason, $reference, $actor): RefundRequest {
+            $payment = PaymentTransaction::query()->findOrFail($paymentId);
             $this->assertRefundablePayment($payment);
 
             $existing = RefundRequest::query()->where('refund_reference', $reference)->first();
@@ -137,7 +139,8 @@ class RefundService
             ]);
 
             // Staff notification centre: a refund request needs a second reviewer.
-            try {
+            // Sent after the commit, so a retried transaction never announces twice.
+            DB::afterCommit(fn () => rescue(function () use ($refund): void {
                 app(\App\Services\StaffNotificationService::class)->dispatch([
                     'category' => \App\Models\StaffNotification::CATEGORY_REFUND,
                     'event' => 'refund.requested',
@@ -151,12 +154,10 @@ class RefundService
                     'permission' => 'financials.refunds.view',
                     'dedupe_key' => 'refund.'.$refund->id.'.requested',
                 ]);
-            } catch (\Throwable $exception) {
-                report($exception);
-            }
+            }));
 
             return $refund->fresh(['payment']);
-        }, 3);
+        }, payments: [$paymentId]);
     }
 
     public function approve(int $id, User $actor, ?string $reason = null): RefundRequest
@@ -184,7 +185,7 @@ class RefundService
     {
         if (trim($reason) === '') throw new DomainException('A rejection reason is required.');
 
-        return DB::transaction(function () use ($id, $actor, $reason): RefundRequest {
+        return $this->lockedWithPayment($id, function () use ($id, $actor, $reason): RefundRequest {
             $refund = RefundRequest::query()->lockForUpdate()->findOrFail($id);
             if ($refund->status === RefundRequest::STATUS_REJECTED) return $refund;
             if (! in_array($refund->status, [RefundRequest::STATUS_REQUESTED, RefundRequest::STATUS_APPROVED], true)) {
@@ -199,8 +200,10 @@ class RefundService
             ])->save();
             $this->event($refund, 'rejected', $from, RefundRequest::STATUS_REJECTED, $actor, trim($reason));
             $this->audit->log($actor, 'stage4c.refund.rejected', 'Rejected refund '.$refund->refund_reference.'.', $refund, null, ['reason' => trim($reason)]);
+            $this->refreshReservation($refund);
+
             return $refund->fresh(['payment']);
-        }, 3);
+        });
     }
 
     /**
@@ -351,28 +354,25 @@ class RefundService
 
     public function confirm(int $id, User $actor, ?string $providerReference, ?string $evidence): RefundRequest
     {
-        $refund = DB::transaction(function () use ($id, $actor, $providerReference, $evidence): RefundRequest {
+        // The provider is asked before any lock is taken, so a slow answer never
+        // holds up payments on the same invoice.
+        $refund = RefundRequest::query()->with('payment')->findOrFail($id);
+        if ($refund->status === RefundRequest::STATUS_CONFIRMED) return $refund;
+        $this->assertConfirmable($refund, $actor);
+        $verified = $this->verifiedProviderReference($refund);
+
+        $refund = $this->lockedWithPayment($id, function () use ($id, $actor, $providerReference, $evidence, $verified): RefundRequest {
             $refund = RefundRequest::query()->lockForUpdate()->with('payment')->findOrFail($id);
             if ($refund->status === RefundRequest::STATUS_CONFIRMED) return $refund;
-            if ($refund->status !== RefundRequest::STATUS_SUBMITTED) throw new DomainException('Only submitted refunds can be confirmed.');
-            if ($this->policy->separationOfDutiesRequired() && (int) $refund->requested_by === (int) $actor->id) {
-                throw new DomainException('A different staff member must confirm this refund.');
-            }
+            $this->assertConfirmable($refund, $actor);
 
             $mode = $refund->metadata['mode'] ?? 'manual';
             $reference = $providerReference;
-            if ($mode === 'provider' && $this->policy->providerRefundsEnabled()) {
-                if (! $refund->provider_refund_reference) {
-                    throw new DomainException('The provider refund reference is not recorded. Reconcile this refund before confirming it.');
+            if ($verified !== null) {
+                if ($refund->provider_refund_reference !== $verified) {
+                    throw new DomainException('This refund changed while it was being verified. Please try again.');
                 }
-                $verification = $this->gateway->verifyRefund($refund->payment, (string) $refund->provider_refund_reference);
-                $expectedMinor = PaymentAllocationService::toMinorUnits((string) $refund->amount);
-                if (($verification['provider_status'] ?? null) !== 'processed'
-                    || (int) ($verification['amount_minor'] ?? -1) !== $expectedMinor
-                    || strtoupper((string) ($verification['currency'] ?? '')) !== strtoupper((string) $refund->currency)) {
-                    throw new DomainException('The provider has not confirmed the exact refund amount and currency.');
-                }
-                $reference = $refund->provider_refund_reference;
+                $reference = $verified;
             } else {
                 if (trim((string) $evidence) === '') throw new DomainException('Manual refund confirmation requires recorded evidence.');
                 if (trim((string) $reference) === '') throw new DomainException('Manual refund confirmation requires a payment reference.');
@@ -387,25 +387,17 @@ class RefundService
             ])->save();
             $this->event($refund, 'confirmed', RefundRequest::STATUS_SUBMITTED, RefundRequest::STATUS_CONFIRMED, $actor, null, $reference, ['mode' => $mode]);
 
-            if ($this->policy->markTransactionRefunded() && $refund->payment) {
-                $remaining = $this->refundableMinor($refund->payment);
-                if ($remaining === 0) $refund->payment->forceFill(['status' => 'refunded'])->save();
+            if ($this->policy->markTransactionRefunded() && $refund->payment && $this->fullyReturned($refund->payment)) {
+                $refund->payment->forceFill(['status' => 'refunded'])->save();
             }
-
             // A returned deposit no longer counts as paid on its reservation.
-            if ($refund->payment?->payment_purpose === ReservationPaymentService::PURPOSE && $refund->payment->reservation_id) {
-                $reservation = Reservation::query()->lockForUpdate()->find($refund->payment->reservation_id);
-                if ($reservation) {
-                    app(ReservationPaymentService::class)->refreshPaid($reservation);
-                    $reservation->save();
-                }
-            }
+            $this->refreshReservation($refund);
 
             $this->audit->log($actor, 'stage4c.refund.confirmed', 'Confirmed refund '.$refund->refund_reference.'.', $refund, null, [
                 'amount' => $refund->amount, 'currency' => $refund->currency, 'mode' => $mode, 'reference' => $reference,
             ]);
             return $refund->fresh(['payment']);
-        }, 3);
+        });
 
         // Phase 20: reverse the loyalty points this receipt earned, as a new
         // ledger entry. A loyalty failure never affects the confirmed refund.
@@ -418,7 +410,7 @@ class RefundService
     {
         if (trim($reason) === '') throw new DomainException('A failure reason is required.');
 
-        return DB::transaction(function () use ($id, $actor, $reason): RefundRequest {
+        return $this->lockedWithPayment($id, function () use ($id, $actor, $reason): RefundRequest {
             $refund = RefundRequest::query()->lockForUpdate()->findOrFail($id);
             if ($refund->status === RefundRequest::STATUS_FAILED) return $refund;
             if (! in_array($refund->status, [RefundRequest::STATUS_APPROVED, RefundRequest::STATUS_SUBMITTED], true)) {
@@ -432,8 +424,67 @@ class RefundService
             ])->save();
             $this->event($refund, 'failed', $from, RefundRequest::STATUS_FAILED, $actor, trim($reason));
             $this->audit->log($actor, 'stage4c.refund.failed', 'Marked refund '.$refund->refund_reference.' as failed.', $refund, null, ['reason' => trim($reason)]);
+            $this->refreshReservation($refund);
+
             return $refund->fresh(['payment']);
-        }, 3);
+        });
+    }
+
+    /** Hold the refund's receipt, and everything it affects, while its outcome is recorded. */
+    private function lockedWithPayment(int $id, Closure $work): RefundRequest
+    {
+        $payment = RefundRequest::query()->with('payment')->findOrFail($id)->payment;
+
+        return $this->locks->run($work, payments: [$payment?->id], reservation: $this->isDeposit($payment) ? $payment->reservation_id : null);
+    }
+
+    private function isDeposit(?PaymentTransaction $payment): bool
+    {
+        return $payment?->payment_purpose === ReservationPaymentService::PURPOSE && $payment->reservation_id !== null;
+    }
+
+    /** A deposit waits for its refund to be decided; whatever is kept then counts as paid. */
+    private function refreshReservation(RefundRequest $refund): void
+    {
+        if ($this->isDeposit($refund->payment) && $reservation = Reservation::query()->find($refund->payment->reservation_id)) {
+            app(ReservationPaymentService::class)->refreshPaid($reservation);
+            $reservation->save();
+        }
+    }
+
+    private function assertConfirmable(RefundRequest $refund, User $actor): void
+    {
+        if ($refund->status !== RefundRequest::STATUS_SUBMITTED) throw new DomainException('Only submitted refunds can be confirmed.');
+        if ($this->policy->separationOfDutiesRequired() && (int) $refund->requested_by === (int) $actor->id) {
+            throw new DomainException('A different staff member must confirm this refund.');
+        }
+    }
+
+    /** The provider's reference once it reports the exact refund as processed; null for a manual refund. */
+    private function verifiedProviderReference(RefundRequest $refund): ?string
+    {
+        if (($refund->metadata['mode'] ?? 'manual') !== 'provider' || ! $this->policy->providerRefundsEnabled()) {
+            return null;
+        }
+        if (! $refund->provider_refund_reference) {
+            throw new DomainException('The provider refund reference is not recorded. Reconcile this refund before confirming it.');
+        }
+        $verification = $this->gateway->verifyRefund($refund->payment, (string) $refund->provider_refund_reference);
+        if (($verification['provider_status'] ?? null) !== 'processed'
+            || (int) ($verification['amount_minor'] ?? -1) !== PaymentAllocationService::toMinorUnits((string) $refund->amount)
+            || strtoupper((string) ($verification['currency'] ?? '')) !== strtoupper((string) $refund->currency)) {
+            throw new DomainException('The provider has not confirmed the exact refund amount and currency.');
+        }
+
+        return (string) $refund->provider_refund_reference;
+    }
+
+    private function fullyReturned(PaymentTransaction $payment): bool
+    {
+        $returned = RefundRequest::query()->where('payment_transaction_id', $payment->id)
+            ->where('status', RefundRequest::STATUS_CONFIRMED)->sum('amount');
+
+        return PaymentAllocationService::toMinorUnits((string) $returned) >= PaymentAllocationService::toMinorUnits((string) $payment->amount);
     }
 
     /**
@@ -442,21 +493,7 @@ class RefundService
      */
     public function refundableMinor(PaymentTransaction $payment): int
     {
-        $committed = RefundRequest::query()
-            ->where('payment_transaction_id', $payment->id)
-            ->whereIn('status', [
-                RefundRequest::STATUS_REQUESTED, RefundRequest::STATUS_APPROVED,
-                // An unresolved provider submission still reserves the funds.
-                RefundRequest::STATUS_SUBMITTING,
-                RefundRequest::STATUS_SUBMITTED, RefundRequest::STATUS_CONFIRMED,
-            ])->sum('amount');
-
-        return max(0,
-            PaymentAllocationService::toMinorUnits((string) $payment->amount)
-            - PaymentAllocationService::toMinorUnits((string) ($committed ?: '0'))
-            - $this->allocations->paymentAllocatedMinorForPayment($payment->id)
-            - $this->allocations->creditDesignatedMinorForPayment($payment->id)
-        );
+        return $this->allocations->availableMinorForPayment($payment->id);
     }
 
     private function assertRefundablePayment(PaymentTransaction $payment): void

@@ -39,7 +39,10 @@ class CustomerManagementService
 
     public const SORTS = ['name', 'joined'];
 
-    public function __construct(private readonly AuditService $auditService) {}
+    public function __construct(
+        private readonly AuditService $auditService,
+        private readonly PhoneOwnership $phones,
+    ) {}
 
     /**
      * Server-side listing: search, filters, sorting and pagination all run in
@@ -155,7 +158,7 @@ class CustomerManagementService
         $values = $this->normalize(Arr::only($input, self::EDITABLE_FIELDS), null);
 
         try {
-            return DB::transaction(function () use ($values, $actor, $request): Customer {
+            return $this->phones->claim(Customer::class, (string) $values['phone'], null, fn () => DB::transaction(function () use ($values, $actor, $request): Customer {
                 $customer = new Customer();
                 $customer->fill($values + [
                     'is_active' => true,
@@ -173,7 +176,7 @@ class CustomerManagementService
                 $this->record($customer, $actor, 'customer.created', 'Created customer record', $request, null, $values);
 
                 return $customer;
-            });
+            }));
         } catch (QueryException) {
             throw ValidationException::withMessages(['email' => ['An account with those contact details already exists.']]);
         }
@@ -185,36 +188,47 @@ class CustomerManagementService
     public function update(Customer $customer, array $input, User $actor, Request $request): Customer
     {
         $values = $this->normalize(Arr::only($input, self::EDITABLE_FIELDS), $customer);
-        $before = Arr::only($customer->getAttributes(), array_keys($values));
-        $changed = array_keys(array_filter($values, fn ($value, $field) => (string) $customer->getAttribute($field) !== (string) $value, ARRAY_FILTER_USE_BOTH));
+        $reason = trim((string) ($input['phone_change_reason'] ?? ''));
 
-        if ($changed === []) {
-            return $customer;
-        }
+        $save = fn (): bool => DB::transaction(function () use ($customer, $values, $reason, $actor, $request): bool {
+            // Decide on the record as it is now, not as the form was loaded.
+            Customer::query()->whereKey($customer->id)->lockForUpdate()->value('id');
+            $customer->refresh();
+            $changed = array_keys(array_filter($values, fn ($value, $field) => (string) $customer->getAttribute($field) !== (string) $value, ARRAY_FILTER_USE_BOTH));
+            if ($changed === []) {
+                return false;
+            }
+            $before = Arr::only($customer->getAttributes(), $changed);
+
+            // Changing a contact detail invalidates its verification, exactly
+            // as the customer's own profile update does.
+            if (in_array('email', $changed, true)) {
+                $customer->email_verified_at = null;
+            }
+            $override = false;
+            if (in_array('phone', $changed, true) && ! GhanaPhoneNumber::sameNumber($values['phone'], $customer->phone)) {
+                $override = $this->phones->authorizeStaffChange($actor, $customer, $values['phone'], $reason);
+                $customer->phone_verified_at = null;
+            }
+
+            $customer->fill($values)->save();
+
+            $this->record($customer, $actor, 'customer.updated', 'Updated customer profile', $request, $before, Arr::only($values, $changed));
+            if ($override) {
+                $this->record($customer, $actor, 'customer.phone_override', 'Replaced a verified phone number: '.$reason, $request, Arr::only($before, ['phone']), ['phone' => $values['phone'], 'reason' => $reason]);
+            }
+
+            return true;
+        });
 
         try {
-            DB::transaction(function () use ($customer, $values, $changed, $before, $actor, $request): void {
-                // Changing a contact detail invalidates its verification, exactly
-                // as the customer's own profile update does.
-                if (in_array('email', $changed, true)) {
-                    $customer->email_verified_at = null;
-                }
-                if (in_array('phone', $changed, true) && ! GhanaPhoneNumber::sameNumber($values['phone'] ?? null, (string) $customer->phone)) {
-                    $customer->phone_verified_at = null;
-                }
-
-                $customer->fill($values)->save();
-
-                $this->record(
-                    $customer,
-                    $actor,
-                    'customer.updated',
-                    'Updated customer profile',
-                    $request,
-                    Arr::only($before, $changed),
-                    Arr::only($values, $changed)
-                );
-            });
+            // Locked per number, so two staff cannot give one number to two people.
+            $saved = isset($values['phone'])
+                ? $this->phones->claim(Customer::class, $values['phone'], $customer->id, $save)
+                : $save();
+            if (! $saved) {
+                return $customer;
+            }
         } catch (QueryException) {
             throw ValidationException::withMessages(['email' => ['An account with those contact details already exists.']]);
         }
@@ -336,17 +350,8 @@ class CustomerManagementService
         }
 
         if (array_key_exists('phone', $values)) {
-            $phone = GhanaPhoneNumber::normalize((string) $values['phone']);
-
-            $duplicate = Customer::query()
-                ->whereIn('phone', GhanaPhoneNumber::lookupVariants($phone))
-                ->when($existing, fn ($query) => $query->whereKeyNot($existing->id))
-                ->exists();
-            if ($duplicate) {
-                throw ValidationException::withMessages(['phone' => ['Another customer already uses this phone number.']]);
-            }
-
-            $values['phone'] = $phone;
+            // Whether another customer holds it is decided under the number's lock.
+            $values['phone'] = GhanaPhoneNumber::normalize((string) $values['phone']);
         }
 
         return $values;

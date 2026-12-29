@@ -30,9 +30,49 @@ A service has two independent states. Finishing the work never settles the invoi
 - Only one checkout per invoice is open at a time.
 - A verified charge is always recorded. It is applied up to the balance; anything above stays unapplied on the receipt, and staff are told to refund or credit it.
 
+- A cancelled, declined, rejected or expired service takes no payment, allocation or credit. A completed one still does. `SettlementGate` decides this inside the locked transaction.
+- A charge confirmed after the service closed is recorded on its receipt but not applied. Staff are told to refund or credit it, and the booking is not revived.
+
 ## Refunds
 
-A refund does not reopen an invoice by itself. Money must first be released by reversing its allocation, which does. This is the existing refund rule.
+What each amount means:
+
+| Term | Meaning |
+| --- | --- |
+| Gross invoice amount | The issued invoice total. It never changes after issue |
+| Verified payment | A receipt confirmed by the provider or by staff (`succeeded`, with verified and received times) |
+| Allocated payment | The part of a receipt applied to an invoice and not reversed |
+| Pending refund | Requested, approved, submitting or submitted. Holds the money on the receipt; not reported as returned |
+| Successful refund | Confirmed. The money has left the receipt for good |
+| Failed or rejected refund | Has no effect. The money is available again |
+| Reversed allocation | Money taken off an invoice and returned to its receipt. The original row is kept |
+| Credit and adjustments | Customer credit applied to the invoice, including credit notes |
+| Outstanding balance | Invoice total − active allocations − applied credit |
+
+`Available on a receipt = amount − active allocations − credit held − refunds that are not rejected or failed`
+
+- A refund is not subtracted from the invoice balance directly. Only unapplied money can be refunded, so staff reverse the allocation first, and that reversal reopens the balance. Subtracting the refund as well would count it twice.
+- Before this change a refunded receipt could still be allocated or turned into credit.
+- A deposit with an undecided refund waits. Once the refund is decided, whatever was kept counts towards the invoice.
+- Confirming twice changes nothing. A confirmed refund is final; there is no refund-reversal feature.
+
+## Lock order
+
+`FinancialLocks` takes every row a money change touches, in one order, before reading any balance:
+
+`service record → its orders → payer → invoice → payment → refund request` (lowest id first within a table)
+
+| Operation | Order before |
+| --- | --- |
+| Invoice payment confirmed | payment → invoice → reservation |
+| Invoice checkout | invoice → reservation |
+| Deposit confirmed | payment → reservation → invoice |
+| Staff allocation or reversal | payment → invoice |
+| Receipt settlement | invoice → payment |
+| Credit application | payer → invoice, or invoice → payer from the wallet |
+| Refund confirmed | refund → reservation → payment |
+
+Cancelling locks the service record first, so a payment and a cancellation queue on that row and the first to commit decides. Deadlocks are retried up to three times, then the error is raised. Customer and staff messages are sent after commit, so a retry never sends twice.
 
 ## Tests
 

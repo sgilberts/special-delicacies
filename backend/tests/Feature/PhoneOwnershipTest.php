@@ -3,7 +3,10 @@
 namespace Tests\Feature;
 
 use App\Contracts\SmsOtpDelivery;
+use App\Models\AdminAuditLog;
 use App\Models\Customer;
+use App\Models\Permission;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\PhoneOwnership;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -148,6 +151,131 @@ class PhoneOwnershipTest extends TestCase
         $this->postJson('/api/v1/auth/profile', ['phone' => '+233241234567'])
             ->assertUnprocessable()->assertJsonPath('code', 'phone_already_verified');
         $this->assertSame('0207654321', $staff->fresh()->phone);
+    }
+
+    // ---- Staff editing someone else's number ------------------------------------
+
+    /** @return array<string, array{0: list<string>|null}> null is a Super Admin */
+    public static function editors(): array
+    {
+        return ['ordinary staff' => [[]], 'staff who may override' => [['security.phone_override']], 'super administrator' => [null]];
+    }
+
+    #[DataProvider('editors')]
+    public function test_nobody_can_give_an_account_a_number_another_account_holds(?array $extra): void
+    {
+        $owner = $this->owner(verified: true);
+        $target = $this->customer('0207654321', false);
+        $colleague = User::factory()->create(['name' => 'Private Colleague', 'phone' => '0241234567', 'phone_verified_at' => now()]);
+        $member = User::factory()->create(['phone' => '0207654321']);
+        Sanctum::actingAs($this->editor($extra));
+
+        foreach (['0241234567', '+233 24 123 4567', '00233241234567'] as $typed) {
+            $response = $this->putJson('/api/v1/admin/customers/'.$target->id, ['phone' => $typed, 'phone_change_reason' => 'Asked at the desk'])
+                ->assertUnprocessable()->assertJsonPath('code', 'phone_already_verified');
+            $this->assertStringNotContainsString($owner->name, $response->getContent());
+            $this->assertStringNotContainsString($owner->email, $response->getContent());
+            $this->postJson('/api/v1/admin/customers', ['name' => 'Copy', 'phone' => $typed])->assertUnprocessable();
+            $staff = $this->putJson('/api/v1/admin/staff/'.$member->id, $this->staffForm($member, $typed))->assertUnprocessable();
+            $this->assertStringNotContainsString($colleague->name, $staff->getContent());
+        }
+        $this->assertSame(['0207654321', '0241234567'], [$target->fresh()->phone, $owner->fresh()->phone]);
+        $this->assertNotNull($owner->fresh()->phone_verified_at);
+        $this->assertSame('0207654321', $member->fresh()->phone);
+    }
+
+    public function test_ordinary_staff_cannot_replace_a_verified_number(): void
+    {
+        $owner = $this->owner(verified: true);
+        $member = User::factory()->create(['phone' => '0207654321', 'phone_verified_at' => now()]);
+        Sanctum::actingAs($this->editor([]));
+
+        $this->putJson('/api/v1/admin/customers/'.$owner->id, ['phone' => '0209999999', 'phone_change_reason' => 'Asked at the desk'])
+            ->assertForbidden()->assertJsonPath('code', 'phone_override_forbidden');
+        foreach (['0209999999', null] as $phone) {
+            $this->putJson('/api/v1/admin/staff/'.$member->id, $this->staffForm($member, $phone))->assertForbidden();
+        }
+        $this->assertSame(['0241234567', '0207654321'], [$owner->fresh()->phone, $member->fresh()->phone]);
+        $this->assertNotNull($owner->fresh()->phone_verified_at);
+
+        // Everything else about the account, and the same number retyped, is still editable.
+        $this->putJson('/api/v1/admin/customers/'.$owner->id, ['name' => 'Corrected Name', 'phone' => '+233241234567'])->assertOk();
+        $this->assertNotNull($owner->fresh()->phone_verified_at);
+    }
+
+    #[DataProvider('overriders')]
+    public function test_an_authorised_override_needs_a_reason_is_audited_and_starts_unverified(?array $extra): void
+    {
+        $owner = $this->owner(verified: true);
+        $member = User::factory()->create(['phone' => '0207654321', 'phone_verified_at' => now()]);
+        Sanctum::actingAs($actor = $this->editor($extra));
+
+        $this->putJson('/api/v1/admin/customers/'.$owner->id, ['phone' => '0209999999'])
+            ->assertUnprocessable()->assertJsonPath('code', 'phone_override_reason_required')->assertJsonValidationErrors('phone_change_reason');
+        $this->assertSame('0241234567', $owner->fresh()->phone);
+
+        $this->putJson('/api/v1/admin/customers/'.$owner->id, ['phone' => '0209999999', 'phone_change_reason' => 'Lost SIM, identity checked'])->assertOk();
+        $this->putJson('/api/v1/admin/staff/'.$member->id, $this->staffForm($member, '0208888888') + ['phone_change_reason' => 'Lost SIM, identity checked'])->assertOk();
+
+        $this->assertSame(['+233209999999', null], [$owner->fresh()->phone, $owner->fresh()->phone_verified_at]);
+        $this->assertSame(['0208888888', null], [$member->fresh()->phone, $member->fresh()->phone_verified_at]);
+        foreach (['customer.phone_override' => $owner->id, 'staff.phone_override' => $member->id] as $action => $id) {
+            $entry = AdminAuditLog::where('action', $action)->sole();
+            $this->assertSame([$actor->id, (string) $id, 'Lost SIM, identity checked'], [$entry->user_id, $entry->entity_id, $entry->new_values['reason']]);
+        }
+    }
+
+    public static function overriders(): array
+    {
+        return array_slice(self::editors(), 1);
+    }
+
+    public function test_an_unverified_number_can_be_corrected_without_an_override(): void
+    {
+        $customer = $this->customer('0207654321', false);
+        Sanctum::actingAs($this->editor([]));
+
+        $this->putJson('/api/v1/admin/customers/'.$customer->id, ['phone' => '0209999999'])->assertOk();
+        $this->assertSame(['+233209999999', null], [$customer->fresh()->phone, $customer->fresh()->phone_verified_at]);
+        $this->assertSame(0, AdminAuditLog::where('action', 'customer.phone_override')->count());
+    }
+
+    public function test_a_code_sent_to_the_old_number_cannot_verify_the_new_one(): void
+    {
+        $sms = new class implements SmsOtpDelivery {
+            public string $message = '';
+
+            public function send(string $phone, string $message): void
+            {
+                $this->message = $message;
+            }
+        };
+        $this->app->instance(SmsOtpDelivery::class, $sms);
+        $customer = $this->customer('0207654321', false);
+        Sanctum::actingAs($customer);
+        $challenge = $this->postJson('/api/v1/customer/verification/phone/request')->assertAccepted()->json('data.challenge_id');
+        preg_match('/code is (\d{6})/', $sms->message, $match);
+
+        // Staff change the number while the customer's request still holds the old one.
+        Customer::query()->whereKey($customer->id)->update(['phone' => '+233209999999']);
+        $this->postJson('/api/v1/customer/verification/phone/verify', ['challenge_id' => $challenge, 'code' => $match[1]])->assertUnprocessable();
+        $this->assertNull($customer->fresh()->phone_verified_at);
+    }
+
+    private function editor(?array $extra): User
+    {
+        $role = Role::firstOrCreate(['slug' => $extra === null ? 'super-admin' : 'editor-'.count($extra)], ['name' => $extra === null ? 'Super Admin' : 'Editor '.count($extra)]);
+        $slugs = ['customers.create', 'customers.update', 'staff.manage', ...($extra ?? [])];
+        $role->permissions()->sync(array_map(fn (string $slug) => Permission::firstOrCreate(['slug' => $slug], ['name' => $slug, 'description' => $slug])->id, $slugs));
+        $user = User::factory()->create(['is_active' => true]);
+        $user->roles()->attach($role);
+
+        return $user;
+    }
+
+    private function staffForm(User $member, ?string $phone): array
+    {
+        return ['name' => $member->name, 'email' => $member->email, 'phone' => $phone];
     }
 
     private function owner(bool $verified): Customer

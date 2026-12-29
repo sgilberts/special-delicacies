@@ -83,7 +83,12 @@ class ProfileSynchronisationTest extends TestCase
 
         $member->forceFill(['phone' => '0205000888', 'phone_verified_at' => now(), 'email_verified_at' => now()])->save();
         Sanctum::actingAs($this->staffWith(['staff.manage']));
-        $this->putJson('/api/v1/admin/staff/'.$member->id, ['name' => $member->name, 'email' => 'changed@example.test', 'phone' => '0205000889'])->assertOk();
+        $change = ['name' => $member->name, 'email' => 'changed@example.test', 'phone' => '0205000889'];
+        // Replacing a verified number is an audited override, not an ordinary edit.
+        $this->putJson('/api/v1/admin/staff/'.$member->id, $change)->assertForbidden();
+        $this->assertNotNull($member->fresh()->phone_verified_at);
+        Sanctum::actingAs($this->staffWith(['staff.manage', 'security.phone_override']));
+        $this->putJson('/api/v1/admin/staff/'.$member->id, $change + ['phone_change_reason' => 'New SIM issued'])->assertOk();
         $this->assertNull($member->fresh()->phone_verified_at);
         $this->assertNull($member->fresh()->email_verified_at);
     }

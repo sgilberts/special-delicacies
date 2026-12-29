@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, Save, UserPlus, X } from "lucide-react";
 import api from "@/lib/api";
+import PhoneChangeReason from "@/components/admin/PhoneChangeReason";
+import { needsPhoneChangeReason, profileSaveFailure } from "@/lib/profileErrors";
 import type { CustomerDetail, CustomerFormValues } from "@/types/customers";
 import {
   customerFieldErrors,
@@ -32,6 +34,9 @@ export default function CustomerFormModal({ mode, customer, onClose, onSaved }: 
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof CustomerFormValues, string>>>({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  /** Null until the API says the number being replaced is verified. */
+  const [phoneReason, setPhoneReason] = useState<string | null>(null);
+  const [phoneReasonError, setPhoneReasonError] = useState("");
   const nameRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -65,17 +70,21 @@ export default function CustomerFormModal({ mode, customer, onClose, onSaved }: 
     setSubmitting(true);
     setError("");
     setFieldErrors({});
+    setPhoneReasonError("");
 
     const payload = customerFormPayload(form);
 
     try {
       const response = mode === "edit" && customer
-        ? await api.put<{ data: CustomerDetail }>(`/admin/customers/${customer.id}`, payload)
+        ? await api.put<{ data: CustomerDetail }>(`/admin/customers/${customer.id}`, phoneReason === null ? payload : { ...payload, phone_change_reason: phoneReason })
         : await api.post<{ data: CustomerDetail }>("/admin/customers", payload);
       onSaved(response.data.data, mode);
     } catch (cause) {
       const failure = cause as { response?: { status?: number; data?: { message?: string; errors?: Record<string, string[]> } } };
-      if (failure.response?.status === 422) {
+      if (needsPhoneChangeReason(cause)) {
+        setPhoneReason((current) => current ?? "");
+        setPhoneReasonError(profileSaveFailure(cause, "").message);
+      } else if (failure.response?.status === 422 || failure.response?.data?.errors) {
         setFieldErrors(customerFieldErrors(failure.response.data));
         setError("Check the highlighted fields and try again.");
       } else if (failure.response?.status === 403) {
@@ -175,6 +184,8 @@ export default function CustomerFormModal({ mode, customer, onClose, onSaved }: 
               {fieldErrors.phone && <p id="customer-phone-error" className="text-xs text-rose-600 mt-1">{fieldErrors.phone}</p>}
             </div>
           </div>
+
+          {phoneReason !== null && <PhoneChangeReason value={phoneReason} error={phoneReasonError} onChange={setPhoneReason} />}
 
           {mode === "create" && (
             <p className="text-xs text-[var(--color-text-secondary)]">

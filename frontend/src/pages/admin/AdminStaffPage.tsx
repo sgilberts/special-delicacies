@@ -17,6 +17,8 @@ import {
 import { useProfileRealtime } from "@/hooks/useProfileRealtime";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
+import PhoneChangeReason from "@/components/admin/PhoneChangeReason";
+import { needsPhoneChangeReason } from "@/lib/profileErrors";
 import type { StaffUser, RoleItem, PaginatedResponse, ApiResponse } from "@/types/api";
 import PasswordInput from "@/components/ui/PasswordInput";
 import { hasAnyPermission } from "@/lib/permissionAccess";
@@ -62,6 +64,8 @@ export default function AdminStaffPage() {
     password: "",
     password_confirmation: "",
   });
+  /** Null until the API says the number being replaced is verified. */
+  const [phoneReason, setPhoneReason] = useState<string | null>(null);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [formSubmitting, setFormSubmitting] = useState(false);
 
@@ -175,6 +179,7 @@ export default function AdminStaffPage() {
   const handleOpenEdit = async (user: StaffUser) => {
     const roles = await fetchAssignableRoles();
     setEditUser(user);
+    setPhoneReason(null);
     setFormData({
       name: user.name,
       email: user.email,
@@ -199,6 +204,7 @@ export default function AdminStaffPage() {
         email: formData.email,
         phone: formData.phone || null,
         role: formData.role,
+        ...(phoneReason === null ? {} : { phone_change_reason: phoneReason }),
       };
 
       const res = await api.put<ApiResponse<StaffUser>>(`/admin/staff/${editUser.id}`, payload);
@@ -209,7 +215,8 @@ export default function AdminStaffPage() {
         fetchStaff();
       }
     } catch (err: any) {
-      if (err.response?.status === 422 && err.response?.data?.errors) {
+      if (needsPhoneChangeReason(err)) setPhoneReason((current) => current ?? "");
+      if (err.response?.data?.errors) {
         const errors: Record<string, string> = {};
         Object.entries(err.response.data.errors).forEach(([k, v]) => {
           errors[k] = Array.isArray(v) ? (v[0] as string) : String(v);
@@ -943,6 +950,8 @@ export default function AdminStaffPage() {
                   {formErrors.phone && <p className="text-xs text-rose-600 mt-1">{formErrors.phone}</p>}
                 </div>
               </div>
+
+              {phoneReason !== null && <PhoneChangeReason value={phoneReason} error={formErrors.phone_change_reason} onChange={setPhoneReason} />}
 
               <div>
                 <label className="block text-xs font-semibold text-[var(--color-text)] mb-1">

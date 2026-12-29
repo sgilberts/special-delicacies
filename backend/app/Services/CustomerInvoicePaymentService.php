@@ -43,6 +43,8 @@ class CustomerInvoicePaymentService
         private readonly CommercialDocumentAccess $access,
         private readonly PaymentAllocationService $allocations,
         private readonly AuditService $audit,
+        private readonly FinancialLocks $locks,
+        private readonly SettlementGate $gate,
     ) {}
 
     /**
@@ -105,7 +107,8 @@ class CustomerInvoicePaymentService
         $summary['can_pay'] = $invoice->status === CommercialDocument::STATUS_ISSUED
             && ! $invoice->voided_at
             && ! $invoice->reservation_id
-            && ! $summary['fully_paid'];
+            && ! $summary['fully_paid']
+            && $this->gate->closedStatus($invoice) === null;
         $summary['online_payment_available'] = app(GatewayPaymentService::class)->configuredGateway() !== null;
         $summary['cash_available'] = true;
         $walletMinor = $this->walletCreditMinor($invoice);
@@ -185,8 +188,8 @@ class CustomerInvoicePaymentService
      */
     public function createIntent(Customer $customer, CommercialDocument $invoice, ?string $amount, Request $request): PaymentTransaction
     {
-        return DB::transaction(function () use ($customer, $invoice, $amount, $request): PaymentTransaction {
-            $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($invoice->id);
+        return $this->locks->run(function () use ($customer, $invoice, $amount, $request): PaymentTransaction {
+            $locked = CommercialDocument::query()->findOrFail($invoice->id);
             if (! $this->access->allows($customer, $locked)) {
                 abort(404);
             }
@@ -246,10 +249,10 @@ class CustomerInvoicePaymentService
                 'payment_method' => self::METHOD_GATEWAY,
             ]);
 
-            app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::INVOICES, $locked->id);
+            DB::afterCommit(fn () => app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::INVOICES, $locked->id));
 
             return $transaction;
-        });
+        }, invoices: [$invoice->id]);
     }
 
     /**
@@ -345,8 +348,8 @@ class CustomerInvoicePaymentService
      */
     public function applyVerified(PaymentTransaction $transaction, ?string $providerReference = null): PaymentTransaction
     {
-        [$locked, $invoice, $transitioned] = DB::transaction(function () use ($transaction, $providerReference): array {
-            $locked = PaymentTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
+        [$locked, $invoice, $transitioned] = $this->locks->run(function () use ($transaction, $providerReference): array {
+            $locked = PaymentTransaction::query()->findOrFail($transaction->id);
             if ($locked->status === 'succeeded') {
                 return [$locked, $locked->commercialDocument, false];
             }
@@ -357,7 +360,7 @@ class CustomerInvoicePaymentService
                 return [$locked, $locked->commercialDocument, false];
             }
 
-            $invoice = CommercialDocument::query()->lockForUpdate()->findOrFail($locked->commercial_document_id);
+            $invoice = CommercialDocument::query()->findOrFail($locked->commercial_document_id);
 
             $locked->forceFill([
                 'status' => 'succeeded',
@@ -381,7 +384,7 @@ class CustomerInvoicePaymentService
             ]);
 
             return [$locked->fresh(), $invoice->fresh(), true];
-        });
+        }, payments: [$transaction->id]);
 
         // A duplicate callback or repeated return request never announces twice.
         if ($transitioned && $invoice) {
@@ -412,8 +415,8 @@ class CustomerInvoicePaymentService
      */
     public function requestCash(Customer $customer, CommercialDocument $invoice, ?string $amount, Request $request): PaymentTransaction
     {
-        return DB::transaction(function () use ($customer, $invoice, $amount, $request): PaymentTransaction {
-            $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($invoice->id);
+        return $this->locks->run(function () use ($customer, $invoice, $amount, $request): PaymentTransaction {
+            $locked = CommercialDocument::query()->findOrFail($invoice->id);
             if (! $this->access->allows($customer, $locked)) {
                 abort(404);
             }
@@ -431,7 +434,6 @@ class CustomerInvoicePaymentService
                 ->where('payment_purpose', self::PURPOSE)
                 ->where('payment_method', self::METHOD_CASH)
                 ->where('status', 'pending')
-                ->lockForUpdate()
                 ->first();
             if ($existing) {
                 throw new DomainException('A cash payment for this invoice is already awaiting confirmation.');
@@ -465,10 +467,10 @@ class CustomerInvoicePaymentService
                 'payment_method' => self::METHOD_CASH,
             ]);
 
-            app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::INVOICES, $locked->id);
+            DB::afterCommit(fn () => app(CustomerAccountBroadcaster::class)->updated($customer, CustomerAccountBroadcaster::INVOICES, $locked->id));
 
             return $transaction;
-        });
+        }, invoices: [$invoice->id]);
     }
 
     /**
@@ -478,8 +480,8 @@ class CustomerInvoicePaymentService
      */
     public function applyWalletCredit(Customer $customer, CommercialDocument $invoice, ?string $amount, Request $request): CustomerCreditLedgerEntry
     {
-        [$entry, $locked] = DB::transaction(function () use ($customer, $invoice, $amount, $request): array {
-            $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($invoice->id);
+        [$entry, $locked] = $this->locks->run(function () use ($customer, $invoice, $amount, $request): array {
+            $locked = CommercialDocument::query()->findOrFail($invoice->id);
             if (! $this->access->allows($customer, $locked)) {
                 abort(404);
             }
@@ -519,7 +521,7 @@ class CustomerInvoicePaymentService
             ]);
 
             return [$entry, $locked->fresh()];
-        });
+        }, invoices: [$invoice->id]);
 
         $this->announceCredit($entry, $locked);
 
@@ -533,8 +535,8 @@ class CustomerInvoicePaymentService
      */
     public function applyCreditAsStaff(User $staff, CommercialDocument $invoice, ?string $amount, Request $request): CustomerCreditLedgerEntry
     {
-        [$entry, $locked] = DB::transaction(function () use ($staff, $invoice, $amount, $request): array {
-            $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($invoice->id);
+        [$entry, $locked] = $this->locks->run(function () use ($staff, $invoice, $amount, $request): array {
+            $locked = CommercialDocument::query()->findOrFail($invoice->id);
             if ($locked->reservation_id) {
                 throw new DomainException('Pay this reservation invoice from the reservation page.');
             }
@@ -558,7 +560,7 @@ class CustomerInvoicePaymentService
             ]);
 
             return [$entry, $locked->fresh()];
-        });
+        }, invoices: [$invoice->id]);
 
         $this->announceCredit($entry, $locked);
 
@@ -573,8 +575,8 @@ class CustomerInvoicePaymentService
      */
     public function recordCashReceived(User $staff, CommercialDocument $invoice, ?string $amount, Request $request): PaymentTransaction
     {
-        [$transaction, $locked] = DB::transaction(function () use ($staff, $invoice, $amount, $request): array {
-            $locked = CommercialDocument::query()->lockForUpdate()->findOrFail($invoice->id);
+        [$transaction, $locked] = $this->locks->run(function () use ($staff, $invoice, $amount, $request): array {
+            $locked = CommercialDocument::query()->findOrFail($invoice->id);
             if ($locked->document_type !== CommercialDocument::TYPE_INVOICE) {
                 throw new DomainException('Only an invoice can take a payment.');
             }
@@ -630,7 +632,7 @@ class CustomerInvoicePaymentService
             ]);
 
             return [$transaction->fresh(), $locked->fresh()];
-        });
+        }, invoices: [$invoice->id]);
 
         $this->announce($transaction, $locked, 'cash');
 
@@ -643,8 +645,8 @@ class CustomerInvoicePaymentService
      */
     public function confirmCash(PaymentTransaction $transaction, User $staff, Request $request): PaymentTransaction
     {
-        [$locked, $invoice] = DB::transaction(function () use ($transaction, $staff, $request): array {
-            $locked = PaymentTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
+        [$locked, $invoice] = $this->locks->run(function () use ($transaction, $staff, $request): array {
+            $locked = PaymentTransaction::query()->findOrFail($transaction->id);
             if ($locked->payment_purpose !== self::PURPOSE || $locked->payment_method !== self::METHOD_CASH || ! $locked->commercial_document_id) {
                 throw new DomainException('This payment is not an invoice cash request.');
             }
@@ -655,10 +657,11 @@ class CustomerInvoicePaymentService
                 throw new DomainException('Only a pending cash request can be confirmed.');
             }
 
-            $invoice = CommercialDocument::query()->lockForUpdate()->findOrFail($locked->commercial_document_id);
+            $invoice = CommercialDocument::query()->findOrFail($locked->commercial_document_id);
             if ($invoice->status !== CommercialDocument::STATUS_ISSUED || $invoice->voided_at) {
                 throw new DomainException('This invoice is no longer open.');
             }
+            $this->gate->assertOpen($invoice);
 
             $outstanding = $this->allocations->invoiceOutstandingMinor($invoice);
             $requested = PaymentAllocationService::toMinorUnits((string) $locked->amount);
@@ -694,7 +697,7 @@ class CustomerInvoicePaymentService
             ]);
 
             return [$locked->fresh(), $invoice->fresh()];
-        });
+        }, payments: [$transaction->id]);
 
         $this->announce($locked, $invoice, 'cash');
 
@@ -710,8 +713,12 @@ class CustomerInvoicePaymentService
     {
         $summary = $this->summary($invoice);
         $paidInFull = $summary['fully_paid'];
+        // Set only when the money arrived too late to settle anything.
+        $closed = $this->allocations->paymentAllocatedMinorForPayment($transaction->id) === 0 ? $this->gate->closedStatus($invoice) : null;
 
-        event(new FinancialPaymentUpdated($transaction));
+        // The money is saved and a repeated callback never comes back here, so an
+        // unreachable realtime server must not stop the notices below.
+        rescue(fn () => event(new FinancialPaymentUpdated($transaction)));
 
         // The paying customer's own browsers refresh the invoice, its payment
         // history and the account summary without a reload.
@@ -732,9 +739,11 @@ class CustomerInvoicePaymentService
         $body = $invoice->currency.' '.$transaction->amount.' received by '
             .($method === self::METHOD_CASH ? 'cash' : 'online payment')
             .' (receipt '.$transaction->transaction_reference.'). '
-            .($paidInFull
-                ? 'The outstanding balance is settled.'
-                : 'Outstanding balance: '.$invoice->currency.' '.$summary['outstanding_amount'].'.');
+            .match (true) {
+                $closed !== null => "This service is {$closed}, so the payment has not been applied. Our team will contact you about returning it.",
+                $paidInFull => 'The outstanding balance is settled.',
+                default => 'Outstanding balance: '.$invoice->currency.' '.$summary['outstanding_amount'].'.',
+            };
 
         try {
             app(NotificationService::class)->dispatch([
@@ -875,9 +884,10 @@ class CustomerInvoicePaymentService
         return 0;
     }
 
-    /** Validate the requested amount against the authoritative outstanding balance. */
+    /** Validate a new payment against the service's status and the outstanding balance. */
     private function requestedMinor(CommercialDocument $invoice, ?string $amount): int
     {
+        $this->gate->assertOpen($invoice);
         $summary = $this->summary($invoice);
         $outstanding = PaymentAllocationService::toMinorUnits($summary['outstanding_amount']);
         $minimumOutstanding = PaymentAllocationService::toMinorUnits($summary['minimum_payment_outstanding']);

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\ReservationNotificationMail;
 use App\Models\Reservation;
 use App\Models\RestaurantSetting;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -26,7 +27,7 @@ class ReservationNotifier
         'cancelled' => 'Reservation cancelled',
         'hold_expired' => 'Reservation hold expired',
         'deposit_verified' => 'Deposit received',
-        'late_payment' => 'Payment received after expiry — staff review required',
+        'late_payment' => 'Payment received after the booking closed — under review',
         'completed' => 'Reservation completed',
         'reminder' => 'Upcoming reservation reminder',
     ];
@@ -53,6 +54,17 @@ class ReservationNotifier
         }
 
         $this->send($email, $reservation, $event, $detail, 'staff');
+    }
+
+    /**
+     * Send only once the money or booking change is saved. A transaction that is
+     * rolled back or retried after a deadlock must not have told anyone yet.
+     *
+     * @param  callable(self): void  $send
+     */
+    public function afterCommit(callable $send): void
+    {
+        DB::afterCommit(fn () => rescue(fn () => $send($this)));
     }
 
     public function label(string $event): string

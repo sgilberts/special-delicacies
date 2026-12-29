@@ -243,7 +243,8 @@ class CateringRequestService
             throw new DomainException('An account already exists for this email. Sign in to view your request.');
         }
 
-        return DB::transaction(function () use ($catering, $data, $email, $request): array {
+        // The guest's number must be free, exactly as at ordinary registration.
+        return app(PhoneOwnership::class)->claim(Customer::class, trim((string) $catering->contact_phone), null, fn () => DB::transaction(function () use ($catering, $data, $email, $request): array {
             $customer = Customer::create([
                 'name' => trim((string) ($data['name'] ?? $catering->contact_name)),
                 'email' => $email,
@@ -273,7 +274,7 @@ class CateringRequestService
             }
 
             return ['customer' => $customer, 'token' => $issued['token']];
-        });
+        }));
     }
 
     /** Link a guest request to an existing registered customer (staff action). */

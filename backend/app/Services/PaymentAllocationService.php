@@ -7,6 +7,7 @@ use App\Models\PaymentAllocation;
 use App\Models\PaymentAllocationOperation;
 use App\Models\PaymentAllocationReversal;
 use App\Models\PaymentTransaction;
+use App\Models\RefundRequest;
 use App\Models\User;
 use DomainException;
 use Illuminate\Database\Eloquent\Builder;
@@ -15,6 +16,20 @@ use Illuminate\Support\Facades\DB;
 
 class PaymentAllocationService
 {
+    /**
+     * SQL for the part of a receipt that is spoken for: applied to invoices,
+     * held as customer credit, or refunded or about to be.
+     */
+    public const COMMITTED_SQL = "(COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa JOIN payment_allocation_operations po ON po.id = pa.payment_allocation_operation_id LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE po.payment_transaction_id = payment_transactions.id AND pr.id IS NULL), 0)"
+        ." + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.source_payment_transaction_id = payment_transactions.id AND ce.entry_type = 'designation'), 0)"
+        ." - COALESCE((SELECT SUM(rev.amount) FROM customer_credit_ledger_entries rev JOIN customer_credit_ledger_entries orig ON orig.id = rev.reverses_entry_id WHERE orig.source_payment_transaction_id = payment_transactions.id AND orig.entry_type = 'designation' AND rev.entry_type = 'reversal'), 0)"
+        ." + COALESCE((SELECT SUM(rr.amount) FROM refund_requests rr WHERE rr.payment_transaction_id = payment_transactions.id AND rr.status NOT IN ('rejected', 'failed')), 0))";
+
+    public function __construct(
+        private readonly FinancialLocks $locks,
+        private readonly SettlementGate $gate,
+    ) {}
+
     /** List only explicitly invoice-purpose, verified receipts; order receipts are never eligible. */
     public function eligiblePayments(array $filters = [])
     {
@@ -39,7 +54,7 @@ class PaymentAllocationService
                 $organisation->whereNull('customer_id')->whereNotNull('organisation_id');
             });
         });
-        $query->whereRaw("payment_transactions.amount > COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa JOIN payment_allocation_operations po ON po.id = pa.payment_allocation_operation_id LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE po.payment_transaction_id = payment_transactions.id AND pr.id IS NULL), 0) + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.source_payment_transaction_id = payment_transactions.id AND ce.entry_type = 'designation'), 0)");
+        $query->whereRaw('payment_transactions.amount > '.self::COMMITTED_SQL);
 
         if (filled($filters['search'] ?? null)) {
             $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $filters['search']).'%';
@@ -64,7 +79,7 @@ class PaymentAllocationService
                     'amount' => self::formatMinorUnits($amount),
                     'allocated_amount' => self::formatMinorUnits($allocated),
                     'credit_designated_amount' => self::formatMinorUnits($credited),
-                    'unallocated_amount' => self::formatMinorUnits(max(0, $amount - $allocated - $credited)),
+                    'unallocated_amount' => self::formatMinorUnits($this->availableMinorForPayment($payment->id)),
                     'currency' => $payment->currency,
                     'verified_at' => $payment->verified_at,
                     'received_at' => $payment->received_at,
@@ -142,7 +157,7 @@ class PaymentAllocationService
     public function preview(int $paymentId, array $lines): array
     {
         [$normalized, $payment, $documents] = $this->validatedAllocationContext($paymentId, $lines);
-        $allocated = $this->allocatedForPayment($payment->id);
+        $allocated = $this->committedForPayment($payment->id);
         $available = self::toMinorUnits((string) $payment->amount) - $allocated;
         $total = array_sum($normalized);
         if ($total > $available) throw new DomainException('The allocation exceeds the payment’s unallocated amount.');
@@ -177,6 +192,7 @@ class PaymentAllocationService
                 'allocated_amount' => self::formatMinorUnits($allocated),
                 'payment_allocated_amount' => self::formatMinorUnits($this->paymentAllocatedMinorForPayment($payment->id)),
                 'credit_designated_amount' => self::formatMinorUnits($this->creditDesignatedMinorForPayment($payment->id)),
+                'refunded_amount' => self::formatMinorUnits($this->refundCommittedMinorForPayment($payment->id)),
                 'available_amount' => self::formatMinorUnits($available),
             ],
             'invoices' => $proposed,
@@ -196,11 +212,22 @@ class PaymentAllocationService
         return $summary + ['payments' => $history];
     }
 
-    /** Current receipt amount not yet allocated to an invoice or designated as credit. */
+    /** What is left of a receipt after allocations, credit and refunds. */
     public function availableMinorForPayment(int $paymentId): int
     {
         $payment = PaymentTransaction::query()->findOrFail($paymentId);
-        return max(0, self::toMinorUnits((string) $payment->amount) - $this->allocatedForPayment($paymentId));
+        return max(0, self::toMinorUnits((string) $payment->amount) - $this->committedForPayment($paymentId));
+    }
+
+    /**
+     * Money returned, or promised back, to the payer. A refund holds its amount
+     * from the moment it is requested, so the same money cannot also settle an
+     * invoice; a rejected or failed refund releases it.
+     */
+    public function refundCommittedMinorForPayment(int $paymentId): int
+    {
+        return self::toMinorUnits((string) (RefundRequest::query()->where('payment_transaction_id', $paymentId)
+            ->whereNotIn('status', [RefundRequest::STATUS_REJECTED, RefundRequest::STATUS_FAILED])->sum('amount') ?: '0'));
     }
 
     public function paymentAllocatedMinorForPayment(int $paymentId): int
@@ -261,10 +288,10 @@ class PaymentAllocationService
         ksort($normalized, SORT_NUMERIC);
 
         try {
-            $operation = DB::transaction(function () use ($paymentId, $normalized, $operationReference, $actor, $reason): PaymentAllocationOperation {
-                $payment = PaymentTransaction::query()->lockForUpdate()->find($paymentId);
+            $operation = $this->locks->run(function () use ($paymentId, $normalized, $operationReference, $actor, $reason): PaymentAllocationOperation {
+                $payment = PaymentTransaction::query()->find($paymentId);
                 if (! $payment) throw new DomainException('Payment transaction not found.');
-                $documents = CommercialDocument::query()->whereIn('id', array_keys($normalized))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+                $documents = CommercialDocument::query()->whereIn('id', array_keys($normalized))->orderBy('id')->get()->keyBy('id');
                 if ($documents->count() !== count($normalized)) throw new DomainException('One or more invoices could not be found.');
 
                 $existing = PaymentAllocationOperation::query()->with('allocations')->where('operation_reference', $operationReference)->first();
@@ -276,7 +303,7 @@ class PaymentAllocationService
                 }
 
                 $this->assertInvoiceReceipt($payment);
-                $allocatedSoFar = $this->allocatedForPayment($payment->id);
+                $allocatedSoFar = $this->committedForPayment($payment->id);
                 $paymentAvailable = self::toMinorUnits((string) $payment->amount) - $allocatedSoFar;
                 $requestedTotal = array_sum($normalized);
                 if ($requestedTotal > $paymentAvailable) throw new DomainException('The allocation exceeds the payment’s unallocated amount.');
@@ -314,7 +341,7 @@ class PaymentAllocationService
                     app(InvoiceSettlementSync::class)->apply($document);
                 }
                 return $operation->load(['allocations.commercialDocument', 'allocations.reversal']);
-            }, 3);
+            }, invoices: array_keys($normalized), payments: [$paymentId]);
         } catch (QueryException $exception) {
             $existing = PaymentAllocationOperation::query()->with('allocations')->where('operation_reference', $operationReference)->first();
             if (! $this->isOperationReferenceUniqueConflict($exception)) throw $exception;
@@ -346,11 +373,11 @@ class PaymentAllocationService
         if (! preg_match('/^[A-Za-z0-9._:-]{8,100}$/', $operationReference)) throw new DomainException('The reversal operation reference is invalid.');
         if (trim($reason) === '') throw new DomainException('A reason is required to reverse an allocation.');
 
-        $reversal = DB::transaction(function () use ($allocation, $operationReference, $reason, $actor): PaymentAllocationReversal {
-            $preloaded = PaymentAllocation::query()->with('operation')->findOrFail($allocation->id);
-            $payment = PaymentTransaction::query()->lockForUpdate()->findOrFail($preloaded->operation->payment_transaction_id);
-            CommercialDocument::query()->whereKey($preloaded->commercial_document_id)->lockForUpdate()->firstOrFail();
-            $locked = PaymentAllocation::query()->with('operation')->lockForUpdate()->findOrFail($allocation->id);
+        $paymentId = PaymentAllocation::query()->with('operation')->findOrFail($allocation->id)->operation->payment_transaction_id;
+
+        $reversal = $this->locks->run(function () use ($allocation, $paymentId, $operationReference, $reason, $actor): PaymentAllocationReversal {
+            $payment = PaymentTransaction::query()->findOrFail($paymentId);
+            $locked = PaymentAllocation::query()->with('operation')->findOrFail($allocation->id);
 
             $existing = PaymentAllocationReversal::query()->where('operation_reference', $operationReference)->first();
             if ($existing) {
@@ -360,7 +387,7 @@ class PaymentAllocationService
             if ($locked->reversal()->exists()) throw new DomainException('This allocation has already been reversed.');
             $invoice = CommercialDocument::query()->whereKey($locked->commercial_document_id)->firstOrFail();
             $balanceBefore = $this->balanceMinor($invoice->id, (string) $invoice->total);
-            $paymentUnallocatedBefore = self::toMinorUnits((string) $payment->amount) - $this->allocatedForPayment($payment->id);
+            $paymentUnallocatedBefore = self::toMinorUnits((string) $payment->amount) - $this->committedForPayment($payment->id);
             $now = now();
             $reversal = PaymentAllocationReversal::create([
                 'payment_allocation_id' => $locked->id,
@@ -379,7 +406,7 @@ class PaymentAllocationService
             app(InvoiceSettlementSync::class)->apply($invoice);
 
             return $reversal;
-        }, 3);
+        }, invoices: [$allocation->commercial_document_id], payments: [$paymentId]);
 
         if ($reversal->wasRecentlyCreated) {
             $reversedDocument = CommercialDocument::query()->find($allocation->commercial_document_id);
@@ -416,9 +443,9 @@ class PaymentAllocationService
             throw new DomainException('The allocation operation reference is invalid.');
         }
 
-        return DB::transaction(function () use ($paymentId, $documentId, $operationReference, $reason, $amountMinor): PaymentAllocationOperation {
-            $payment = PaymentTransaction::query()->lockForUpdate()->find($paymentId);
-            $document = CommercialDocument::query()->whereKey($documentId)->lockForUpdate()->first();
+        return $this->locks->run(function () use ($paymentId, $documentId, $operationReference, $reason, $amountMinor): PaymentAllocationOperation {
+            $payment = PaymentTransaction::query()->find($paymentId);
+            $document = CommercialDocument::query()->find($documentId);
             if (! $payment || ! $document) {
                 throw new DomainException('The payment or invoice could not be found.');
             }
@@ -459,7 +486,7 @@ class PaymentAllocationService
             }
             $this->assertEligibleInvoice($payment, $document, ! $ownDeposit);
 
-            $available = self::toMinorUnits((string) $payment->amount) - $this->allocatedForPayment($payment->id);
+            $available = self::toMinorUnits((string) $payment->amount) - $this->committedForPayment($payment->id);
             if ($requested > $available) {
                 throw new DomainException('The allocation exceeds the payment’s unallocated amount.');
             }
@@ -490,7 +517,7 @@ class PaymentAllocationService
             app(InvoiceSettlementSync::class)->apply($document);
 
             return $operation->load(['allocations.commercialDocument', 'allocations.reversal']);
-        }, 3);
+        }, invoices: [$documentId], payments: [$paymentId]);
     }
 
     /**
@@ -499,15 +526,16 @@ class PaymentAllocationService
      * Money the provider confirmed was really taken, so it is always recorded.
      * When the balance shrank after checkout opened (cash at the desk, a second
      * device, a void) the surplus stays unallocated on the receipt, where staff
-     * can refund or credit it, instead of overpaying the invoice.
+     * can refund or credit it, instead of overpaying the invoice. The same
+     * happens to the whole receipt when the service was cancelled meanwhile.
      *
      * @return int the amount applied, in minor units
      */
     public function settleReceipt(PaymentTransaction $payment, CommercialDocument $document, string $operationReference, string $reason): int
     {
-        return DB::transaction(function () use ($payment, $document, $operationReference, $reason): int {
-            $locked = CommercialDocument::query()->whereKey($document->id)->lockForUpdate()->firstOrFail();
-            if ($locked->status !== CommercialDocument::STATUS_ISSUED || $locked->voided_at) {
+        return $this->locks->run(function () use ($payment, $document, $operationReference, $reason): int {
+            $locked = CommercialDocument::query()->findOrFail($document->id);
+            if ($locked->status !== CommercialDocument::STATUS_ISSUED || $locked->voided_at || $this->gate->closedStatus($locked)) {
                 return 0;
             }
             $applied = min($this->availableMinorForPayment($payment->id), $this->invoiceOutstandingMinor($locked));
@@ -516,7 +544,7 @@ class PaymentAllocationService
             }
 
             return $applied;
-        }, 3);
+        }, invoices: [$document->id], payments: [$payment->id]);
     }
 
     public static function toMinorUnits(string $amount): int
@@ -545,6 +573,7 @@ class PaymentAllocationService
         if ($document->document_type !== CommercialDocument::TYPE_INVOICE) throw new DomainException('Quotations cannot receive payment allocations.');
         if ($document->status !== CommercialDocument::STATUS_ISSUED || ! $document->issued_at || $document->voided_at) throw new DomainException('Only issued, non-voided invoices can receive allocations.');
         if ($document->currency !== $payment->currency) throw new DomainException('Payment and invoice currencies do not match.');
+        $this->gate->assertOpen($document);
         if (! $checkPayer) return;
         $samePayer = $payment->organisation_id !== null
             ? (int) $payment->organisation_id === (int) $document->organisation_id
@@ -552,9 +581,11 @@ class PaymentAllocationService
         if (! $samePayer) throw new DomainException('The payment payer does not match the invoice payer.');
     }
 
-    private function allocatedForPayment(int $paymentId): int
+    private function committedForPayment(int $paymentId): int
     {
-        return $this->paymentAllocatedMinorForPayment($paymentId) + $this->creditDesignatedMinorForPayment($paymentId);
+        return $this->paymentAllocatedMinorForPayment($paymentId)
+            + $this->creditDesignatedMinorForPayment($paymentId)
+            + $this->refundCommittedMinorForPayment($paymentId);
     }
 
     private function balanceMinor(int $documentId, string $total): int

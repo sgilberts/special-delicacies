@@ -27,6 +27,7 @@ class ReservationPaymentService
         private readonly ReservationSettings $settings,
         private readonly ReservationNotifier $notifier,
         private readonly AuditService $audit,
+        private readonly FinancialLocks $locks,
     ) {}
 
     public function pendingTransaction(Reservation $reservation): ?PaymentTransaction
@@ -100,7 +101,7 @@ class ReservationPaymentService
                 ],
                 'reporting_date' => now()->toDateString(),
             ]);
-        });
+        }, 3);
     }
 
     /**
@@ -185,8 +186,8 @@ class ReservationPaymentService
      */
     public function applyVerified(PaymentTransaction $transaction, ?string $providerReference = null): PaymentTransaction
     {
-        return DB::transaction(function () use ($transaction, $providerReference) {
-            $lockedTransaction = PaymentTransaction::query()->lockForUpdate()->findOrFail($transaction->id);
+        return $this->locks->run(function () use ($transaction, $providerReference) {
+            $lockedTransaction = PaymentTransaction::query()->findOrFail($transaction->id);
             if ($lockedTransaction->status === 'succeeded') {
                 return $lockedTransaction->fresh();
             }
@@ -204,7 +205,7 @@ class ReservationPaymentService
                 'reporting_date' => now()->toDateString(),
             ])->save();
 
-            $reservation = Reservation::query()->lockForUpdate()->findOrFail($lockedTransaction->reservation_id);
+            $reservation = Reservation::query()->findOrFail($lockedTransaction->reservation_id);
 
             $paidMinor = $this->refreshPaid($reservation);
             $depositMinor = PaymentAllocationService::toMinorUnits((string) $reservation->deposit_required);
@@ -227,7 +228,7 @@ class ReservationPaymentService
                         'hold_expires_at' => null,
                     ]);
                 }
-            } elseif (in_array($reservation->status, [Reservation::STATUS_EXPIRED, Reservation::STATUS_CANCELLED], true)) {
+            } elseif (! $reservation->acceptsPayment()) {
                 $late = true;
             }
 
@@ -237,14 +238,20 @@ class ReservationPaymentService
             $this->recordEvent($reservation, 'deposit_verified', $lockedTransaction, $late);
             if ($late) {
                 $this->recordEvent($reservation, 'late_payment', $lockedTransaction, true);
-                $this->notifier->staff($reservation, 'late_payment', 'A deposit was received after the hold was released. Review and reallocate or refund through the existing workflow.');
-                $this->notifier->customer($reservation, 'late_payment', 'Your payment was received, but the held slot had expired. Our team will contact you.');
+                $this->notifier->afterCommit(function (ReservationNotifier $notifier) use ($reservation): void {
+                    $notifier->staff($reservation, 'late_payment', "A deposit was received after this reservation was {$reservation->status}. Review and reallocate or refund through the existing workflow.");
+                    $notifier->customer($reservation, 'late_payment', $reservation->status === Reservation::STATUS_EXPIRED
+                        ? 'Your payment was received, but the held slot had expired. Our team will contact you.'
+                        : "Your payment was received, but this reservation is {$reservation->status}. Our team will contact you about returning it.");
+                });
             } elseif ($reservation->status === Reservation::STATUS_CONFIRMED) {
                 $this->recordEvent($reservation, 'confirmed', $lockedTransaction, false);
-                $this->notifier->customer($reservation, 'deposit_verified', 'Your deposit has been verified.');
-                $this->notifier->customer($reservation, 'confirmed');
+                $this->notifier->afterCommit(function (ReservationNotifier $notifier) use ($reservation): void {
+                    $notifier->customer($reservation, 'deposit_verified', 'Your deposit has been verified.');
+                    $notifier->customer($reservation, 'confirmed');
+                });
             } else {
-                $this->notifier->customer($reservation, 'deposit_verified');
+                $this->notifier->afterCommit(fn (ReservationNotifier $notifier) => $notifier->customer($reservation, 'deposit_verified'));
             }
 
             $this->audit->log(null, 'reservation.deposit.verified', 'Reservation deposit verified', $reservation, null, [
@@ -257,7 +264,7 @@ class ReservationPaymentService
             ]);
 
             return $lockedTransaction->fresh();
-        });
+        }, payments: [$transaction->id], reservation: $transaction->reservation_id);
     }
 
     /** Close a failed/cancelled checkout without touching the balance. */
@@ -337,7 +344,7 @@ class ReservationPaymentService
             'to_status' => $reservation->status,
             'actor_type' => 'system',
             'actor_id' => null,
-            'notes' => $late ? 'Payment received after the hold expired.' : null,
+            'notes' => $late ? 'Payment received after the booking closed.' : null,
             'metadata' => [
                 'transaction_reference' => $transaction->transaction_reference,
                 'amount' => (string) $transaction->amount,

@@ -263,6 +263,16 @@ class Order extends Model
     }
 
     /**
+     * Whether a payment arriving now may still settle this order. A cancelled
+     * order keeps the money it was charged on the receipt for staff to refund
+     * or credit, and is never marked paid.
+     */
+    public function acceptsPayment(): bool
+    {
+        return $this->status !== self::STATUS_CANCELLED;
+    }
+
+    /**
      * Scope orders by status.
      */
     public function scopeStatus(Builder $query, string $status): Builder

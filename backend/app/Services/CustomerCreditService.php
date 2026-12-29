@@ -15,7 +15,11 @@ use Illuminate\Support\Facades\DB;
 
 class CustomerCreditService
 {
-    public function __construct(private readonly PaymentAllocationService $allocations) {}
+    public function __construct(
+        private readonly PaymentAllocationService $allocations,
+        private readonly FinancialLocks $locks,
+        private readonly SettlementGate $gate,
+    ) {}
 
     public function eligibleReceipts(array $filters = [])
     {
@@ -27,7 +31,7 @@ class CustomerCreditService
                 $payer->where(fn (Builder $q) => $q->whereNotNull('customer_id')->whereNull('organisation_id'))
                     ->orWhere(fn (Builder $q) => $q->whereNull('customer_id')->whereNotNull('organisation_id'));
             })
-            ->whereRaw("payment_transactions.amount > COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa JOIN payment_allocation_operations po ON po.id = pa.payment_allocation_operation_id LEFT JOIN payment_allocation_reversals pr ON pr.payment_allocation_id = pa.id WHERE po.payment_transaction_id = payment_transactions.id AND pr.id IS NULL), 0) + COALESCE((SELECT SUM(ce.amount) FROM customer_credit_ledger_entries ce WHERE ce.source_payment_transaction_id = payment_transactions.id AND ce.entry_type = 'designation'), 0) - COALESCE((SELECT SUM(rev.amount) FROM customer_credit_ledger_entries rev JOIN customer_credit_ledger_entries orig ON orig.id = rev.reverses_entry_id WHERE orig.source_payment_transaction_id = payment_transactions.id AND orig.entry_type = 'designation' AND rev.entry_type = 'reversal'), 0)")
+            ->whereRaw('payment_transactions.amount > '.PaymentAllocationService::COMMITTED_SQL)
             ->orderByDesc('received_at')->orderByDesc('id');
 
         if (filled($filters['search'] ?? null)) {
@@ -100,14 +104,13 @@ class CustomerCreditService
         if ($minor <= 0) throw new DomainException('Credit designation must be greater than zero.');
         $this->assertReference($operationReference);
 
-        $entry = DB::transaction(function () use ($paymentId, $minor, $operationReference, $reason, $actor): CustomerCreditLedgerEntry {
-            $payment = PaymentTransaction::query()->lockForUpdate()->find($paymentId);
+        $entry = $this->locks->run(function () use ($paymentId, $minor, $operationReference, $reason, $actor): CustomerCreditLedgerEntry {
+            $payment = PaymentTransaction::query()->find($paymentId);
             if (! $payment) throw new DomainException('Receipt not found.');
             $this->assertEligibleReceipt($payment);
             if (! $payment->receiptIntent()->exists()) throw new DomainException('Classify the receipt as a deposit or advance before designating credit.');
 
             $payer = $this->payerFor($payment);
-            $this->lockPayer($payer);
             $existing = CustomerCreditLedgerEntry::query()->where('operation_reference', $operationReference)->first();
             if ($existing) {
                 $this->assertSameOperation($existing, CustomerCreditLedgerEntry::TYPE_DESIGNATION, $payment->id, null, $payer, $payment->currency, $minor, $reason, $actor);
@@ -122,7 +125,7 @@ class CustomerCreditService
                 $minor, $reason, $actor, $creditBefore, $creditBefore + $minor,
                 $payment->id, null, $available, $available - $minor, null, null,
             ));
-        }, 3);
+        }, payments: [$paymentId]);
 
         if ($entry->wasRecentlyCreated && $entry->customer_id !== null) {
             $this->broadcastWallet($entry);
@@ -153,9 +156,8 @@ class CustomerCreditService
         $candidate = CommercialDocument::query()->findOrFail($documentId);
         $payer = $this->payerFor($candidate);
 
-        $entry = DB::transaction(function () use ($documentId, $minor, $operationReference, $reason, $actor, $payer): CustomerCreditLedgerEntry {
-            $this->lockPayer($payer);
-            $document = CommercialDocument::query()->lockForUpdate()->find($documentId);
+        $entry = $this->locks->run(function () use ($documentId, $minor, $operationReference, $reason, $actor, $payer): CustomerCreditLedgerEntry {
+            $document = CommercialDocument::query()->find($documentId);
             if (! $document) throw new DomainException('Invoice not found.');
             $this->assertInvoicePayer($document, $payer);
             $existing = CustomerCreditLedgerEntry::query()->where('operation_reference', $operationReference)->first();
@@ -176,7 +178,7 @@ class CustomerCreditService
             app(InvoiceSettlementSync::class)->apply($document);
 
             return $application;
-        }, 3);
+        }, invoices: [$documentId]);
 
         if ($entry->wasRecentlyCreated) {
             $realtime = app(FinancialRealtime::class);
@@ -336,12 +338,7 @@ class CustomerCreditService
             // representative as its contact; the organisation is still the payer.
             : $document->organisation_id === $payer->id;
         if (! $samePayer) throw new DomainException('Credit owner does not match the invoice payer.');
-    }
-
-    private function lockPayer(Customer|Organisation $payer): void
-    {
-        $table = $payer instanceof Customer ? 'customers' : 'organisations';
-        if (! DB::table($table)->where('id', $payer->id)->lockForUpdate()->first()) throw new DomainException('Credit payer no longer exists.');
+        $this->gate->assertOpen($document);
     }
 
     private function creditBalanceMinor(Customer|Organisation $payer, string $currency, bool $forUpdate = false): int

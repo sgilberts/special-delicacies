@@ -605,6 +605,9 @@ class OrderService
             if ($lockedOrder->payment_status === Order::PAYMENT_STATUS_PAID) {
                 return $lockedOrder;
             }
+            if ($lockedOrder->status === Order::STATUS_CANCELLED) {
+                throw new DomainException('This order was cancelled, so its payment can no longer be confirmed.');
+            }
 
             $lockedOrder->update(['payment_status' => Order::PAYMENT_STATUS_PAID]);
 
