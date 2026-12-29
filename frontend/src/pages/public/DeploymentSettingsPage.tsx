@@ -212,7 +212,11 @@ export default function DeploymentSettingsPage() {
     return <NotFoundPage />;
   }
 
-  const status = adminStatus ?? overview;
+  // The protected status carries capabilities and actor details but no health
+  // probes, so the tiles keep reading the live checks from the public overview
+  // instead of falling back to "No reading" while a Super Administrator is
+  // signed in.
+  const status = adminStatus ? { ...adminStatus, health: overview?.health ?? adminStatus.health } : overview;
   const operations = status?.operations ?? [];
 
   return (
