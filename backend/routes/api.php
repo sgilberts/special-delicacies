@@ -149,6 +149,7 @@ use App\Http\Controllers\Api\V1\Admin\Recipes\ProductionIngredientIssueControlle
 use App\Http\Controllers\Api\V1\Admin\Recipes\RecipeCategoryController;
 use App\Http\Controllers\Api\V1\Admin\Recipes\RecipeController;
 use App\Http\Controllers\Api\V1\Admin\Recipes\RecipeVersionController;
+use App\Http\Controllers\Api\V1\PublicDeploymentController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -162,6 +163,12 @@ Route::prefix('v1')->group(function () {
             'version' => '1.0.0',
         ]);
     });
+
+    // Public Deployment Settings. The overview answers 404 while an
+    // administrator has deployment management switched off; the availability
+    // flag always answers so the footer and the page can react to the switch.
+    Route::get('/deployment/availability', [PublicDeploymentController::class, 'availability'])->middleware('throttle:60,1');
+    Route::get('/deployment/overview', [PublicDeploymentController::class, 'overview'])->middleware('throttle:60,1');
 
     // Public Authentication (rate-limited: 5 attempts per minute per email+IP)
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -505,7 +512,7 @@ Route::prefix('v1')->group(function () {
         // approved seeders live on the deployment controller below so that only
         // one path can change the schema.
         Route::post('/admin/deployment-actions/{action}', [DeploymentActionController::class, 'run'])
-            ->where('action', 'optimize-clear|storage-link')
+            ->where('action', 'optimize|optimize-clear|storage-link')
             ->middleware(['role:super-admin', 'deployment.enabled', 'throttle:deployment-actions']);
 
         // Deployment management. Every route answers 404 while an administrator

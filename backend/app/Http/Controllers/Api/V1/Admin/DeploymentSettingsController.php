@@ -23,6 +23,10 @@ class DeploymentSettingsController extends Controller
         'app_url' => 'APP_URL',
         'cors_allowed_origins' => 'CORS_ALLOWED_ORIGINS',
         'sanctum_stateful_domains' => 'SANCTUM_STATEFUL_DOMAINS',
+        'frontend_url' => 'FRONTEND_URL',
+        'reverb_host' => 'REVERB_HOST',
+        'reverb_port' => 'REVERB_PORT',
+        'reverb_scheme' => 'REVERB_SCHEME',
     ];
 
     /** Current values of the writable hosting URLs. */
@@ -42,6 +46,12 @@ class DeploymentSettingsController extends Controller
             'app_url' => ['required', 'string', 'max:255', 'url:http,https'],
             'cors_allowed_origins' => ['required', 'string', 'max:2000'],
             'sanctum_stateful_domains' => ['required', 'string', 'max:1000'],
+            // The remaining deployment endpoints are optional: a caller that
+            // only edits the three original URLs keeps them untouched.
+            'frontend_url' => ['sometimes', 'nullable', 'string', 'max:255', 'url:http,https'],
+            'reverb_host' => ['sometimes', 'nullable', 'string', 'max:255', 'regex:/^[A-Za-z0-9][A-Za-z0-9.-]*$/'],
+            'reverb_port' => ['sometimes', 'nullable', 'integer', 'between:1,65535'],
+            'reverb_scheme' => ['sometimes', 'nullable', 'in:http,https'],
         ]);
 
         $origins = $this->splitList($validated['cors_allowed_origins']);
@@ -74,6 +84,19 @@ class DeploymentSettingsController extends Controller
         $contents = $this->setEnvValue($contents, 'APP_URL', rtrim(trim($validated['app_url']), '/'));
         $contents = $this->setEnvValue($contents, 'CORS_ALLOWED_ORIGINS', implode(',', array_map(static fn (string $origin): string => rtrim($origin, '/'), $origins)));
         $contents = $this->setEnvValue($contents, 'SANCTUM_STATEFUL_DOMAINS', implode(',', $domains));
+
+        // Optional endpoint settings are written only when a value is supplied,
+        // so an empty field never blanks a working environment entry.
+        foreach (['frontend_url', 'reverb_host', 'reverb_port', 'reverb_scheme'] as $field) {
+            $value = trim((string) ($validated[$field] ?? ''));
+            if ($value === '') {
+                continue;
+            }
+            if ($field === 'frontend_url') {
+                $value = rtrim($value, '/');
+            }
+            $contents = $this->setEnvValue($contents, self::SETTINGS[$field], $value);
+        }
 
         if (file_put_contents($path, $contents, LOCK_EX) === false) {
             return response()->json([

@@ -87,9 +87,22 @@ class DeploymentService
     /** Actions the deployment interface may never run. */
     private const FORBIDDEN_COMMANDS = ['migrate:fresh', 'migrate:refresh', 'migrate:reset', 'db:wipe'];
 
+    /**
+     * Deployment management is on unless an administrator switched it off.
+     *
+     * A fresh installation, a new deployment and an installation whose setting
+     * was never written (or was written as null) all report enabled; only an
+     * explicit "false" disables the public page, its API and the footer link.
+     * A database that is not migrated yet has no settings table at all, which
+     * is likewise treated as the default: enabled.
+     */
     public function managementEnabled(): bool
     {
-        return RestaurantSetting::getValue(self::SETTING_ENABLED) === 'true';
+        try {
+            return RestaurantSetting::getValue(self::SETTING_ENABLED) !== 'false';
+        } catch (Throwable) {
+            return true;
+        }
     }
 
     public function setManagementEnabled(bool $enabled, ?User $actor = null): void
@@ -214,6 +227,70 @@ class DeploymentService
                 'migrate' => $database['connected'] && $migrations['pending_count'] > 0,
                 'seed' => $database['connected'],
             ],
+        ];
+    }
+
+    /**
+     * Real health probes behind the deployment page's status tiles. Every
+     * value comes from an actual check in this process, never from a stored
+     * flag, so the page cannot show a green tile for a service that is down.
+     *
+     * @return array<string, array{ok: bool, detail: string}>
+     */
+    public function health(): array
+    {
+        $database = $this->database();
+
+        return [
+            'backend' => ['ok' => true, 'detail' => 'The API answered this request.'],
+            'database' => [
+                'ok' => $database['connected'],
+                'detail' => $database['driver'].' · '.$database['database'],
+            ],
+            'reverb' => $this->reverbHealth(),
+            'storage' => $this->storageHealth(),
+        ];
+    }
+
+    /** @return array{ok: bool, detail: string} */
+    private function reverbHealth(): array
+    {
+        // The address the application itself connects to, not the bind address
+        // the Reverb server listens on: on a multi-service host those differ.
+        $host = (string) config('reverb.apps.apps.0.options.host', '');
+        if ($host === '') {
+            $host = (string) config('reverb.servers.reverb.host', '127.0.0.1');
+        }
+        $host = rtrim((string) preg_replace('#^https?://#', '', $host), '/');
+        if (in_array($host, ['0.0.0.0', '::', '', 'localhost'], true)) {
+            $host = '127.0.0.1';
+        }
+        $port = (int) config('reverb.apps.apps.0.options.port', config('reverb.servers.reverb.port', 8080));
+
+        $connection = @fsockopen($host, $port, $errorCode, $errorMessage, 1.0);
+        if (is_resource($connection)) {
+            fclose($connection);
+
+            return ['ok' => true, 'detail' => $host.':'.$port.' reachable'];
+        }
+
+        return ['ok' => false, 'detail' => $host.':'.$port.' unreachable'];
+    }
+
+    /** @return array{ok: bool, detail: string} */
+    private function storageHealth(): array
+    {
+        $disk = storage_path('app/public');
+        $link = public_path('storage');
+
+        $diskState = ! is_dir($disk) ? 'missing' : (is_writable($disk) ? 'writable' : 'not writable');
+        // A symlink whose target is missing reads as a directory only when the
+        // target exists, so it is reported as broken rather than present.
+        $linkState = is_link($link) ? (is_dir($link) ? 'present' : 'broken') : (is_dir($link) ? 'present' : 'missing');
+
+        return [
+            'ok' => $diskState === 'writable' && $linkState === 'present',
+            'detail' => sprintf('public disk %s · storage link %s', $diskState, $linkState),
         ];
     }
 

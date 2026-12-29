@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -22,6 +23,7 @@ class DeploymentActionController extends Controller
         // This controller only runs maintenance commands that cannot change the
         // schema or delete data.
         [$command, $confirmation, $arguments] = match ($action) {
+            'optimize' => ['optimize', 'OPTIMISE APPLICATION', []],
             'optimize-clear' => ['optimize:clear', 'CLEAR CACHES', []],
             'storage-link' => ['storage:link', 'CREATE STORAGE LINK', []],
             default => abort(404, 'Unknown deployment action.'),
@@ -32,6 +34,12 @@ class DeploymentActionController extends Controller
         ]);
 
         try {
+            if ($action === 'storage-link') {
+                // The public disk is the symlink's target; publish it first so
+                // the link cannot point at a directory that does not exist.
+                File::ensureDirectoryExists(storage_path('app/public'));
+            }
+
             $exitCode = Artisan::call($command, $arguments);
             $output = trim(Artisan::output());
 

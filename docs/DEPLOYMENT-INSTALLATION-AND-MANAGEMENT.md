@@ -159,43 +159,86 @@ A completed installation is recorded as settings:
 first two exist. The state lives in the database, so it survives restarts, cache clears
 and deployments.
 
-## 8. Enabling and disabling Deployment Management
+## 8. Deployment Settings on the public website
 
-1. Sign in to the staff console as a Super Administrator (with two-factor complete).
-2. Open **Settings** → **Deployment Management** and switch it on.
-3. The **Deployment** entry appears in the administrator navigation and
-   `/admin/deployment` loads.
+Deployment Settings is a public page at `/deployment-settings`. It is linked from the
+public footer immediately before the customer and staff portal links, and it opens
+without a session: anyone may read the deployment health, migration counts, approved
+seeder list and recent operation results.
 
-Switch it off in the same panel to remove both again. The toggle itself is always
-reachable to a Super Administrator, so switching the feature off never locks the
-administrator out of switching it back on. The normal Settings page and its API stay
-available while the feature is off.
+- `GET /api/v1/deployment/availability` — always answers, with `{"data":{"enabled":…}}`.
+  The footer and the page use it to decide whether the page exists.
+- `GET /api/v1/deployment/overview` — the public read the page renders. It answers
+  **404** while the feature is off, and never includes an administrator identity, a URL
+  list, a credential or environment file content.
+- `/admin/deployment/*`, `/admin/deployment-settings` and
+  `/admin/deployment-actions/*` — the Super Administrator endpoints that run migrations,
+  seeders, maintenance commands and hosting URL changes.
+- `PUT /admin/deployment-settings` writes `APP_URL`, `CORS_ALLOWED_ORIGINS`,
+  `SANCTUM_STATEFUL_DOMAINS` and, when supplied, `FRONTEND_URL`, `REVERB_HOST`,
+  `REVERB_PORT` and `REVERB_SCHEME` to the backend environment file. Credentials
+  (application keys, Reverb secrets, database passwords) are never read or written.
 
-The deployment page shows the database connection, migration counts, approved seeders
-with their last status, recent operations and the migration/seed actions. Every action
-requires the typed confirmation phrase (`RUN MIGRATIONS`, `RUN SEEDER`) and is recorded
-with the administrator, environment, summary and sanitised output.
+The old administrator URL `/admin/deployment` forwards to the public page so bookmarks
+keep working, and the entry no longer appears in the administrator navigation.
 
-## 9. Access enforcement
+Because the storefront is a single-page application, the disabled page is enforced in
+two places: the overview endpoint answers 404, and the page itself renders the 404
+screen when the availability flag is false, so a bookmark or a refresh shows "Page not
+found" rather than the interface. The static HTML shell of the SPA is served by the web
+server and cannot itself carry a 404 status; every deployment API behind it does.
 
-| Caller | Deployment API | Deployment page |
+## 9. Enabled by default
+
+`deployment.management_enabled` is **enabled** unless a Super Administrator switches it
+off:
+
+- a fresh installation writes `true`;
+- a missing or null value reads as enabled, and the
+  `2026_12_29_000003_default_deployment_management_enabled` migration initialises an
+  existing installation with `true`;
+- an explicit `false` is preserved and never overwritten by a migration or a re-install.
+
+The backend is the only source of truth: the frontend reads the availability endpoint
+and never assumes the feature is on.
+
+## 10. Enabling and disabling Deployment Management
+
+A Super Administrator can switch it from either place:
+
+1. **Deployment Settings** itself — the *Deployment Management Availability* control
+   with its Enabled and Disabled buttons. Disabling succeeds for the current session and
+   confirms; the footer link disappears immediately and the next request answers 404.
+2. **Settings → Deployment Management** in the staff console — the switch that stays
+   reachable while the feature is off, so disabling never locks the administrator out.
+
+Both write the same setting through the same service, which records the change in the
+audit log and dispatches the frontend availability event.
+
+## 11. Access enforcement
+
+| Caller | Deployment operation API | Public page and overview |
 | --- | --- | --- |
-| Anonymous | 401 | Redirected to the staff sign-in |
-| Customer account | 403 "Staff account required." | Not available in the customer area |
-| Staff without the Super Administrator role | 403 "Forbidden. Insufficient role privileges." | Not in the navigation; the API answers 403 |
-| Super Administrator, feature off | 404 "Not found." | The page renders its unavailable state |
-| Super Administrator, feature on | 200 | Loads |
+| Anonymous | 401 | Page and overview load while enabled |
+| Customer account | 403 "Staff account required." | Read-only page |
+| Staff without the Super Administrator role | 403 "Forbidden. Insufficient role privileges." | Read-only page |
+| Super Administrator, feature on | 200 | Page with the operation controls |
+| Anyone, feature off | 404 "Not found." | 404 page; the footer link is removed |
 
 Two middleware layers enforce this on the API: the feature switch
 (`deployment.enabled`, which answers 404 so a direct URL reveals nothing) and the
-Super Administrator role check. The deployment page and API are registered under both;
-the visibility switch is registered outside the feature switch on purpose.
+Super Administrator role check. The public availability endpoint is the only route that
+answers while the feature is off, because it is what the footer reads.
 
-## 10. Security restrictions
+## 12. Security restrictions
 
 - No HTTP bootstrap endpoint: initial installation requires shell access to the server.
-- Only `migrate`, the approved seeders, `optimize:clear` and `storage:link` can be run
-  from the console or the page. There is no shell execution and no free-text command.
+- Only `migrate`, the approved seeders, `optimize`, `optimize:clear` and `storage:link`
+  can be run from the console or the page. There is no shell execution, no free-text
+  command, no arbitrary SQL and no class name supplied by the caller.
+- `optimize` and `optimize:clear` only write and clear compiled configuration, route and
+  view caches. `storage:link` creates the public disk directory and the symlink. None of
+  them touch records, uploads or configuration.
 - Migration and seeder runs are serialised by the cache lock.
 - Captured output is sanitised (`password=`, `secret=`, `token=`, `api_key=` become
   `[redacted]`), truncated, and never includes a DSN; logs record the action, actor,
@@ -203,7 +246,7 @@ the visibility switch is registered outside the feature switch on purpose.
 - An operation record is best effort: if the database cannot be written (unreachable, or
   not migrated yet) the run still reports its real result instead of a second exception.
 
-## 11. Recovery after an interrupted installation
+## 13. Recovery after an interrupted installation
 
 The installer is safe to re-run; there is no partial state it cannot finish.
 
