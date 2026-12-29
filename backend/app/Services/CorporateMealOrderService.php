@@ -310,7 +310,8 @@ class CorporateMealOrderService
             }
 
             if ($locked->order) {
-                $order = $locked->order;
+                // Locked: the kitchen or a payment may be changing it right now.
+                $order = Order::query()->lockForUpdate()->findOrFail($locked->order_id);
                 if ($order->payment_status !== Order::PAYMENT_STATUS_PENDING || $order->status !== Order::STATUS_PENDING) {
                     throw new DomainException('This order has already been accepted or paid. Use the controlled amendment process.');
                 }

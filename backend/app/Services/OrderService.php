@@ -597,12 +597,21 @@ class OrderService
             throw new \Illuminate\Auth\Access\AuthorizationException('You can only confirm payment for orders assigned to you.');
         }
 
-        $updated = DB::transaction(function () use ($order, $user, $note) {
+        // The paid state and its receipt commit together, so a cancellation can
+        // never land between them.
+        $payments = app(PaymentTransactionService::class);
+        $receipt = null;
+        $updated = DB::transaction(function () use ($order, $user, $note, $payments, &$receipt) {
             /** @var Order $lockedOrder */
             $lockedOrder = Order::lockForUpdate()->findOrFail($order->id);
 
-            // Idempotent guard: if already paid, return without creating duplicate records
+            // Idempotent guard: if already paid, return without creating duplicate records.
+            // An order paid through its invoice has its money there already.
             if ($lockedOrder->payment_status === Order::PAYMENT_STATUS_PAID) {
+                if ($lockedOrder->commercial_document_id === null && $lockedOrder->acceptsPayment()) {
+                    $receipt = $payments->writeCashReceipt($lockedOrder, $user);
+                }
+
                 return $lockedOrder;
             }
             if ($lockedOrder->status === Order::STATUS_CANCELLED) {
@@ -610,6 +619,7 @@ class OrderService
             }
 
             $lockedOrder->update(['payment_status' => Order::PAYMENT_STATUS_PAID]);
+            $receipt = $payments->writeCashReceipt($lockedOrder, $user);
 
             $auditNote = $note ?? sprintf(
                 'Cash payment of GH₵ %s confirmed collected by %s.',
@@ -632,7 +642,9 @@ class OrderService
             return $refreshed;
         });
 
-        app(PaymentTransactionService::class)->confirmCash($updated, $user);
+        if ($receipt) {
+            $payments->announceCashReceipt($receipt);
+        }
 
         return $updated->fresh(['items', 'statusHistories', 'table', 'deliveryZone', 'waiter', 'kitchenStaff', 'deliveryStaff']);
     }

@@ -8,6 +8,8 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\PaymentGateway;
 use App\Models\PaymentTransaction;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -162,6 +164,17 @@ class GatewayPaymentService
     }
 
     public function initialize(Order $order): string
+    {
+        // Two requests for one order must not each open a reference: a charge
+        // paid against the replaced one would match nothing.
+        try {
+            return Cache::lock('checkout-init:'.$order->id, 60)->block(25, fn (): string => $this->openCheckout($order->refresh()));
+        } catch (LockTimeoutException) {
+            throw new RuntimeException('Payment is already being started for this order. Please try again in a moment.');
+        }
+    }
+
+    private function openCheckout(Order $order): string
     {
         if (! $order->acceptsPayment()) {
             throw new \DomainException('This order was cancelled, so it can no longer be paid for online.');

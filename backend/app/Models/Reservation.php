@@ -150,6 +150,17 @@ class Reservation extends Model
         return ! in_array($this->status, self::NOT_PAYABLE_STATUSES, true);
     }
 
+    /**
+     * Close a payment hold that has already run out, before a late payment is
+     * counted: the resource may have been reallocated since.
+     */
+    public function expireLapsedHold(): void
+    {
+        if ($this->status === self::STATUS_AWAITING_PAYMENT && $this->hold_expires_at?->isPast()) {
+            $this->forceFill(['status' => self::STATUS_EXPIRED, 'expired_at' => now(), 'hold_expires_at' => null])->save();
+        }
+    }
+
     public function isTerminal(): bool
     {
         return in_array($this->status, self::TERMINAL_STATUSES, true);
