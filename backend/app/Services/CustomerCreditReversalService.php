@@ -127,7 +127,16 @@ class CustomerCreditReversalService
 
     public function approve(int $requestId, User $actor): CreditReversalRequest
     {
-        return DB::transaction(function () use ($requestId, $actor): CreditReversalRequest {
+        // The payer of a ledger entry never changes, so it is read before the
+        // transaction: on MySQL an ordinary read inside it would freeze the
+        // balances as they were before the payer lock was granted.
+        $pending = CreditReversalRequest::query()->findOrFail($requestId);
+        $snapshot = CustomerCreditLedgerEntry::query()->find($pending->ledger_entry_id);
+        if (! $snapshot) throw new DomainException('The original credit entry no longer exists.');
+        $payer = $this->payerFor($snapshot);
+
+        return DB::transaction(function () use ($requestId, $actor, $payer): CreditReversalRequest {
+            $this->lockPayer($payer);
             $request = CreditReversalRequest::query()->lockForUpdate()->findOrFail($requestId);
             if ($request->status === CreditReversalRequest::STATUS_APPROVED) return $request;
             if ($request->status !== CreditReversalRequest::STATUS_REQUESTED) {
@@ -137,10 +146,6 @@ class CustomerCreditReversalService
                 throw new DomainException('A different staff member must approve a credit reversal.');
             }
 
-            $snapshot = CustomerCreditLedgerEntry::query()->find($request->ledger_entry_id);
-            if (! $snapshot) throw new DomainException('The original credit entry no longer exists.');
-            $payer = $this->payerFor($snapshot);
-            $this->lockPayer($payer);
             $entry = CustomerCreditLedgerEntry::query()->lockForUpdate()->findOrFail($request->ledger_entry_id);
 
             $minor = PaymentAllocationService::toMinorUnits((string) $request->amount);

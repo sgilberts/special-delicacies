@@ -8,6 +8,7 @@ use App\Http\Requests\Auth\LoginRequest;
 use App\Models\User;
 use App\Models\ChatAgentPresence;
 use App\Models\TwoFactorChallenge;
+use App\Services\AuditService;
 use App\Services\ApiTokenSession;
 use App\Services\CompatiblePasswordHasher;
 use App\Services\GhanaPhoneNumber;
@@ -220,8 +221,9 @@ class AuthController extends Controller
             $validated['phone'] = trim((string) $validated['phone']) ?: null;
         }
         // Clearing the number clears its verification too, not only changing it.
+        $previousPhone = $user->phone;
         $phoneChanged = array_key_exists('phone', $validated)
-            && ! GhanaPhoneNumber::sameNumber($validated['phone'], $user->phone);
+            && ! GhanaPhoneNumber::sameNumber($validated['phone'], $previousPhone);
         if ($phoneChanged) {
             $user->phone_verified_at = null;
         }
@@ -244,6 +246,9 @@ class AuthController extends Controller
         $phoneChanged && $user->phone !== null
             ? app(PhoneOwnership::class)->claim(User::class, $user->phone, $user->id, fn () => $user->save())
             : $user->save();
+        if ($phoneChanged) {
+            app(AuditService::class)->log($user, 'staff.phone_change', 'Changed their own phone number.', $user, ['phone' => $previousPhone], ['phone' => $user->phone], $request);
+        }
         ProfileRecordUpdated::announce($user);
 
         return response()->json(['success' => true, 'message' => 'Profile updated successfully.', 'data' => [

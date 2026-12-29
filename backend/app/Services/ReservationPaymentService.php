@@ -207,6 +207,9 @@ class ReservationPaymentService
 
             $reservation = Reservation::query()->findOrFail($lockedTransaction->reservation_id);
 
+            // Closed before the money is counted, so nothing can apply it.
+            $reservation->expireLapsedHold();
+
             $paidMinor = $this->refreshPaid($reservation);
             $depositMinor = PaymentAllocationService::toMinorUnits((string) $reservation->deposit_required);
 
@@ -216,15 +219,6 @@ class ReservationPaymentService
                     $reservation->forceFill([
                         'status' => Reservation::STATUS_CONFIRMED,
                         'confirmed_at' => now(),
-                        'hold_expires_at' => null,
-                    ]);
-                } elseif ($reservation->hold_expires_at !== null && $reservation->hold_expires_at->isPast()) {
-                    // The resource may already have been reallocated: never
-                    // auto-confirm a late payment.
-                    $late = true;
-                    $reservation->forceFill([
-                        'status' => Reservation::STATUS_EXPIRED,
-                        'expired_at' => now(),
                         'hold_expires_at' => null,
                     ]);
                 }

@@ -617,6 +617,7 @@ class ReservationInvoiceService
 
             $invoice = CommercialDocument::query()->findOrFail($lockedTransaction->commercial_document_id);
             $reservation = Reservation::query()->findOrFail($lockedTransaction->reservation_id);
+            $reservation->expireLapsedHold();
 
             // The ledger update also refreshes the reservation's paid amount and
             // payment status. Payment never completes a reservation: completion

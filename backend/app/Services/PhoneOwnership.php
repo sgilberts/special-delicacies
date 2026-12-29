@@ -100,7 +100,10 @@ class PhoneOwnership
     {
         $stored = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', ''), ')', ''), '.', '')";
         try {
-            return $model::query()->whereRaw("$stored IN (?, ?, ?)", GhanaPhoneNumber::lookupVariants(GhanaPhoneNumber::normalize($phone)));
+            $number = GhanaPhoneNumber::normalize($phone);
+
+            // Older rows may hold the number as dialled from abroad, "00233…".
+            return $model::query()->whereRaw("$stored IN (?, ?, ?, ?)", [...GhanaPhoneNumber::lookupVariants($number), '00'.substr($number, 1)]);
         } catch (ValidationException) {
             // Registration also accepts non-Ghanaian numbers.
             return $model::query()->whereRaw("$stored = ?", [$this->key($phone)]);

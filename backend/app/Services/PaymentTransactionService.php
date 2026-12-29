@@ -59,7 +59,8 @@ class PaymentTransactionService
             // it is recorded, but it is never applied: it stays on the receipt for
             // staff to refund or credit, and the order keeps its own payment state.
             $held = ! $order->acceptsPayment();
-            if ($transaction->status !== 'succeeded') {
+            // A replayed success must not undo a later refund.
+            if (! in_array($transaction->status, ['succeeded', 'refunded'], true)) {
                 $transaction->forceFill([
                     'status' => 'succeeded',
                     'provider_reference' => $providerReference ?: $reference,
@@ -116,6 +117,7 @@ class PaymentTransactionService
             if ($transaction && (int) $transaction->order_id !== (int) $order->id) {
                 throw new \DomainException('The payment transaction is associated with a different order.');
             }
+            if ($transaction?->status === 'refunded') return [$transaction, false];
             if ($transaction?->status === 'succeeded') {
                 $changed = false;
                 if ($order->acceptsPayment() && $order->payment_status !== Order::PAYMENT_STATUS_PAID) {
@@ -160,36 +162,56 @@ class PaymentTransactionService
         return $transaction;
     }
 
+    /**
+     * Write the cash receipt for an order. The caller holds the order's row lock
+     * and commits it together with the order's paid state.
+     */
+    public function writeCashReceipt(Order $lockedOrder, User $user): PaymentTransaction
+    {
+        $reference = 'CASH-'.$lockedOrder->order_number;
+        $transaction = PaymentTransaction::query()->where('order_id', $lockedOrder->id)->lockForUpdate()->first();
+        if ($transaction?->status === 'succeeded') return $transaction;
+
+        $transaction ??= PaymentTransaction::firstOrCreate(
+            ['transaction_reference' => $reference],
+            [
+                'order_id' => $lockedOrder->id,
+                'payment_method' => 'cash',
+                'amount' => $lockedOrder->total,
+                'currency' => 'GHS',
+                'status' => 'pending',
+                'reporting_date' => $lockedOrder->created_at?->toDateString() ?? now()->toDateString(),
+            ]
+        );
+        $transaction->forceFill([
+            'status' => 'succeeded',
+            'verified_at' => now(),
+            'received_at' => now(),
+            'reporting_date' => now()->toDateString(),
+            'confirmed_by' => $user->id,
+        ])->save();
+
+        return $transaction->fresh();
+    }
+
+    /** Record and publish a cash receipt for an order in one step. */
     public function confirmCash(Order $order, User $user): PaymentTransaction
     {
-        $transaction = DB::transaction(function () use ($order, $user) {
+        $transaction = DB::transaction(function () use ($order, $user): PaymentTransaction {
             $lockedOrder = Order::query()->lockForUpdate()->findOrFail($order->id);
-            $reference = 'CASH-'.$lockedOrder->order_number;
-            $transaction = PaymentTransaction::query()->where('order_id', $lockedOrder->id)->lockForUpdate()->first();
-            if ($transaction?->status === 'succeeded') return $transaction;
-
-            $transaction ??= PaymentTransaction::firstOrCreate(
-                ['transaction_reference' => $reference],
-                [
-                    'order_id' => $lockedOrder->id,
-                    'payment_method' => 'cash',
-                    'amount' => $lockedOrder->total,
-                    'currency' => 'GHS',
-                    'status' => 'pending',
-                    'reporting_date' => $lockedOrder->created_at?->toDateString() ?? now()->toDateString(),
-                ]
-            );
-            $transaction->forceFill([
-                'status' => 'succeeded',
-                'verified_at' => now(),
-                'received_at' => now(),
-                'reporting_date' => now()->toDateString(),
-                'confirmed_by' => $user->id,
-            ])->save();
+            $transaction = $this->writeCashReceipt($lockedOrder, $user);
             $lockedOrder->forceFill(['payment_status' => Order::PAYMENT_STATUS_PAID])->save();
-            return $transaction->fresh();
-        });
 
+            return $transaction;
+        });
+        $this->announceCashReceipt($transaction);
+
+        return $transaction;
+    }
+
+    /** Publish a committed cash receipt. */
+    public function announceCashReceipt(PaymentTransaction $transaction): void
+    {
         rescue(fn () => event(new FinancialPaymentUpdated($transaction)));
         event(new OrderTrackingUpdated($transaction->order()->firstOrFail()));
 
@@ -199,8 +221,6 @@ class PaymentTransactionService
         // Phase 20: a confirmed cash receipt earns points on the same terms as a
         // gateway receipt.
         app(\App\Services\Loyalty\LoyaltyEarningService::class)->awardForReceiptSafely($transaction);
-
-        return $transaction;
     }
 
     public function confirmDeliveryFeeCash(Order $order, User $user): PaymentTransaction
@@ -259,9 +279,16 @@ class PaymentTransactionService
 
     public function cancelPending(Order $order): void
     {
-        $transaction = PaymentTransaction::query()->where('order_id', $order->id)->where('status', 'pending')->first();
+        // Under the same locks as a provider callback, so a charge that has just
+        // succeeded is never overwritten as cancelled.
+        $transaction = DB::transaction(function () use ($order) {
+            Order::query()->whereKey($order->id)->lockForUpdate()->value('id');
+            $transaction = PaymentTransaction::query()->where('order_id', $order->id)->where('status', 'pending')->lockForUpdate()->first();
+            $transaction?->forceFill(['status' => 'cancelled', 'verified_at' => now(), 'reporting_date' => now()->toDateString()])->save();
+
+            return $transaction;
+        }, 3);
         if (! $transaction) return;
-        $transaction->forceFill(['status' => 'cancelled', 'verified_at' => now(), 'reporting_date' => now()->toDateString()])->save();
         rescue(fn () => event(new FinancialPaymentUpdated($transaction->fresh())));
     }
 }

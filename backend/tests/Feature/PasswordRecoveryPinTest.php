@@ -28,6 +28,9 @@ class PasswordRecoveryPinTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        // Cooldowns are whole seconds. A real clock ticking over between two
+        // requests reports 59 instead of 60, so time only moves when a test says.
+        $this->freezeSecond();
         Mail::fake();
         // The per-minute route limit is exercised separately from PIN policy.
         $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
