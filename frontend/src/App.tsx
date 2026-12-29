@@ -7,7 +7,7 @@ import PublicLayout from "@/components/public/PublicLayout";
 import AppBootGate from "@/components/ui/AppBootGate";
 import { RouteTransitionFallback } from "@/components/ui/BrandedLoader";
 const HomePage = lazy(() => import("@/pages/public/HomePage"));
-const AdminDeploymentPage = lazy(() => import("@/pages/admin/AdminDeploymentPage"));
+const DeploymentSettingsPage = lazy(() => import("@/pages/public/DeploymentSettingsPage"));
 const AboutPage = lazy(() => import("@/pages/public/AboutPage"));
 const MenuPage = lazy(() => import("@/pages/public/MenuPage"));
 const GalleryPage = lazy(() => import("@/pages/public/GalleryPage"));
@@ -176,12 +176,13 @@ function App() {
     <AppBootGate>
     <Suspense fallback={<RouteTransitionFallback />}>
     <Routes>
-      {/* Deployment lives behind the administrator shell; the old public URL
-          only forwards to it, so no deployment entry point stays public. */}
-      <Route path="/deployment-settings" element={<Navigate to="/admin/deployment" replace />} />
+      {/* Deployment Settings is part of the public website. The old admin URL
+          forwards to it so existing bookmarks keep working. */}
+      <Route path="/admin/deployment" element={<Navigate to="/deployment-settings" replace />} />
       {/* Public Restaurant Website */}
       <Route path="/" element={<PublicLayout />}>
         <Route index element={<HomePage />} />
+        <Route path="deployment-settings" element={<DeploymentSettingsPage />} />
         <Route path="about" element={<AboutPage />} />
         <Route path="menu" element={<MenuPage />} />
         <Route path="gallery" element={<GalleryPage />} />
@@ -306,7 +307,6 @@ function App() {
         />
         <Route path="orders" element={<AdminOrdersPage />} />
         <Route path="settings" element={<AdminSettingsPage />} />
-        <Route path="deployment" element={<AdminDeploymentPage />} />
         <Route path="content" element={<AdminContentPage />} />
         <Route path="audit-logs" element={<AdminAuditLogsPage />} />
         <Route path="notifications" element={<AdminNotificationsPage />} />

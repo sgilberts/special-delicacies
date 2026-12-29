@@ -48,11 +48,9 @@ import {
   AlertTriangle,
   Sparkles,
   ShieldCheck,
-  Rocket,
 } from "lucide-react";
 import type { AuthUser } from "@/types/api";
 import { getStaffSecurityVisibility, hasAnyPermission } from "@/lib/permissionAccess";
-import { deploymentAvailable } from "@/lib/deploymentVisibility";
 
 export interface NavItem {
   label: string;
@@ -77,7 +75,6 @@ export interface NavSection {
  */
 export function getNavSections(
   user: AuthUser | null | undefined,
-  options: { deploymentEnabled?: boolean } = {},
 ): NavSection[] {
   const isSuperAdmin = user?.roles?.includes("super-admin") ?? false;
   const userPermissions = user?.permissions ?? [];
@@ -388,11 +385,8 @@ export function getNavSections(
   ])) {
     systemItems.push({ label: "Security Monitoring", to: "/admin/security", icon: ShieldCheck });
   }
-  // Deployment management is only listed while an administrator has the
-  // feature switched on; the page and its API enforce the same state.
-  if (deploymentAvailable(options.deploymentEnabled, user?.roles)) {
-    systemItems.push({ label: "Deployment", to: "/admin/deployment", icon: Rocket });
-  }
+  // Deployment Settings is part of the public website, not the admin
+  // workspace: it is linked from the public footer and never listed here.
   if (systemItems.length > 0) sections.push({ heading: "System Administration", items: systemItems });
 
   return sections;

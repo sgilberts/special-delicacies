@@ -37,7 +37,10 @@ class RestaurantSettingTest extends TestCase
         RestaurantSetting::setValue('custom_key', 'updated_value', 'custom_group');
         $this->assertEquals('updated_value', RestaurantSetting::getValue('custom_key'));
 
-        $this->assertDatabaseCount('restaurant_settings', 1);
+        // Only the key this test wrote exists; migrations seed their own
+        // defaults (for example the deployment management switch), so count the
+        // row this test owns rather than the whole table.
+        $this->assertSame(1, RestaurantSetting::where('key', 'custom_key')->count());
     }
 
     public function test_returns_default_when_setting_not_found(): void

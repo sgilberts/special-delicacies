@@ -1,21 +1,29 @@
 /**
- * Whether the deployment workspace is reachable for a given viewer.
+ * Where Deployment Settings lives and who may operate it.
  *
- * The rule is deliberately one function so the navigation link, the page guard
- * and the tests can never drift: deployment management is a feature a Super
- * Administrator switches on, and only a Super Administrator may see it. The
- * backend enforces the same two checks — hiding the link is presentation, never
- * authorisation.
+ * The page is part of the public website: anyone may open it while deployment
+ * management is enabled, and the footer links to it. Running its operations
+ * still needs a Super Administrator, which the backend enforces on every
+ * endpoint — hiding a button is presentation, never authorisation.
  */
-export const DEPLOYMENT_ROUTE = "/admin/deployment";
+export const DEPLOYMENT_ROUTE = "/deployment-settings";
+
+/** Broadcast when a Super Administrator changes the availability switch. */
+export const DEPLOYMENT_AVAILABILITY_EVENT = "deployment-management-updated";
 
 export function isSuperAdmin(roles: readonly string[] | null | undefined): boolean {
   return Array.isArray(roles) && roles.includes("super-admin");
 }
 
-export function deploymentAvailable(
+/** The public page and its footer link exist only while the feature is on. */
+export function deploymentAvailable(enabled: boolean | null | undefined): boolean {
+  return enabled === true;
+}
+
+/** Controls inside the page are offered only to a Super Administrator. */
+export function canOperateDeployment(
   enabled: boolean | null | undefined,
   roles: readonly string[] | null | undefined,
 ): boolean {
-  return enabled === true && isSuperAdmin(roles);
+  return deploymentAvailable(enabled) && isSuperAdmin(roles);
 }

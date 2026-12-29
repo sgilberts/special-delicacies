@@ -163,6 +163,50 @@ class DeploymentControlTest extends TestCase
         $this->assertStringContainsString('DB_PASSWORD=keep-me', $contents);
     }
 
+    public function test_super_admin_updates_the_frontend_and_reverb_endpoints(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $this->putJson('/api/v1/admin/deployment-settings', [
+            'app_url' => 'https://api.test',
+            'cors_allowed_origins' => 'https://front.test',
+            'sanctum_stateful_domains' => 'front.test',
+            'frontend_url' => 'https://front.test/',
+            'reverb_host' => 'ws.test',
+            'reverb_port' => 6001,
+            'reverb_scheme' => 'https',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.frontend_url', 'https://front.test')
+            ->assertJsonPath('data.reverb_host', 'ws.test')
+            ->assertJsonPath('data.reverb_port', '6001')
+            ->assertJsonPath('data.reverb_scheme', 'https');
+
+        $contents = file_get_contents($this->environmentPath.'/.env');
+        $this->assertStringContainsString('FRONTEND_URL=https://front.test', $contents);
+        $this->assertStringContainsString('REVERB_HOST=ws.test', $contents);
+        $this->assertStringContainsString('REVERB_PORT=6001', $contents);
+        $this->assertStringContainsString('REVERB_SCHEME=https', $contents);
+        $this->assertStringContainsString('DB_PASSWORD=keep-me', $contents);
+    }
+
+    public function test_an_invalid_reverb_endpoint_is_rejected(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $this->putJson('/api/v1/admin/deployment-settings', [
+            'app_url' => 'https://api.test',
+            'cors_allowed_origins' => 'https://front.test',
+            'sanctum_stateful_domains' => 'front.test',
+            'reverb_host' => 'http://ws.test',
+            'reverb_port' => 70000,
+            'reverb_scheme' => 'wss',
+        ])->assertStatus(422)->assertJsonValidationErrors(['reverb_host', 'reverb_port', 'reverb_scheme']);
+
+        $contents = file_get_contents($this->environmentPath.'/.env');
+        $this->assertStringNotContainsString('REVERB_HOST', $contents);
+    }
+
     public function test_invalid_origins_are_rejected_without_touching_the_env_file(): void
     {
         Sanctum::actingAs($this->superAdmin);

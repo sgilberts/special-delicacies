@@ -1,29 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEPLOYMENT_ROUTE, deploymentAvailable, isSuperAdmin } from "../src/lib/deploymentVisibility.ts";
+import {
+  DEPLOYMENT_ROUTE,
+  canOperateDeployment,
+  deploymentAvailable,
+  isSuperAdmin,
+} from "../src/lib/deploymentVisibility.ts";
 import { PAGE_SIZE_OPTIONS } from "../src/lib/tableModel.ts";
 
-// Deployment management is an administrator-controlled feature. These tests
-// pin the two conditions that must both hold before the link or the page is
-// offered: the feature is switched on, and the viewer is a Super Administrator.
-// The backend applies the same two checks.
+// Deployment Settings is part of the public website: the page and its footer
+// link exist whenever the backend reports the feature enabled, for every
+// visitor. Operating it still needs a Super Administrator, which the backend
+// enforces on every endpoint — hiding a button is never the authorisation.
 
-test("a super administrator sees deployment only while it is enabled", () => {
-  assert.equal(deploymentAvailable(true, ["super-admin"]), true);
-  assert.equal(deploymentAvailable(false, ["super-admin"]), false);
-});
-
-test("an enabled feature is still hidden from every other role", () => {
-  assert.equal(deploymentAvailable(true, ["waiter-waitress"]), false);
-  assert.equal(deploymentAvailable(true, ["admin"]), false);
-  assert.equal(deploymentAvailable(true, []), false);
-  assert.equal(deploymentAvailable(true, null), false);
-  assert.equal(deploymentAvailable(true, undefined), false);
+test("the public page and footer link follow the backend availability flag", () => {
+  assert.equal(deploymentAvailable(true), true);
+  assert.equal(deploymentAvailable(false), false);
 });
 
 test("an unknown or not-yet-loaded flag never offers the page", () => {
-  assert.equal(deploymentAvailable(undefined, ["super-admin"]), false);
-  assert.equal(deploymentAvailable(null, ["super-admin"]), false);
+  assert.equal(deploymentAvailable(undefined), false);
+  assert.equal(deploymentAvailable(null), false);
+});
+
+test("only a super administrator may operate the page", () => {
+  assert.equal(canOperateDeployment(true, ["super-admin"]), true);
+  assert.equal(canOperateDeployment(true, ["admin"]), false);
+  assert.equal(canOperateDeployment(true, ["waiter-waitress"]), false);
+  assert.equal(canOperateDeployment(true, []), false);
+  assert.equal(canOperateDeployment(true, null), false);
+  assert.equal(canOperateDeployment(false, ["super-admin"]), false);
 });
 
 test("role detection is exact", () => {
@@ -32,9 +38,9 @@ test("role detection is exact", () => {
   assert.equal(isSuperAdmin(undefined), false);
 });
 
-test("the deployment workspace lives behind the administrator shell", () => {
-  assert.equal(DEPLOYMENT_ROUTE, "/admin/deployment");
-  assert.ok(DEPLOYMENT_ROUTE.startsWith("/admin/"));
+test("the deployment workspace is a public route, not an admin one", () => {
+  assert.equal(DEPLOYMENT_ROUTE, "/deployment-settings");
+  assert.ok(!DEPLOYMENT_ROUTE.startsWith("/admin"));
 });
 
 // The shared table offers a 100-rows page size; the dashboard service endpoint

@@ -4,6 +4,7 @@ import { AlertCircle, CheckCircle2, Database, ExternalLink, LoaderCircle, Rocket
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import Tooltip from "@/components/ui/Tooltip";
+import { DEPLOYMENT_AVAILABILITY_EVENT, DEPLOYMENT_ROUTE } from "@/lib/deploymentVisibility";
 
 interface ManagementState {
   enabled: boolean;
@@ -54,7 +55,7 @@ export default function DeploymentManagementPanel() {
       const response = await api.put<{ message: string; data: ManagementState }>("/admin/deployment-management", { enabled });
       setState((current) => ({ ...(current ?? { initialized_at: null }), ...response.data.data }));
       setNotice(response.data.message);
-      window.dispatchEvent(new Event("deployment-management-updated"));
+      window.dispatchEvent(new Event(DEPLOYMENT_AVAILABILITY_EVENT));
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(message || "The setting could not be saved.");
@@ -109,7 +110,7 @@ export default function DeploymentManagementPanel() {
             <div className="flex items-center gap-2">
               {state.enabled && (
                 <Tooltip label="Open the deployment page">
-                  <Link to="/admin/deployment" className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 text-xs font-semibold text-[var(--color-text)] no-underline">
+                  <Link to={DEPLOYMENT_ROUTE} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--color-border)] px-3 text-xs font-semibold text-[var(--color-text)] no-underline">
                     Open <ExternalLink size={13} aria-hidden="true" />
                   </Link>
                 </Tooltip>
