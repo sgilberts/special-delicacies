@@ -318,7 +318,7 @@ export default function DataTable<T>({
                           data-hide-below={column.hideBelow}
                           className={`${column.align === "right" ? "sd-table__cell--right" : ""} ${column.cellClassName ?? ""}`.trim()}
                         >
-                          {column.render(row)}
+                          {column.cardActions ? column.render(row) : <div className="sd-table__value">{column.render(row)}</div>}
                         </td>
                       );
                     })}

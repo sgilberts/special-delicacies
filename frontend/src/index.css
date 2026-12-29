@@ -1147,6 +1147,9 @@ h1, h2, h3, h4, .font-display {
   }
   .sd-table__details-toggle { width: 100%; min-height: 44px; }
   .sd-table__details-text { display: inline; }
+  /* The card opens with its title whatever the column order; values stay in one block. */
+  .sd-table tbody td[data-card-title] { order: -1; }
+  .sd-table__value { min-width: 0; overflow-wrap: anywhere; }
   /* First in the row for tables, last in the card. */
   .sd-table tbody td[data-card-details] { order: 1; }
   .sd-table tbody tr[data-expanded] { border-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
