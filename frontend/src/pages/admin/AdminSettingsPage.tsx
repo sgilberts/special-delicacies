@@ -15,6 +15,8 @@ import { applyFavicon, assetUrl } from "@/lib/assetUrl";
 import BrandingAppearancePanel from "@/components/admin/BrandingAppearancePanel";
 import PaymentGatewayManagement from "@/components/admin/PaymentGatewayManagement";
 import CommunicationSettingsManagement from "@/components/admin/CommunicationSettingsManagement";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 interface SettingItem {
   id: number;
@@ -24,6 +26,7 @@ interface SettingItem {
 }
 
 export default function AdminSettingsPage() {
+  const restaurantName = useRestaurantName();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -33,7 +36,7 @@ export default function AdminSettingsPage() {
 
   // Form values
   const [settings, setSettings] = useState({
-    restaurant_name: "Special Delicacies",
+    restaurant_name: restaurantName,
     restaurant_phone: "+233 30 123 4567",
     restaurant_email: "contact@special-delicacies.local",
     restaurant_address: "100 Gourmet Boulevard, Culinary Quarter",
@@ -46,8 +49,8 @@ export default function AdminSettingsPage() {
   });
 
   useEffect(() => {
-    document.title = "Restaurant Settings | Special Delicacies Admin";
-  }, []);
+    document.title = `Restaurant Settings | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const fetchSettings = useCallback(async (force = false) => {
     setLoading(true);
@@ -200,14 +203,17 @@ export default function AdminSettingsPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => fetchSettings(true)}
-          className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors self-start sm:self-auto"
-          title="Refresh settings"
-        >
-          <RefreshCw size={16} />
-        </button>
+        <Tooltip label="Refresh restaurant settings">
+          <button
+            type="button"
+            onClick={() => fetchSettings(true)}
+            className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors self-start sm:self-auto"
+            aria-label="Refresh settings"
+            title="Refresh settings"
+          >
+            <RefreshCw size={16} />
+          </button>
+        </Tooltip>
       </div>
 
       {/* Notifications */}

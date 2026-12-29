@@ -6,6 +6,8 @@ import ThemeToggle from "./ThemeToggle";
 import { publicNavLinks } from "./publicNavLinks";
 import { getSpiceTileAccent } from "@/lib/hospitality";
 import { SD_EASE_OUT, useSwipeDismiss } from "@/components/ui/MotionPrimitives";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import Tooltip from "@/components/ui/Tooltip";
 
 interface PublicNavDrawerProps {
   open: boolean;
@@ -20,6 +22,7 @@ export default function PublicNavDrawer({ open, onClose }: PublicNavDrawerProps)
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const { pathname } = useLocation();
+  const restaurantName = useRestaurantName();
   const reduce = useReducedMotion();
   const onDragEnd = useSwipeDismiss("y", onClose);
 
@@ -91,24 +94,26 @@ export default function PublicNavDrawer({ open, onClose }: PublicNavDrawerProps)
         >
           <div>
             <span className="text-[10px] font-bold uppercase tracking-[0.18em]" style={{ color: "var(--color-accent)" }}>
-              Special Delicacies
+              {restaurantName}
             </span>
             <p className="font-display text-base font-extrabold text-[var(--color-text)]">Explore &amp; Order</p>
           </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            aria-label="Close navigation menu"
-            className="grid h-10 w-10 place-items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-            style={{
-              color: "var(--color-text-secondary)",
-              background: "var(--color-surface-secondary)",
-              outlineColor: "var(--color-accent)",
-            }}
-          >
-            <X size={18} />
-          </button>
+          <Tooltip label="Close navigation menu">
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close navigation menu"
+              className="grid h-10 w-10 place-items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+              style={{
+                color: "var(--color-text-secondary)",
+                background: "var(--color-surface-secondary)",
+                outlineColor: "var(--color-accent)",
+              }}
+            >
+              <X size={18} />
+            </button>
+          </Tooltip>
         </div>
 
         {/* Quick service CTAs */}

@@ -4,7 +4,10 @@ import api from "@/lib/api";
 import type { MenuCategory, MenuItem } from "@/types/api";
 import { formatCedis, resolveDishImage } from "@/lib/hospitality";
 import MenuItemEditModal from "@/components/admin/menu/MenuItemEditModal";
-import { EmptyState, PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonDanger, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
+import { PageHeader, Panel, StatusPill, buttonDanger, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
 
 export default function AdminMenuItemsPage() {
   const [items, setItems] = useState<MenuItem[]>([]);
@@ -99,6 +102,97 @@ export default function AdminMenuItemsPage() {
     });
   }, [items, search, filterCategory]);
 
+  // The whole menu is loaded in one request, so the shared table sorts and pages it.
+  const columns: DataTableColumn<MenuItem>[] = [
+    {
+      key: "dish",
+      label: "Dish",
+      cardTitle: true,
+      sortValue: (item) => item.name,
+      sortType: "text",
+      render: (item) => (
+        <div className="flex items-center gap-3">
+          <img
+            src={resolveDishImage(item.image_url, item.menu_category_id, item.slug)}
+            alt={item.name}
+            className="h-11 w-11 shrink-0 rounded-xl object-cover"
+          />
+          <div>
+            <p className="font-semibold text-[var(--color-text)]">{item.name}</p>
+            <p className="line-clamp-1 text-xs text-[var(--color-text-secondary)]">{item.description}</p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "category",
+      label: "Category",
+      sortValue: (item) => categoryName(item.menu_category_id),
+      sortType: "text",
+      render: (item) => <span className="text-[var(--color-text-secondary)]">{categoryName(item.menu_category_id)}</span>,
+    },
+    {
+      key: "price",
+      label: "Price",
+      align: "right",
+      sortValue: (item) => item.price,
+      sortType: "currency",
+      render: (item) => <span className="tabular-nums font-bold">{formatCedis(item.price)}</span>,
+    },
+    {
+      key: "availability",
+      label: "Availability",
+      sortValue: (item) => (item.is_available ? "Available" : "Unavailable"),
+      sortType: "status",
+      render: (item) => (
+        <StatusPill label={item.is_available ? "Available" : "Unavailable"} tone={item.is_available ? "success" : "danger"} />
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (item) => (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Tooltip label={`Edit ${item.name}`}>
+            <button
+              type="button"
+              onClick={() => setEditing(item)}
+              aria-label={`Edit ${item.name}`}
+              className={`${buttonSecondary} !min-h-[36px] !px-3 !text-xs`}
+            >
+              <Pencil className="h-3.5 w-3.5" /> Edit
+            </button>
+          </Tooltip>
+          <Tooltip label={item.is_available ? `Take ${item.name} off the menu` : `Put ${item.name} back on the menu`}>
+            <button
+              type="button"
+              onClick={() => void toggleAvailability(item)}
+              aria-label={item.is_available ? `Mark ${item.name} as unavailable` : `Mark ${item.name} as available`}
+              className={`${buttonSecondary} !min-h-[36px] !px-3 !text-xs`}
+            >
+              {item.is_available ? "Mark 86'd" : "Mark Available"}
+            </button>
+          </Tooltip>
+          <Tooltip label={`Delete ${item.name}`}>
+            <button
+              type="button"
+              onClick={() => {
+                setDeleting(item);
+                setDeleteError("");
+              }}
+              aria-label={`Delete ${item.name}`}
+              className={`${buttonDanger} !min-h-[36px] !px-3 !text-xs`}
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </button>
+          </Tooltip>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader title="Menu Items" subtitle="Add dishes, edit prices, control availability and retire items safely." />
@@ -135,123 +229,35 @@ export default function AdminMenuItemsPage() {
       </Panel>
 
       <Panel>
-        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-1 flex-col gap-2 sm:flex-row">
-            <label className="relative flex-1">
-              <span className="sr-only">Search menu items</span>
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]" />
-              <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search dishes…" className={`${inputClass} pl-9`} />
-            </label>
-            <label className="sm:w-56">
-              <span className="sr-only">Filter by category</span>
-              <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value === "all" ? "all" : Number(e.target.value))} className={inputClass}>
-                <option value="all">All categories</option>
-                {categories.map((category) => (
-                  <option key={category.id} value={category.id}>{category.name}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <p className="text-xs font-semibold text-[var(--color-text-secondary)]">{visibleItems.length} of {items.length} items</p>
-        </div>
-
-        {visibleItems.length === 0 ? (
-          <EmptyState message={items.length === 0 ? "No menu items yet. Add the first dish above." : "No dishes match this search."} />
-        ) : (
-          <>
-            {/* Desktop Table */}
-            <div className="hidden md:block">
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Dish</Th>
-                    <Th>Category</Th>
-                    <Th>Price</Th>
-                    <Th>Availability</Th>
-                    <Th>Actions</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {visibleItems.map((item) => (
-                    <tr key={item.id} className="hover:bg-[var(--color-surface-secondary)]/50">
-                      <Td>
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={resolveDishImage(item.image_url, item.menu_category_id, item.slug)}
-                            alt={item.name}
-                            className="h-11 w-11 shrink-0 rounded-xl object-cover"
-                          />
-                          <div>
-                            <p className="font-semibold text-[var(--color-text)]">{item.name}</p>
-                            <p className="line-clamp-1 text-xs text-[var(--color-text-secondary)]">{item.description}</p>
-                          </div>
-                        </div>
-                      </Td>
-                      <Td className="text-[var(--color-text-secondary)]">{categoryName(item.menu_category_id)}</Td>
-                      <Td className="tabular-nums font-bold">{formatCedis(item.price)}</Td>
-                      <Td>
-                        <StatusPill label={item.is_available ? "Available" : "Unavailable"} tone={item.is_available ? "success" : "danger"} />
-                      </Td>
-                      <Td>
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => setEditing(item)} className={`${buttonSecondary} !min-h-[36px] !px-3 !text-xs`}>
-                            <Pencil className="h-3.5 w-3.5" /> Edit
-                          </button>
-                          <button type="button" onClick={() => void toggleAvailability(item)} className={`${buttonSecondary} !min-h-[36px] !px-3 !text-xs`}>
-                            {item.is_available ? "Mark 86'd" : "Mark Available"}
-                          </button>
-                          <button type="button" onClick={() => { setDeleting(item); setDeleteError(""); }} className={`${buttonDanger} !min-h-[36px] !px-3 !text-xs`}>
-                            <Trash2 className="h-3.5 w-3.5" /> Delete
-                          </button>
-                        </div>
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
+        <DataTable
+          columns={columns}
+          rows={visibleItems}
+          rowKey={(item) => item.id}
+          caption="Menu items"
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+          emptyLabel={items.length === 0 ? "No menu items yet. Add the first dish above." : "No dishes match this search."}
+          toolbar={
+            <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-1 flex-col gap-2 sm:flex-row">
+                <label className="relative flex-1">
+                  <span className="sr-only">Search menu items</span>
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]" />
+                  <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search dishes…" className={`${inputClass} pl-9`} />
+                </label>
+                <label className="sm:w-56">
+                  <span className="sr-only">Filter by category</span>
+                  <select value={filterCategory} onChange={(e) => setFilterCategory(e.target.value === "all" ? "all" : Number(e.target.value))} className={inputClass}>
+                    <option value="all">All categories</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>{category.name}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <p className="text-xs font-semibold text-[var(--color-text-secondary)]">{visibleItems.length} of {items.length} items</p>
             </div>
-
-            {/* Mobile Dish Cards */}
-            <div className="space-y-3 md:hidden">
-              {visibleItems.map((item) => (
-                <div
-                  key={item.id}
-                  className="space-y-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5"
-                >
-                  <div className="flex items-start gap-3">
-                    <img
-                      src={resolveDishImage(item.image_url, item.menu_category_id, item.slug)}
-                      alt={item.name}
-                      className="h-14 w-14 shrink-0 rounded-xl object-cover"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-display text-sm font-bold text-[var(--color-text)]">{item.name}</p>
-                        <StatusPill label={item.is_available ? "Available" : "86'd"} tone={item.is_available ? "success" : "danger"} />
-                      </div>
-                      <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">{categoryName(item.menu_category_id)}</p>
-                      {item.description && <p className="mt-1 line-clamp-2 text-xs text-[var(--color-text-secondary)]">{item.description}</p>}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--color-border)] pt-2.5">
-                    <span className="font-display tabular-nums text-sm font-extrabold text-[var(--color-text)]">{formatCedis(item.price)}</span>
-                    <div className="flex flex-wrap gap-2">
-                      <button type="button" onClick={() => setEditing(item)} className={`${buttonSecondary} !min-h-[38px] !px-3 !text-xs`}>
-                        <Pencil className="h-3.5 w-3.5" /> Edit
-                      </button>
-                      <button type="button" onClick={() => void toggleAvailability(item)} className={`${buttonSecondary} !min-h-[38px] !px-3 !text-xs`}>
-                        {item.is_available ? "Mark 86'd" : "Mark Available"}
-                      </button>
-                      <button type="button" onClick={() => { setDeleting(item); setDeleteError(""); }} className={`${buttonDanger} !min-h-[38px] !px-3 !text-xs`}>
-                        <Trash2 className="h-3.5 w-3.5" /> Delete
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+          }
+        />
       </Panel>
 
       {editing && (

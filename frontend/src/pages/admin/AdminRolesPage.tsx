@@ -17,11 +17,14 @@ import type { RoleItem, PermissionItem, ApiResponse } from "@/types/api";
 import { useToast } from "@/components/ui/useToast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 import { useAuth } from "@/app/providers/useAuth";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 export default function AdminRolesPage() {
   const { refreshUser } = useAuth();
   const { error: showToastError } = useToast();
   const confirm = useConfirm();
+  const restaurantName = useRestaurantName();
   const [roles, setRoles] = useState<RoleItem[]>([]);
   const [allPermissions, setAllPermissions] = useState<PermissionItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -37,8 +40,8 @@ export default function AdminRolesPage() {
   const [roleDescription, setRoleDescription] = useState("");
 
   useEffect(() => {
-    document.title = "Roles & Permissions | Special Delicacies Admin";
-  }, []);
+    document.title = `Roles & Permissions | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -187,14 +190,17 @@ export default function AdminRolesPage() {
         >
           <Plus size={16} /> Add Role
         </button>
-        <button
-          type="button"
-          onClick={() => fetchData()}
-          className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors self-start sm:self-auto"
-          title="Refresh roles"
-        >
-          <RefreshCw size={16} />
-        </button>
+        <Tooltip label="Refresh roles and permissions">
+          <button
+            type="button"
+            onClick={() => fetchData()}
+            className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors self-start sm:self-auto"
+            aria-label="Refresh roles"
+            title="Refresh roles"
+          >
+            <RefreshCw size={16} />
+          </button>
+        </Tooltip>
       </div>
 
       {/* Notifications */}
@@ -206,13 +212,16 @@ export default function AdminRolesPage() {
               {successMessage}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setSuccessMessage(null)}
-            className="text-emerald-600 hover:text-emerald-800"
-          >
-            <X size={18} />
-          </button>
+          <Tooltip label="Dismiss this confirmation">
+            <button
+              type="button"
+              onClick={() => setSuccessMessage(null)}
+              className="text-emerald-600 hover:text-emerald-800"
+              aria-label="Dismiss confirmation"
+            >
+              <X size={18} />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -222,13 +231,16 @@ export default function AdminRolesPage() {
             <AlertCircle className="text-rose-600 dark:text-rose-400 shrink-0" size={20} />
             <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="text-rose-600 hover:text-rose-800"
-          >
-            <X size={18} />
-          </button>
+          <Tooltip label="Dismiss this error">
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="text-rose-600 hover:text-rose-800"
+              aria-label="Dismiss error"
+            >
+              <X size={18} />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -341,9 +353,11 @@ export default function AdminRolesPage() {
                     {isAdmin ? "System Role" : "Edit Permissions"}
                   </button>
                   {!isAdmin && (
-                    <button type="button" onClick={() => handleDeleteRole(role)} disabled={(role.users_count ?? 0) > 0} title={(role.users_count ?? 0) > 0 ? "Reassign staff before deleting this role" : "Delete role"} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-danger)] hover:bg-[var(--color-surface-secondary)] disabled:opacity-40 disabled:cursor-not-allowed">
-                      <Trash2 size={13} /> Delete
-                    </button>
+                    <Tooltip label="Delete this role">
+                      <button type="button" onClick={() => handleDeleteRole(role)} disabled={(role.users_count ?? 0) > 0} title={(role.users_count ?? 0) > 0 ? "Reassign staff before deleting this role" : "Delete role"} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-danger)] hover:bg-[var(--color-surface-secondary)] disabled:opacity-40 disabled:cursor-not-allowed">
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    </Tooltip>
                   )}
                 </div>
               </div>
@@ -366,13 +380,16 @@ export default function AdminRolesPage() {
                   Select granted capabilities for users assigned the {editingRole.name} role
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setEditingRole(null)}
-                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-              >
-                <X size={20} />
-              </button>
+              <Tooltip label="Close the permissions dialog">
+                <button
+                  type="button"
+                  onClick={() => setEditingRole(null)}
+                  className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  aria-label="Close permissions dialog"
+                >
+                  <X size={20} />
+                </button>
+              </Tooltip>
             </div>
 
             <form onSubmit={handleSavePermissions} className="flex flex-col flex-1 overflow-hidden">

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { useConfirm, usePrompt } from "@/components/ui/ConfirmDialog";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
 import { useFocusHighlight } from "@/hooks/useFocusHighlight";
 
 type Payer = { type: string; id: number; name: string };
@@ -184,6 +186,99 @@ export default function AdminRefundsPage() {
 
   if (!canView) return <p className="p-6 text-sm text-[var(--color-text-secondary)]">You do not have permission to view refunds.</p>;
 
+  // The page loads the full refund list it displays, so the shared table sorts
+  // and pages those rows in the browser. No sort parameters are sent anywhere.
+  const columns: DataTableColumn<Refund>[] = [
+    {
+      key: "reference",
+      label: "Reference",
+      cardTitle: true,
+      sortValue: (refund) => refund.refund_reference,
+      sortType: "reference",
+      render: (refund) => <>
+        <span className="font-semibold">{refund.refund_reference}</span>
+        <small className="block font-normal text-[var(--color-text-secondary)]">{refund.payment?.transaction_reference}</small>
+      </>,
+    },
+    {
+      key: "payer",
+      label: "Payer",
+      sortValue: (refund) => refund.payer.name,
+      sortType: "text",
+      render: (refund) => <>
+        {refund.payer.name}
+        <small className="block text-[var(--color-text-secondary)]">{refund.reason}</small>
+      </>,
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      align: "right",
+      sortValue: (refund) => refund.amount,
+      sortType: "currency",
+      render: (refund) => <span className="font-semibold">{refund.currency} {refund.amount}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (refund) => refund.status,
+      sortType: "status",
+      render: (refund) => <span className={`font-semibold ${STATUS_TONE[refund.status] ?? ""}`}>
+        {refund.status}
+        {refund.status === "submitting" ? <small className="block font-normal text-[var(--color-text-secondary)]">provider outcome unconfirmed</small> : null}
+        {refund.failure_reason ? <small className="block font-normal text-[var(--color-danger)]">{refund.failure_reason}</small> : null}
+        {refund.rejection_reason ? <small className="block font-normal text-[var(--color-danger)]">{refund.rejection_reason}</small> : null}
+      </span>,
+    },
+    {
+      key: "requested",
+      label: "Requested",
+      sortValue: (refund) => refund.requested_at,
+      sortType: "date",
+      render: (refund) => <>
+        {refund.requested_by ?? "—"}
+        <small className="block text-[var(--color-text-secondary)]">{new Date(refund.requested_at).toLocaleString()}</small>
+      </>,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (refund) => <div className="flex flex-wrap gap-1">
+        <Tooltip label="View refund detail">
+          <button type="button" onClick={() => openDetail(refund.id)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>View</button>
+        </Tooltip>
+        {canApprove && refund.status === "requested" && <>
+          <Tooltip label="Approve refund">
+            <button type="button" disabled={busy} onClick={() => act(refund, "approve")} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Approve</button>
+          </Tooltip>
+          <Tooltip label="Reject refund">
+            <button type="button" disabled={busy} onClick={() => act(refund, "reject")} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Reject</button>
+          </Tooltip>
+        </>}
+        {canApprove && refund.status === "approved" && <>
+          <Tooltip label="Submit refund to the payment provider">
+            <button type="button" disabled={busy} onClick={() => act(refund, "submit")} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Submit</button>
+          </Tooltip>
+          <Tooltip label="Reject refund">
+            <button type="button" disabled={busy} onClick={() => act(refund, "reject")} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Reject</button>
+          </Tooltip>
+        </>}
+        {canApprove && refund.status === "submitting" && <Tooltip label="Reconcile refund with the provider">
+          <button type="button" disabled={busy} onClick={() => void reconcile(refund)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Reconcile</button>
+        </Tooltip>}
+        {canApprove && refund.status === "submitted" && <>
+          <Tooltip label="Confirm refund returned to the payer">
+            <button type="button" disabled={busy} onClick={() => act(refund, "confirm")} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Confirm</button>
+          </Tooltip>
+          <Tooltip label="Mark refund as failed">
+            <button type="button" disabled={busy} onClick={() => act(refund, "fail")} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Mark failed</button>
+          </Tooltip>
+        </>}
+      </div>,
+    },
+  ];
+
   return <div className="mx-auto max-w-7xl space-y-6">
     <header>
       <h1 className="text-2xl font-black">Refunds</h1>
@@ -214,38 +309,19 @@ export default function AdminRefundsPage() {
 
     <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
       <h2 className="text-lg font-bold">Refund requests</h2>
-      <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
-        <thead className="text-[var(--color-text-secondary)]"><tr><th className="p-2">Reference</th><th className="p-2">Payer</th><th className="p-2">Amount</th><th className="p-2">Status</th><th className="p-2">Requested</th><th className="p-2">Actions</th></tr></thead>
-        <tbody>{refunds.map(refund => <tr key={refund.id} className="border-t align-top" style={{ borderColor: "var(--color-border)" }}>
-          <td className="p-2 font-semibold">{refund.refund_reference}<small className="block font-normal text-[var(--color-text-secondary)]">{refund.payment?.transaction_reference}</small></td>
-          <td className="p-2">{refund.payer.name}<small className="block text-[var(--color-text-secondary)]">{refund.reason}</small></td>
-          <td className="p-2 font-semibold">{refund.currency} {refund.amount}</td>
-          <td className={`p-2 font-semibold ${STATUS_TONE[refund.status] ?? ""}`}>{refund.status}{refund.status === "submitting" ? <small className="block font-normal text-[var(--color-text-secondary)]">provider outcome unconfirmed</small> : null}{refund.failure_reason ? <small className="block font-normal text-[var(--color-danger)]">{refund.failure_reason}</small> : null}{refund.rejection_reason ? <small className="block font-normal text-[var(--color-danger)]">{refund.rejection_reason}</small> : null}</td>
-          <td className="p-2">{refund.requested_by ?? "—"}<small className="block text-[var(--color-text-secondary)]">{new Date(refund.requested_at).toLocaleString()}</small></td>
-          <td className="p-2"><div className="flex flex-wrap gap-1">
-            <button type="button" onClick={() => openDetail(refund.id)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>View</button>
-            {canApprove && refund.status === "requested" && <>
-              <button type="button" disabled={busy} onClick={() => act(refund, "approve")} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Approve</button>
-              <button type="button" disabled={busy} onClick={() => act(refund, "reject")} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Reject</button>
-            </>}
-            {canApprove && refund.status === "approved" && <>
-              <button type="button" disabled={busy} onClick={() => act(refund, "submit")} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Submit</button>
-              <button type="button" disabled={busy} onClick={() => act(refund, "reject")} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Reject</button>
-            </>}
-            {canApprove && refund.status === "submitting" && <button type="button" disabled={busy} onClick={() => void reconcile(refund)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Reconcile</button>}
-            {canApprove && refund.status === "submitted" && <>
-              <button type="button" disabled={busy} onClick={() => act(refund, "confirm")} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Confirm</button>
-              <button type="button" disabled={busy} onClick={() => act(refund, "fail")} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Mark failed</button>
-            </>}
-          </div></td>
-        </tr>)}
-        {refunds.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-[var(--color-text-secondary)]">No refunds recorded.</td></tr>}
-        </tbody>
-      </table></div>
+      <div className="mt-3">
+        <DataTable
+          columns={columns}
+          rows={refunds}
+          rowKey={(refund) => refund.id}
+          caption="Refund requests"
+          emptyLabel="No refunds recorded."
+        />
+      </div>
     </section>
 
     {detail && <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
-      <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-bold">Refund {detail.refund_reference}</h2><p className="text-sm text-[var(--color-text-secondary)]">{detail.currency} {detail.amount} · {detail.status}</p></div><button type="button" onClick={() => setDetail(null)} className="min-h-9 rounded-lg border px-3 font-semibold" style={{ borderColor: "var(--color-border)" }}>Close</button></div>
+      <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-bold">Refund {detail.refund_reference}</h2><p className="text-sm text-[var(--color-text-secondary)]">{detail.currency} {detail.amount} · {detail.status}</p></div><Tooltip label="Close refund detail"><button type="button" onClick={() => setDetail(null)} className="min-h-9 rounded-lg border px-3 font-semibold" style={{ borderColor: "var(--color-border)" }}>Close</button></Tooltip></div>
       <dl className="mt-3 grid gap-2 text-sm md:grid-cols-2">
         <div><dt className="text-[var(--color-text-secondary)]">Payment</dt><dd>{detail.payment?.transaction_reference ?? "—"} ({detail.payment?.provider ?? "manual"})</dd></div>
         <div><dt className="text-[var(--color-text-secondary)]">Provider reference</dt><dd>{detail.provider_refund_reference ?? detail.verification_reference ?? "—"}</dd></div>

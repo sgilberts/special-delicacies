@@ -2,20 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 import { Download, Loader2, RefreshCw } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
-  EmptyState,
   ErrorBanner,
   Figure,
-  LoadingState,
   PageHeader,
-  Pager,
   Panel,
   PolicyBanner,
   StatusPill,
-  TableShell,
   Tabs,
-  Td,
-  Th,
   apiMessage,
   buttonPrimary,
   buttonSecondary,
@@ -38,6 +35,7 @@ export default function AdminPayablesPage() {
   const [suppliers, setSuppliers] = useState<SupplierTotalRow[]>([]);
   const [meta, setMeta] = useState<FinanceMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -49,8 +47,8 @@ export default function AdminPayablesPage() {
       const [summaryResponse, listResponse] = await Promise.all([
         financeApi.payables.summary({}),
         view === "invoices"
-          ? financeApi.payables.list({ page, per_page: 20, search: search || undefined })
-          : financeApi.payables.suppliers({ page, per_page: 20, search: search || undefined }),
+          ? financeApi.payables.list({ page, per_page: pageSize, search: search || undefined })
+          : financeApi.payables.suppliers({ page, per_page: pageSize, search: search || undefined }),
       ]);
       setSummary(summaryResponse.data.data ?? null);
       if (view === "invoices") {
@@ -64,11 +62,126 @@ export default function AdminPayablesPage() {
     } finally {
       setLoading(false);
     }
-  }, [view, page, search]);
+  }, [view, page, pageSize, search]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
+
+  // Both registers are paginated by the API, which takes no sort parameter, so
+  // the shared table keeps the server pager and offers no sortable headers.
+  const invoiceColumns: DataTableColumn<SupplierInvoiceRow>[] = [
+    {
+      key: "reference",
+      label: "Reference",
+      cardTitle: true,
+      render: (invoice) => <span className="font-mono text-xs">{invoice.reference}</span>,
+    },
+    {
+      key: "supplier",
+      label: "Supplier",
+      render: (invoice) => invoice.supplier,
+    },
+    {
+      key: "invoice_number",
+      label: "Supplier invoice",
+      hideBelow: "md",
+      render: (invoice) => invoice.invoice_number,
+    },
+    {
+      key: "invoice_date",
+      label: "Invoice date",
+      hideBelow: "md",
+      render: (invoice) => formatDate(invoice.invoice_date),
+    },
+    {
+      key: "due_date",
+      label: "Due",
+      hideBelow: "lg",
+      render: (invoice) => (
+        <>
+          {formatDate(invoice.due_date)}
+          {invoice.due_passed && <span className="ml-1 text-xs text-[var(--color-danger)]">past due</span>}
+        </>
+      ),
+    },
+    {
+      key: "amount",
+      label: "Recorded amount",
+      align: "right",
+      render: (invoice) => (
+        <span className="font-semibold tabular-nums">{formatMoney(invoice.amount, invoice.currency)}</span>
+      ),
+    },
+    {
+      key: "procurement",
+      label: "Procurement",
+      hideBelow: "xl",
+      render: (invoice) => (
+        <>
+          {invoice.purchase_order_reference ?? "—"}
+          {invoice.goods_receipt_reference ? ` · ${invoice.goods_receipt_reference}` : ""}
+        </>
+      ),
+    },
+    {
+      key: "settlement",
+      label: "Settlement",
+      render: () => <StatusPill label="Not recorded" tone="neutral" />,
+    },
+  ];
+
+  const supplierColumns: DataTableColumn<SupplierTotalRow>[] = [
+    {
+      key: "supplier",
+      label: "Supplier",
+      cardTitle: true,
+      render: (supplier) => supplier.supplier,
+    },
+    {
+      key: "currency",
+      label: "Currency",
+      render: (supplier) => supplier.currency,
+    },
+    {
+      key: "invoices",
+      label: "Invoices",
+      align: "right",
+      render: (supplier) => <span className="tabular-nums">{supplier.invoice_count}</span>,
+    },
+    {
+      key: "recorded_total",
+      label: "Recorded total",
+      align: "right",
+      render: (supplier) => (
+        <span className="font-semibold tabular-nums">{formatMoney(supplier.recorded_total, supplier.currency)}</span>
+      ),
+    },
+    {
+      key: "due_passed_total",
+      label: "Past due date",
+      align: "right",
+      render: (supplier) => (
+        <span className="tabular-nums">{formatMoney(supplier.due_passed_total, supplier.currency)}</span>
+      ),
+    },
+    {
+      key: "latest_invoice",
+      label: "Latest invoice",
+      hideBelow: "md",
+      render: (supplier) => formatDate(supplier.latest_invoice_date),
+    },
+    {
+      key: "payments",
+      label: "Payments",
+      render: () => <StatusPill label="None recorded" tone="neutral" />,
+    },
+  ];
 
   return (
     <div className="space-y-4">
@@ -77,13 +190,17 @@ export default function AdminPayablesPage() {
         subtitle="Recorded supplier invoices and supplier totals. This application holds no supplier payment record."
         actions={
           <>
-            <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
-              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh
-            </button>
+            <Tooltip label="Reload these supplier invoices">
+              <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
+                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh
+              </button>
+            </Tooltip>
             {canExport && (
-              <a className={buttonPrimary} href={financeApi.payables.exportUrl({ search: search || undefined })}>
-                <Download className="h-4 w-4" /> Export CSV
-              </a>
+              <Tooltip label="Export the recorded supplier invoices as CSV">
+                <a className={buttonPrimary} href={financeApi.payables.exportUrl({ search: search || undefined })}>
+                  <Download className="h-4 w-4" /> Export CSV
+                </a>
+              </Tooltip>
             )}
           </>
         }
@@ -128,92 +245,75 @@ export default function AdminPayablesPage() {
       />
 
       <Panel>
-        <div className="mb-3">
-          <input
-            className={inputClass}
-            placeholder="Search supplier, invoice number or reference"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
+        {view === "invoices" ? (
+          <DataTable
+            columns={invoiceColumns}
+            rows={invoices}
+            rowKey={(invoice) => invoice.id}
+            caption="Recorded supplier invoices"
+            loading={loading}
+            emptyLabel="No supplier invoices recorded."
+            toolbar={
+              <div className="w-full">
+                <input
+                  className={inputClass}
+                  placeholder="Search supplier, invoice number or reference"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Search supplier invoices"
+                />
+              </div>
+            }
+            server={{
+              page,
+              pageCount: meta?.last_page ?? 1,
+              total: meta?.total ?? 0,
+              pageSize,
+              sort: null,
+              onPage: setPage,
+              onPageSizeChange: handlePageSizeChange,
+              onSort: () => undefined,
+              busy: loading,
             }}
-            aria-label="Search supplier invoices"
           />
-        </div>
-
-        {loading && (view === "invoices" ? invoices : suppliers).length === 0 ? (
-          <LoadingState label="Loading supplier invoices…" />
-        ) : view === "invoices" ? (
-          invoices.length === 0 ? (
-            <EmptyState message="No supplier invoices recorded." />
-          ) : (
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Reference</Th>
-                  <Th>Supplier</Th>
-                  <Th className="hidden md:table-cell">Supplier invoice</Th>
-                  <Th className="hidden md:table-cell">Invoice date</Th>
-                  <Th className="hidden lg:table-cell">Due</Th>
-                  <Th className="text-right">Recorded amount</Th>
-                  <Th className="hidden xl:table-cell">Procurement</Th>
-                  <Th>Settlement</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.map((invoice) => (
-                  <tr key={invoice.id}>
-                    <Td><span className="font-mono text-xs">{invoice.reference}</span></Td>
-                    <Td>{invoice.supplier}</Td>
-                    <Td className="hidden md:table-cell">{invoice.invoice_number}</Td>
-                    <Td className="hidden md:table-cell">{formatDate(invoice.invoice_date)}</Td>
-                    <Td className="hidden lg:table-cell">
-                      {formatDate(invoice.due_date)}
-                      {invoice.due_passed && <span className="ml-1 text-xs text-[var(--color-danger)]">past due</span>}
-                    </Td>
-                    <Td className="text-right font-semibold">{formatMoney(invoice.amount, invoice.currency)}</Td>
-                    <Td className="hidden xl:table-cell">
-                      {invoice.purchase_order_reference ?? "—"}
-                      {invoice.goods_receipt_reference ? ` · ${invoice.goods_receipt_reference}` : ""}
-                    </Td>
-                    <Td><StatusPill label="Not recorded" tone="neutral" /></Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableShell>
-          )
-        ) : suppliers.length === 0 ? (
-          <EmptyState message="No supplier totals to show." />
         ) : (
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Supplier</Th>
-                <Th>Currency</Th>
-                <Th className="text-right">Invoices</Th>
-                <Th className="text-right">Recorded total</Th>
-                <Th className="text-right">Past due date</Th>
-                <Th className="hidden md:table-cell">Latest invoice</Th>
-                <Th>Payments</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {suppliers.map((supplier) => (
-                <tr key={`${supplier.supplier_id}-${supplier.currency}`}>
-                  <Td>{supplier.supplier}</Td>
-                  <Td>{supplier.currency}</Td>
-                  <Td className="text-right">{supplier.invoice_count}</Td>
-                  <Td className="text-right font-semibold">{formatMoney(supplier.recorded_total, supplier.currency)}</Td>
-                  <Td className="text-right">{formatMoney(supplier.due_passed_total, supplier.currency)}</Td>
-                  <Td className="hidden md:table-cell">{formatDate(supplier.latest_invoice_date)}</Td>
-                  <Td><StatusPill label="None recorded" tone="neutral" /></Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
+          <DataTable
+            columns={supplierColumns}
+            rows={suppliers}
+            rowKey={(supplier) => `${supplier.supplier_id}-${supplier.currency}`}
+            caption="Supplier invoice totals"
+            loading={loading}
+            emptyLabel="No supplier totals to show."
+            toolbar={
+              <div className="w-full">
+                <input
+                  className={inputClass}
+                  placeholder="Search supplier, invoice number or reference"
+                  value={search}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                  }}
+                  aria-label="Search supplier totals"
+                />
+              </div>
+            }
+            server={{
+              page,
+              pageCount: meta?.last_page ?? 1,
+              total: meta?.total ?? 0,
+              pageSize,
+              sort: null,
+              onPage: setPage,
+              onPageSizeChange: handlePageSizeChange,
+              onSort: () => undefined,
+              busy: loading,
+            }}
+          />
         )}
-
-        <Pager meta={meta} onPage={setPage} />
       </Panel>
 
       <Panel>

@@ -5,6 +5,8 @@ import { ChefHat, CheckCircle2, Plus, Trash2 } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
 import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import Tooltip from "@/components/ui/Tooltip";
 import api from "@/lib/api";
 import { formatCedis } from "@/lib/hospitality";
 import CopyButton from "@/components/ui/CopyButton";
@@ -27,6 +29,7 @@ interface CateringLine {
 
 export default function CateringRequestPage() {
   const { content } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
   const reduce = useReducedMotion();
   const [eventTypes, setEventTypes] = useState<string[]>([]);
   const [serviceStyles, setServiceStyles] = useState<string[]>([]);
@@ -310,14 +313,16 @@ export default function CateringRequestPage() {
                             placeholder="Portion or spice note"
                             className="pub-input !w-44 !py-1.5 text-xs"
                           />
-                          <button
-                            type="button"
-                            onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))}
-                            aria-label={`Remove ${line.name}`}
-                            className="h-8 w-8 rounded-lg text-[var(--color-danger)] flex items-center justify-center hover:bg-rose-500/10"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          <Tooltip label={`Remove ${line.name} from the request`}>
+                            <button
+                              type="button"
+                              onClick={() => setLines((prev) => prev.filter((_, i) => i !== index))}
+                              aria-label={`Remove ${line.name}`}
+                              className="h-8 w-8 rounded-lg text-[var(--color-danger)] flex items-center justify-center hover:bg-rose-500/10"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </Tooltip>
                         </li>
                       ))}
                     </ul>
@@ -345,7 +350,7 @@ export default function CateringRequestPage() {
 
         <div className="space-y-4">
           <div className="pub-card overflow-hidden">
-            <img src="/images/hero-banquet.jpg" alt="Special Delicacies Event Catering" className="h-52 w-full object-cover" />
+            <img src="/images/hero-banquet.jpg" alt={`${restaurantName} Event Catering`} className="h-52 w-full object-cover" />
             <div className="p-5 space-y-2">
               <p className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)]">Full-Service Hospitality</p>
               <h3 className="font-display text-lg font-extrabold">Banquets, Summits &amp; Galas</h3>

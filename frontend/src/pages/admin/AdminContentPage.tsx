@@ -16,9 +16,12 @@ import {
 } from "lucide-react";
 import api, { cachedGet } from "@/lib/api";
 import { assetUrl } from "@/lib/assetUrl";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import type { WebsiteContentData, WebsiteGalleryItem, ApiResponse } from "@/types/api";
 
 export default function AdminContentPage() {
+  const restaurantName = useRestaurantName();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
@@ -26,13 +29,13 @@ export default function AdminContentPage() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const [content, setContent] = useState<WebsiteContentData>({
-    hero_title: "Special Delicacies",
+    hero_title: restaurantName,
     hero_subtitle: "Fine Dining & Takeaway Experience",
     hero_announcement: "Authentic culinary craftsmanship, served daily",
     about_story: "",
     about_mission: "",
     opening_hours_days: "Monday - Sunday: 11:00 AM - 10:00 PM",
-    restaurant_name: "Special Delicacies",
+    restaurant_name: restaurantName,
     restaurant_phone: "",
     restaurant_email: "",
     restaurant_address: "",
@@ -55,8 +58,8 @@ export default function AdminContentPage() {
   });
 
   useEffect(() => {
-    document.title = "Website Content | Special Delicacies Admin";
-  }, []);
+    document.title = `Website Content | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const fetchContent = useCallback(async () => {
     setLoading(true);
@@ -190,14 +193,17 @@ export default function AdminContentPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => fetchContent()}
-          className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors self-start sm:self-auto"
-          title="Refresh content"
-        >
-          <RefreshCw size={16} />
-        </button>
+        <Tooltip label="Refresh website content">
+          <button
+            type="button"
+            onClick={() => fetchContent()}
+            className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors self-start sm:self-auto"
+            aria-label="Refresh content"
+            title="Refresh content"
+          >
+            <RefreshCw size={16} />
+          </button>
+        </Tooltip>
       </div>
 
       {/* Notifications */}
@@ -433,8 +439,12 @@ export default function AdminContentPage() {
                 >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1">
-                      <button type="button" disabled={idx === 0} onClick={() => moveGalleryItem(idx, -1)} aria-label={`Move ${item.title} earlier`} className="rounded p-1 text-[var(--color-text-secondary)] disabled:opacity-30"><ChevronUp size={16} /></button>
-                      <button type="button" disabled={idx === content.gallery_items.length - 1} onClick={() => moveGalleryItem(idx, 1)} aria-label={`Move ${item.title} later`} className="rounded p-1 text-[var(--color-text-secondary)] disabled:opacity-30"><ChevronDown size={16} /></button>
+                      <Tooltip label="Move this item earlier">
+                        <button type="button" disabled={idx === 0} onClick={() => moveGalleryItem(idx, -1)} aria-label={`Move ${item.title} earlier`} className="rounded p-1 text-[var(--color-text-secondary)] disabled:opacity-30"><ChevronUp size={16} /></button>
+                      </Tooltip>
+                      <Tooltip label="Move this item later">
+                        <button type="button" disabled={idx === content.gallery_items.length - 1} onClick={() => moveGalleryItem(idx, 1)} aria-label={`Move ${item.title} later`} className="rounded p-1 text-[var(--color-text-secondary)] disabled:opacity-30"><ChevronDown size={16} /></button>
+                      </Tooltip>
                     </div>
                     <select
                       value={item.category}
@@ -450,14 +460,17 @@ export default function AdminContentPage() {
                       <option value="Events">Events</option>
                     </select>
 
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveGalleryItem(idx)}
-                      className="p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
-                      title="Remove item"
-                    >
-                      <Trash2 size={16} />
-                    </button>
+                    <Tooltip label="Remove this gallery item">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveGalleryItem(idx)}
+                        className="p-1 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
+                        aria-label={`Remove ${item.title}`}
+                        title="Remove item"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </Tooltip>
                   </div>
 
                   <div>

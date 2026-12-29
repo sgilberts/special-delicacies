@@ -7,6 +7,7 @@ use App\Services\Communication\CommunicationSettings;
 use App\Services\Intelligence\Assistant\Contracts\AssistantNarrator;
 use App\Services\Intelligence\Assistant\DeterministicNarrator;
 use App\Services\MailBranding;
+use App\Services\RestaurantBranding;
 use App\Services\Sms\ConfiguredSmsOtpDelivery;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -34,7 +35,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(AssistantNarrator::class, DeterministicNarrator::class);
 
         // One branding read per request, shared by every e-mail rendered in it.
-        $this->app->scoped(MailBranding::class, fn (): MailBranding => new MailBranding());
+        $this->app->scoped(RestaurantBranding::class, fn (): RestaurantBranding => new RestaurantBranding());
+        $this->app->scoped(MailBranding::class, fn ($app): MailBranding => new MailBranding($app->make(RestaurantBranding::class)));
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Events\ProfileRecordUpdated;
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\Role;
 use App\Models\User;
@@ -18,6 +19,8 @@ use Illuminate\Validation\Rule;
 
 class AdminStaffController extends Controller
 {
+    use SortsListings;
+
     public function __construct(
         protected AuditService $auditService
     ) {}
@@ -52,7 +55,15 @@ class AdminStaffController extends Controller
             }
         }
 
-        $staff = $query->orderBy('name')->paginate($request->integer('per_page', 15));
+        // Only these columns can be sorted; anything else keeps the name order.
+        $this->applySort($query, $request, [
+            'name' => 'name',
+            'email' => 'email',
+            'status' => 'is_active',
+            'created' => 'created_at',
+        ], 'name', 'asc');
+
+        $staff = $query->paginate($request->integer('per_page', 15));
 
         return response()->json([
             'success' => true,

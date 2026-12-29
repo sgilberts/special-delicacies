@@ -18,6 +18,8 @@ import echo from "@/lib/echo";
 import { useToast } from "@/components/ui/useToast";
 import LoadingSpinner from "@/components/public/LoadingSpinner";
 import ErrorState from "@/components/public/ErrorState";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
 
 interface ReverbStatus {
@@ -46,6 +48,7 @@ interface BroadcastEventLog {
 export default function AdminReverbPage() {
   const confirmDialog = useConfirm();
   const { success, error: toastError } = useToast();
+  const restaurantName = useRestaurantName();
 
   const [status, setStatus] = useState<ReverbStatus | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -75,7 +78,10 @@ export default function AdminReverbPage() {
   }, []);
 
   useEffect(() => {
-    document.title = "Reverb Real-Time Broadcast Monitor | Special Delicacies Admin";
+    document.title = `Reverb Real-Time Broadcast Monitor | ${restaurantName} Admin`;
+  }, [restaurantName]);
+
+  useEffect(() => {
     fetchStatus();
 
     const interval = setInterval(fetchStatus, 6000);
@@ -277,15 +283,17 @@ export default function AdminReverbPage() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={fetchStatus}
-            disabled={loading}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors min-h-[44px]"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[var(--color-accent)]" : ""}`} />
-            Refresh Status
-          </button>
+          <Tooltip label="Refresh the server status">
+            <button
+              type="button"
+              onClick={fetchStatus}
+              disabled={loading}
+              className="flex items-center gap-2 px-3.5 py-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors min-h-[44px]"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-[var(--color-accent)]" : ""}`} />
+              Refresh Status
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -419,15 +427,17 @@ export default function AdminReverbPage() {
           </button>
 
           {/* Stop Button */}
-          <button
-            type="button"
-            onClick={handleStop}
-            disabled={!managesLocalReverb || !isRunning || actionLoading !== null}
-            className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all min-h-[44px] shadow-sm"
-          >
-            <Square className={`w-4 h-4 ${actionLoading === "stop" ? "animate-spin" : ""}`} />
-            {actionLoading === "stop" ? "Stopping Reverb..." : "Stop Reverb Server"}
-          </button>
+          <Tooltip label="Stop the Reverb server">
+            <button
+              type="button"
+              onClick={handleStop}
+              disabled={!managesLocalReverb || !isRunning || actionLoading !== null}
+              className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition-all min-h-[44px] shadow-sm"
+            >
+              <Square className={`w-4 h-4 ${actionLoading === "stop" ? "animate-spin" : ""}`} />
+              {actionLoading === "stop" ? "Stopping Reverb..." : "Stop Reverb Server"}
+            </button>
+          </Tooltip>
 
           {/* Restart Button */}
           <button
@@ -486,14 +496,16 @@ export default function AdminReverbPage() {
 
           <div className="flex items-center gap-2">
             {events.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setEvents([])}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-danger)] hover:bg-red-50/10 transition-colors"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                Clear Stream
-              </button>
+              <Tooltip label="Clear the captured events">
+                <button
+                  type="button"
+                  onClick={() => setEvents([])}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-danger)] hover:bg-red-50/10 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Clear Stream
+                </button>
+              </Tooltip>
             )}
           </div>
         </div>

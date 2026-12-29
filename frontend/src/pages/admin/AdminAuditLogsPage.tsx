@@ -7,12 +7,16 @@ import {
   RefreshCw,
   AlertCircle,
   X,
-  History,
 } from "lucide-react";
 import { cachedGet } from "@/lib/api";
 import type { AdminAuditLogItem, PaginatedResponse } from "@/types/api";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 
 export default function AdminAuditLogsPage() {
+  const restaurantName = useRestaurantName();
   const [logs, setLogs] = useState<AdminAuditLogItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -23,6 +27,8 @@ export default function AdminAuditLogsPage() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
 
@@ -30,8 +36,8 @@ export default function AdminAuditLogsPage() {
   const [inspectLog, setInspectLog] = useState<AdminAuditLogItem | null>(null);
 
   useEffect(() => {
-    document.title = "Audit Trail | Special Delicacies Admin";
-  }, []);
+    document.title = `Audit Trail | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
@@ -43,7 +49,8 @@ export default function AdminAuditLogsPage() {
       if (fromDate) params.append("from_date", fromDate);
       if (toDate) params.append("to_date", toDate);
       params.append("page", page.toString());
-      params.append("per_page", "25");
+      params.append("per_page", pageSize.toString());
+      for (const [key, value] of Object.entries(serverSortParams(sort))) params.append(key, value);
 
       const response = await cachedGet<PaginatedResponse<AdminAuditLogItem>>(`/admin/audit-logs?${params.toString()}`, 10_000);
       if (response.data.success) {
@@ -57,11 +64,16 @@ export default function AdminAuditLogsPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, actionFilter, fromDate, toDate, page]);
+  }, [search, actionFilter, fromDate, toDate, page, pageSize, sort]);
 
   useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
+
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
 
   const getActionBadge = (action: string) => {
     if (action.includes("create")) {
@@ -82,6 +94,84 @@ export default function AdminAuditLogsPage() {
     return "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-300";
   };
 
+  // The API owns paging; it accepts a sort on the timestamp and the action, so
+  // only those two headers offer one.
+  const columns: DataTableColumn<AdminAuditLogItem>[] = [
+    {
+      key: "created_at",
+      label: "Timestamp",
+      sortValue: (log) => log.created_at,
+      sortType: "date",
+      render: (log) => (
+        <span className="whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
+          {new Date(log.created_at).toLocaleString()}
+        </span>
+      ),
+    },
+    {
+      key: "actor",
+      label: "Actor",
+      render: (log) => (
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--brand-copper)]/10 text-xs font-bold text-[var(--brand-copper)]">
+            {log.user?.name ? log.user.name.charAt(0).toUpperCase() : "S"}
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-[var(--color-text)]">{log.user?.name ?? "System / CLI"}</p>
+            {log.user?.email && (
+              <p className="font-mono text-[10px] text-[var(--color-text-secondary)]">{log.user.email}</p>
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "action",
+      label: "Action",
+      sortValue: (log) => log.action,
+      sortType: "status",
+      cardTitle: true,
+      render: (log) => (
+        <span
+          className={`inline-flex rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold ${getActionBadge(log.action)}`}
+        >
+          {log.action}
+        </span>
+      ),
+    },
+    {
+      key: "description",
+      label: "Description",
+      render: (log) => <span className="text-xs text-[var(--color-text)]">{log.description}</span>,
+    },
+    {
+      key: "ip_address",
+      label: "Origin IP",
+      hideBelow: "lg",
+      render: (log) => (
+        <span className="font-mono text-xs text-[var(--color-text-secondary)]">{log.ip_address || "127.0.0.1"}</span>
+      ),
+    },
+    {
+      key: "details",
+      label: "Details",
+      align: "right",
+      cardActions: true,
+      render: (log) =>
+        log.old_values || log.new_values ? (
+          <Tooltip label="Inspect the before and after values of this audit record">
+            <button
+              type="button"
+              onClick={() => setInspectLog(log)}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2.5 py-1 text-xs font-semibold text-[var(--color-text)] transition-colors hover:bg-[var(--color-surface-secondary)]"
+            >
+              <Eye size={12} /> Inspect
+            </button>
+          </Tooltip>
+        ) : null,
+    },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -91,7 +181,7 @@ export default function AdminAuditLogsPage() {
             Administrative Audit Trail
           </h1>
           <p className="text-sm text-[var(--color-text-secondary)] mt-1">
-            Immutable traceability records for staff, roles, settings, content, and orders
+            Immutable traceability records for {restaurantName} staff, roles, settings, content, and orders
           </p>
         </div>
 
@@ -99,14 +189,16 @@ export default function AdminAuditLogsPage() {
           <span className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text)]">
             {totalCount} total audit records
           </span>
-          <button
-            type="button"
-            onClick={() => fetchLogs()}
-            className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors"
-            title="Refresh logs"
-          >
-            <RefreshCw size={16} />
-          </button>
+          <Tooltip label="Refresh the audit logs">
+            <button
+              type="button"
+              onClick={() => fetchLogs()}
+              className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors"
+              aria-label="Refresh the audit logs"
+            >
+              <RefreshCw size={16} />
+            </button>
+          </Tooltip>
         </div>
       </div>
 
@@ -117,13 +209,16 @@ export default function AdminAuditLogsPage() {
             <AlertCircle className="text-rose-600 dark:text-rose-400 shrink-0" size={20} />
             <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="text-rose-600 hover:text-rose-800"
-          >
-            <X size={18} />
-          </button>
+          <Tooltip label="Dismiss this error message">
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="text-rose-600 hover:text-rose-800"
+              aria-label="Dismiss this error message"
+            >
+              <X size={18} />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -211,158 +306,26 @@ export default function AdminAuditLogsPage() {
         </div>
       </div>
 
-      {/* Logs Table */}
-      <div className="rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-xs overflow-hidden">
-        {loading ? (
-          <div className="p-12 text-center text-[var(--color-text-secondary)] space-y-3">
-            <RefreshCw size={24} className="animate-spin mx-auto text-[var(--brand-copper)]" />
-            <p className="text-sm font-medium">Loading audit history...</p>
-          </div>
-        ) : logs.length === 0 ? (
-          <div className="p-12 text-center text-[var(--color-text-secondary)] space-y-3">
-            <History size={32} className="mx-auto text-[var(--color-text-secondary)]/50" />
-            <p className="text-base font-semibold text-[var(--color-text)]">No audit records found</p>
-            <p className="text-xs">Administrative actions will appear here automatically.</p>
-          </div>
-        ) : (
-          <>
-            {/* Desktop Table View */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)] bg-[var(--color-background)]/50">
-                    <th className="py-3 px-5">Timestamp</th>
-                    <th className="py-3 px-5">Actor</th>
-                    <th className="py-3 px-5">Action</th>
-                    <th className="py-3 px-5">Description</th>
-                    <th className="py-3 px-5">Origin IP</th>
-                    <th className="py-3 px-5 text-right">Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {logs.map((log) => (
-                    <tr key={log.id} className="hover:bg-[var(--color-surface-secondary)]/40 transition-colors">
-                      <td className="py-3.5 px-5 text-xs text-[var(--color-text-secondary)] whitespace-nowrap">
-                        {new Date(log.created_at).toLocaleString()}
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <div className="flex items-center gap-2">
-                          <div className="w-7 h-7 rounded-full bg-[var(--brand-copper)]/10 text-[var(--brand-copper)] flex items-center justify-center font-bold text-xs">
-                            {log.user?.name ? log.user.name.charAt(0).toUpperCase() : "S"}
-                          </div>
-                          <div>
-                            <p className="font-semibold text-xs text-[var(--color-text)]">
-                              {log.user?.name ?? "System / CLI"}
-                            </p>
-                            {log.user?.email && (
-                              <p className="text-[10px] text-[var(--color-text-secondary)] font-mono">
-                                {log.user.email}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-5">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold ${getActionBadge(
-                            log.action
-                          )}`}
-                        >
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="py-3.5 px-5 text-xs text-[var(--color-text)] max-w-md truncate">
-                        {log.description}
-                      </td>
-                      <td className="py-3.5 px-5 text-xs font-mono text-[var(--color-text-secondary)]">
-                        {log.ip_address || "127.0.0.1"}
-                      </td>
-                      <td className="py-3.5 px-5 text-right">
-                        {(log.old_values || log.new_values) && (
-                          <button
-                            type="button"
-                            onClick={() => setInspectLog(log)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--color-border)] hover:bg-[var(--color-surface-secondary)] text-xs font-semibold text-[var(--color-text)] transition-colors"
-                          >
-                            <Eye size={12} /> Inspect
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Card View */}
-            <div className="block md:hidden divide-y divide-[var(--color-border)]">
-              {logs.map((log) => (
-                <div key={log.id} className="p-4 space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold ${getActionBadge(
-                        log.action
-                      )}`}
-                    >
-                      {log.action}
-                    </span>
-                    <span className="text-[10px] text-[var(--color-text-secondary)]">
-                      {new Date(log.created_at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                  </div>
-
-                  <p className="text-xs font-medium text-[var(--color-text)] leading-relaxed">
-                    {log.description}
-                  </p>
-
-                  <div className="flex items-center justify-between text-[11px] text-[var(--color-text-secondary)] pt-1 border-t border-[var(--color-border)]/60">
-                    <span>By {log.user?.name ?? "System"}</span>
-                    {(log.old_values || log.new_values) && (
-                      <button
-                        type="button"
-                        onClick={() => setInspectLog(log)}
-                        className="text-[var(--brand-copper)] font-semibold hover:underline flex items-center gap-1"
-                      >
-                        <Eye size={12} /> View Changes
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Pagination Controls */}
-            {totalPages > 1 && (
-              <div className="p-4 border-t border-[var(--color-border)] flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
-                <span>
-                  Page {page} of {totalPages}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] disabled:opacity-40 hover:bg-[var(--color-surface-secondary)] text-[var(--color-text)] font-semibold"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] disabled:opacity-40 hover:bg-[var(--color-surface-secondary)] text-[var(--color-text)] font-semibold"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+      {/* Logs table — the API paginates and accepts the timestamp/action sorts */}
+      <DataTable
+        columns={columns}
+        rows={logs}
+        rowKey={(log) => log.id}
+        caption={`${restaurantName} administrative audit trail`}
+        loading={loading}
+        emptyLabel={`No ${restaurantName} audit records match these filters. Administrative actions will appear here automatically.`}
+        server={{
+          page,
+          pageCount: totalPages,
+          total: totalCount,
+          pageSize,
+          sort,
+          onPage: setPage,
+          onPageSizeChange: handlePageSizeChange,
+          onSort: (next) => { setSort(next); setPage(1); },
+          busy: loading,
+        }}
+      />
 
       {/* INSPECT CHANGES MODAL */}
       {inspectLog && (
@@ -378,13 +341,16 @@ export default function AdminAuditLogsPage() {
                   Action: {inspectLog.action} on {new Date(inspectLog.created_at).toLocaleString()}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setInspectLog(null)}
-                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-              >
-                <X size={20} />
-              </button>
+              <Tooltip label="Close the change inspector">
+                <button
+                  type="button"
+                  onClick={() => setInspectLog(null)}
+                  className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  aria-label="Close the change inspector"
+                >
+                  <X size={20} />
+                </button>
+              </Tooltip>
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4 text-xs font-mono">

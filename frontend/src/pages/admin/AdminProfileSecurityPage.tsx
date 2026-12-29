@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import LoginDevicesPanel from "@/components/account/LoginDevicesPanel";
 import { PageHeader } from "@/components/inventory/InventoryUi";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 /**
  * Staff self-service security page. It shows only the signed-in staff member's
@@ -9,9 +10,11 @@ import { PageHeader } from "@/components/inventory/InventoryUi";
  * that account. Managing another staff member's devices is not possible here.
  */
 export default function AdminProfileSecurityPage() {
+  const restaurantName = useRestaurantName();
+
   useEffect(() => {
-    document.title = "Login & Security | Special Delicacies Admin";
-  }, []);
+    document.title = `Login & Security | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   return (
     <div className="space-y-6">

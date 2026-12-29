@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\RestaurantSetting;
 use App\Services\AuditService;
+use App\Services\RestaurantBranding;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -134,6 +135,7 @@ class AdminWebsiteContentController extends Controller
         }
 
         $oldContent = RestaurantSetting::where('group', 'content')->pluck('value', 'key')->all();
+        $previousName = (string) RestaurantSetting::getValue('restaurant_name');
 
         DB::transaction(function () use ($validated, $currentUser, $oldContent, $request) {
             $updates = [
@@ -184,6 +186,13 @@ class AdminWebsiteContentController extends Controller
                 $request
             );
         });
+
+        // A rename must reach sessions that are already open, so every browser
+        // is told to re-read the branding instead of waiting for a rebuild.
+        $branding = app(RestaurantBranding::class);
+        if ($branding->name() !== trim($previousName)) {
+            $branding->announce();
+        }
 
         return response()->json([
             'success' => true,

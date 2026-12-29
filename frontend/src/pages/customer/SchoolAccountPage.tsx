@@ -4,6 +4,8 @@ import { ArrowLeft, MapPin, Plus, UserPlus, Utensils } from "lucide-react";
 import customerApi from "@/lib/customerApi";
 import PageHeader from "@/components/public/PageHeader";
 import { MotionPage } from "@/components/ui/MotionPrimitives";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import Tooltip from "@/components/ui/Tooltip";
 
 type SchoolProfile = {
   registration_reference: string | null;
@@ -354,6 +356,7 @@ function RepresentativesSection({ school, canManage, onAdd, onRole, onStatus }: 
   onStatus: (id: number, status: string) => void;
 }) {
   const [form, setForm] = useState({ email: "", role: "meal_coordinator" });
+  const restaurantName = useRestaurantName();
 
   return (
     <section className="sd-panel">
@@ -370,14 +373,16 @@ function RepresentativesSection({ school, canManage, onAdd, onRole, onStatus }: 
             </div>
             {canManage && representative.role !== "owner" && (
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  className="sd-select min-h-9 w-auto py-1.5 text-xs"
-                  aria-label={`Role for ${representative.customer?.name ?? "representative"}`}
-                  value={representative.role}
-                  onChange={(event) => onRole(representative.id, event.target.value)}
-                >
-                  {assignableRoles.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}
-                </select>
+                <Tooltip label={`Change the role of ${representative.customer?.name ?? "this representative"}`}>
+                  <select
+                    className="sd-select min-h-9 w-auto py-1.5 text-xs"
+                    aria-label={`Role for ${representative.customer?.name ?? "representative"}`}
+                    value={representative.role}
+                    onChange={(event) => onRole(representative.id, event.target.value)}
+                  >
+                    {assignableRoles.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}
+                  </select>
+                </Tooltip>
                 <button
                   type="button"
                   onClick={() => onStatus(representative.id, representative.status === "active" ? "suspended" : "active")}
@@ -412,7 +417,7 @@ function RepresentativesSection({ school, canManage, onAdd, onRole, onStatus }: 
           </label>
           <div className="sm:col-span-3">
             <button type="submit" className="sd-btn sd-btn--primary"><Plus size={15} aria-hidden="true" /> Add representative</button>
-            <p className="sd-hint mt-2">The person must already hold a Special Delicacies customer account.</p>
+            <p className="sd-hint mt-2">The person must already hold a {restaurantName} customer account.</p>
           </div>
         </form>
       )}

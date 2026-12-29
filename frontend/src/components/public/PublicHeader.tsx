@@ -7,7 +7,9 @@ import OrderBagButton from "./OrderBagButton";
 import { useOrderBag } from "@/lib/orderBag";
 import { publicNavLinks } from "./publicNavLinks";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { assetUrl } from "@/lib/assetUrl";
+import Tooltip from "@/components/ui/Tooltip";
 import CustomerAvatar from "@/components/customer/CustomerAvatar";
 import customerApi from "@/lib/customerApi";
 import {
@@ -30,7 +32,7 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
   useLocation();
   const { content } = useRestaurantContent();
   const logoUrl = assetUrl(content.restaurant_logo);
-  const brandName = content.restaurant_name || "Special Delicacies";
+  const restaurantName = useRestaurantName();
   const [customer, setCustomer] = useState<CustomerProfileRecord | null>(() => readStoredCustomer());
   const signedIn = Boolean(customerToken());
   const { lines: bagLines } = useOrderBag();
@@ -88,7 +90,7 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
             {logoUrl ? (
               <img
                 src={logoUrl}
-                alt={brandName}
+                alt={restaurantName}
                 className="h-9 w-9 rounded-xl object-cover border border-[var(--color-border)] shrink-0"
               />
             ) : (
@@ -110,7 +112,7 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
                 className="font-display text-base font-extrabold truncate"
                 style={{ color: "var(--color-text)" }}
               >
-                {brandName}
+                {restaurantName}
               </span>
             </span>
           </Link>
@@ -118,33 +120,37 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
           <div className="flex items-center gap-1.5 shrink-0">
             {signedIn && <OrderBagButton itemCount={bagCount} onClick={onOpenBag} />}
             <NotificationBell />
-            <Link
-              to="/account"
-              aria-label="Customer account"
-              className="grid h-10 w-10 place-items-center rounded-full border transition-colors hover:border-[var(--color-accent)]"
-              style={{
-                color: "var(--color-text-secondary)",
-                background: "var(--color-surface-secondary)",
-                borderColor: "var(--color-border)",
-              }}
-            >
-              <CustomerAvatar src={customer?.profile_photo_url} name={customer?.name} size="sm" className="border-0" />
-            </Link>
-            <button
-              type="button"
-              onClick={onOpenNav}
-              className="flex items-center justify-center w-10 h-10 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-              style={{
-                color: "var(--color-text)",
-                background: "var(--color-surface-secondary)",
-                border: "1px solid var(--color-border)",
-                outlineColor: "var(--color-accent)",
-              }}
-              aria-label="Open navigation menu"
-              aria-haspopup="dialog"
-            >
-              <Menu size={18} />
-            </button>
+            <Tooltip label="Customer account">
+              <Link
+                to="/account"
+                aria-label="Customer account"
+                className="grid h-10 w-10 place-items-center rounded-full border transition-colors hover:border-[var(--color-accent)]"
+                style={{
+                  color: "var(--color-text-secondary)",
+                  background: "var(--color-surface-secondary)",
+                  borderColor: "var(--color-border)",
+                }}
+              >
+                <CustomerAvatar src={customer?.profile_photo_url} name={customer?.name} size="sm" className="border-0" />
+              </Link>
+            </Tooltip>
+            <Tooltip label="Open navigation menu">
+              <button
+                type="button"
+                onClick={onOpenNav}
+                className="flex items-center justify-center w-10 h-10 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                style={{
+                  color: "var(--color-text)",
+                  background: "var(--color-surface-secondary)",
+                  border: "1px solid var(--color-border)",
+                  outlineColor: "var(--color-accent)",
+                }}
+                aria-label="Open navigation menu"
+                aria-haspopup="dialog"
+              >
+                <Menu size={18} />
+              </button>
+            </Tooltip>
           </div>
         </div>
 
@@ -158,7 +164,7 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
             {logoUrl ? (
               <img
                 src={logoUrl}
-                alt={brandName}
+                alt={restaurantName}
                 className="h-10 w-10 rounded-xl object-cover border border-[var(--color-border)]"
               />
             ) : (
@@ -180,7 +186,7 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
                 className="font-display text-xl font-extrabold"
                 style={{ color: "var(--color-text)" }}
               >
-                {brandName}
+                {restaurantName}
               </span>
             </span>
           </Link>

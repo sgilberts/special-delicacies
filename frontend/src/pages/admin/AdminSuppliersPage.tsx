@@ -17,19 +17,17 @@ import {
   type SupplierDetail,
   type SupplierRow,
 } from "@/lib/inventory";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
   LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
@@ -59,6 +57,94 @@ const emptyForm: SupplierFormState = {
   category_ids: [],
 };
 
+type SupplierPurchaseOrder = SupplierDetail["recent_purchase_orders"][number];
+type SupplierInvoice = SupplierDetail["recent_invoices"][number];
+
+// The supplier detail lists arrive with the supplier record, so they sort and page on the client.
+const purchaseOrderColumns: DataTableColumn<SupplierPurchaseOrder>[] = [
+  {
+    key: "reference",
+    label: "Reference",
+    cardTitle: true,
+    sortValue: (order) => order.reference,
+    sortType: "reference",
+    render: (order) => <span className="font-mono text-xs">{order.reference}</span>,
+  },
+  {
+    key: "status",
+    label: "Status",
+    sortValue: (order) => order.status_label ?? humanize(order.status),
+    sortType: "status",
+    render: (order) => <StatusPill label={order.status_label ?? humanize(order.status)} tone={statusTone(order.status)} />,
+  },
+  {
+    key: "total",
+    label: "Total",
+    align: "right",
+    sortValue: (order) => order.total_amount,
+    sortType: "currency",
+    render: (order) => <span className="tabular-nums">{formatMoney(order.total_amount, order.currency)}</span>,
+  },
+  {
+    key: "lines",
+    label: "Lines",
+    align: "right",
+    sortValue: (order) => order.lines_count,
+    sortType: "number",
+    render: (order) => <span className="tabular-nums">{order.lines_count}</span>,
+  },
+  {
+    key: "created",
+    label: "Created",
+    hideBelow: "md",
+    sortValue: (order) => order.created_at,
+    sortType: "date",
+    render: (order) => <span className="text-xs">{formatDate(order.created_at)}</span>,
+  },
+];
+
+const invoiceColumns: DataTableColumn<SupplierInvoice>[] = [
+  {
+    key: "reference",
+    label: "Reference",
+    cardTitle: true,
+    sortValue: (invoice) => invoice.reference,
+    sortType: "reference",
+    render: (invoice) => <span className="font-mono text-xs">{invoice.reference}</span>,
+  },
+  {
+    key: "invoice_number",
+    label: "Invoice",
+    sortValue: (invoice) => invoice.invoice_number,
+    sortType: "text",
+    render: (invoice) => invoice.invoice_number,
+  },
+  {
+    key: "invoice_date",
+    label: "Date",
+    hideBelow: "md",
+    sortValue: (invoice) => invoice.invoice_date,
+    sortType: "date",
+    render: (invoice) => <span className="text-xs">{formatDate(invoice.invoice_date)}</span>,
+  },
+  {
+    key: "due_date",
+    label: "Due",
+    hideBelow: "md",
+    sortValue: (invoice) => invoice.due_date,
+    sortType: "date",
+    render: (invoice) => <span className="text-xs">{formatDate(invoice.due_date)}</span>,
+  },
+  {
+    key: "amount",
+    label: "Amount",
+    align: "right",
+    sortValue: (invoice) => invoice.amount,
+    sortType: "currency",
+    render: (invoice) => <span className="tabular-nums">{formatMoney(invoice.amount, invoice.currency)}</span>,
+  },
+];
+
 export default function AdminSuppliersPage() {
   const { user } = useAuth();
   const { success, error: toastError } = useToast();
@@ -67,6 +153,7 @@ export default function AdminSuppliersPage() {
   const [rows, setRows] = useState<SupplierRow[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
@@ -89,7 +176,7 @@ export default function AdminSuppliersPage() {
       const response = await api.get<Paged<SupplierRow>>("/admin/suppliers", {
         params: {
           page,
-          per_page: 25,
+          per_page: pageSize,
           ...(search ? { search } : {}),
           ...(statusFilter ? { status: statusFilter } : {}),
           ...(categoryFilter ? { category_id: categoryFilter } : {}),
@@ -102,7 +189,7 @@ export default function AdminSuppliersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter, categoryFilter]);
+  }, [page, pageSize, search, statusFilter, categoryFilter]);
 
   useEffect(() => {
     void load();
@@ -114,6 +201,11 @@ export default function AdminSuppliersPage() {
       .then((response) => setCategories(response.data.data))
       .catch(() => undefined);
   }, []);
+
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
 
   const openCreate = () => {
     setForm(emptyForm);
@@ -190,6 +282,92 @@ export default function AdminSuppliersPage() {
     }
   };
 
+  // The directory is paginated by the API, so no header claims a sort it cannot do.
+  const columns: DataTableColumn<SupplierRow>[] = [
+    {
+      key: "code",
+      label: "Code",
+      hideBelow: "md",
+      render: (supplier) => <span className="font-mono text-xs">{supplier.code}</span>,
+    },
+    {
+      key: "supplier",
+      label: "Supplier",
+      cardTitle: true,
+      render: (supplier) => <span className="font-semibold">{supplier.name}</span>,
+    },
+    {
+      key: "contact",
+      label: "Contact",
+      render: (supplier) => (
+        <span className="text-xs">
+          {supplier.contact_person ?? "—"}
+          {supplier.phone && <span className="block text-[var(--color-text-secondary)]">{supplier.phone}</span>}
+          {supplier.email && <span className="block text-[var(--color-text-secondary)]">{supplier.email}</span>}
+        </span>
+      ),
+    },
+    {
+      key: "categories",
+      label: "Categories",
+      hideBelow: "md",
+      render: (supplier) => <span className="text-xs">{supplier.categories.map((category) => category.name).join(", ") || "—"}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (supplier) => (
+        <StatusPill label={supplier.is_active ? "Active" : "Inactive"} tone={supplier.is_active ? "success" : "neutral"} />
+      ),
+    },
+    {
+      key: "actions",
+      label: "",
+      align: "right",
+      cardActions: true,
+      render: (supplier) => (
+        <div className="flex justify-end gap-1">
+          <Tooltip label={`Open ${supplier.name}`}>
+            <button
+              type="button"
+              className={buttonSecondary}
+              onClick={() => void openDetail(supplier)}
+              aria-label={`Open ${supplier.name}`}
+            >
+              Open
+            </button>
+          </Tooltip>
+          {canManage && (
+            <>
+              <Tooltip label={`Edit ${supplier.name}`}>
+                <button
+                  type="button"
+                  className={buttonSecondary}
+                  onClick={() => openEdit(supplier)}
+                  aria-label={`Edit ${supplier.name}`}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
+              {supplier.is_active && (
+                <Tooltip label={`Deactivate ${supplier.name}`}>
+                  <button
+                    type="button"
+                    className={buttonSecondary}
+                    onClick={() => void deactivate(supplier)}
+                    aria-label={`Deactivate ${supplier.name}`}
+                  >
+                    <Power className="h-3.5 w-3.5" />
+                  </button>
+                </Tooltip>
+              )}
+            </>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div>
       <PageHeader
@@ -197,9 +375,11 @@ export default function AdminSuppliersPage() {
         subtitle="Directory and raw operational activity. No supplier score or rating is calculated."
         actions={
           <>
-            <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
-            </button>
+            <Tooltip label="Reload the supplier directory">
+              <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading} aria-label="Refresh suppliers">
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
+              </button>
+            </Tooltip>
             {canManage && (
               <button type="button" className={buttonPrimary} onClick={openCreate}>
                 <Plus className="h-4 w-4" /> New supplier
@@ -212,102 +392,66 @@ export default function AdminSuppliersPage() {
       <ErrorBanner message={error} />
 
       <Panel>
-        <div className="mb-4 grid gap-2 sm:grid-cols-3">
-          <input
-            className={inputClass}
-            placeholder="Search name, code, email or phone"
-            value={search}
-            onChange={(event) => {
-              setPage(1);
-              setSearch(event.target.value);
-            }}
-          />
-          <select
-            className={inputClass}
-            value={statusFilter}
-            onChange={(event) => {
-              setPage(1);
-              setStatusFilter(event.target.value);
-            }}
-          >
-            <option value="">All statuses</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-          </select>
-          <select
-            className={inputClass}
-            value={categoryFilter}
-            onChange={(event) => {
-              setPage(1);
-              setCategoryFilter(event.target.value);
-            }}
-          >
-            <option value="">All categories</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {loading ? (
-          <LoadingState />
-        ) : rows.length === 0 ? (
-          <EmptyState message="No supplier matches these filters." />
-        ) : (
-          <>
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Code</Th>
-                  <Th>Supplier</Th>
-                  <Th>Contact</Th>
-                  <Th>Categories</Th>
-                  <Th>Status</Th>
-                  <Th />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {rows.map((supplier) => (
-                  <tr key={supplier.id}>
-                    <Td className="font-mono text-xs">{supplier.code}</Td>
-                    <Td className="font-semibold">{supplier.name}</Td>
-                    <Td className="text-xs">
-                      {supplier.contact_person ?? "—"}
-                      {supplier.phone && <span className="block text-[var(--color-text-secondary)]">{supplier.phone}</span>}
-                      {supplier.email && <span className="block text-[var(--color-text-secondary)]">{supplier.email}</span>}
-                    </Td>
-                    <Td className="text-xs">{supplier.categories.map((category) => category.name).join(", ") || "—"}</Td>
-                    <Td>
-                      <StatusPill label={supplier.is_active ? "Active" : "Inactive"} tone={supplier.is_active ? "success" : "neutral"} />
-                    </Td>
-                    <Td>
-                      <div className="flex justify-end gap-1">
-                        <button type="button" className={buttonSecondary} onClick={() => void openDetail(supplier)}>
-                          Open
-                        </button>
-                        {canManage && (
-                          <>
-                            <button type="button" className={buttonSecondary} onClick={() => openEdit(supplier)} title="Edit supplier">
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            {supplier.is_active && (
-                              <button type="button" className={buttonSecondary} onClick={() => void deactivate(supplier)} title="Deactivate supplier">
-                                <Power className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </>
-                        )}
-                      </div>
-                    </Td>
-                  </tr>
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(supplier) => supplier.id}
+          caption="Supplier directory"
+          loading={loading}
+          emptyLabel="No supplier matches these filters."
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+          toolbar={
+            <div className="grid w-full gap-2 sm:grid-cols-3">
+              <input
+                className={inputClass}
+                placeholder="Search name, code, email or phone"
+                value={search}
+                onChange={(event) => {
+                  setPage(1);
+                  setSearch(event.target.value);
+                }}
+              />
+              <select
+                className={inputClass}
+                value={statusFilter}
+                onChange={(event) => {
+                  setPage(1);
+                  setStatusFilter(event.target.value);
+                }}
+              >
+                <option value="">All statuses</option>
+                <option value="active">Active</option>
+                <option value="inactive">Inactive</option>
+              </select>
+              <select
+                className={inputClass}
+                value={categoryFilter}
+                onChange={(event) => {
+                  setPage(1);
+                  setCategoryFilter(event.target.value);
+                }}
+              >
+                <option value="">All categories</option>
+                {categories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
                 ))}
-              </tbody>
-            </TableShell>
-            <Pager meta={meta} onPage={setPage} />
-          </>
-        )}
+              </select>
+            </div>
+          }
+          server={{
+            page,
+            pageCount: meta?.last_page ?? 1,
+            total: meta?.total ?? rows.length,
+            pageSize,
+            sort: null,
+            onPage: setPage,
+            onPageSizeChange: handlePageSizeChange,
+            onSort: () => undefined,
+            busy: loading,
+          }}
+        />
       </Panel>
 
       {modal.open && (
@@ -441,58 +585,28 @@ export default function AdminSuppliersPage() {
               {detail.recent_purchase_orders.length === 0 ? (
                 <p className="mb-4 text-xs text-[var(--color-text-secondary)]">No purchase order has been raised for this supplier.</p>
               ) : (
-                <TableShell>
-                  <thead>
-                    <tr>
-                      <Th>Reference</Th>
-                      <Th>Status</Th>
-                      <Th className="text-right">Total</Th>
-                      <Th className="text-right">Lines</Th>
-                      <Th>Created</Th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
-                    {detail.recent_purchase_orders.map((order) => (
-                      <tr key={order.reference}>
-                        <Td className="font-mono text-xs">{order.reference}</Td>
-                        <Td>
-                          <StatusPill label={order.status_label ?? humanize(order.status)} tone={statusTone(order.status)} />
-                        </Td>
-                        <Td className="text-right">{formatMoney(order.total_amount, order.currency)}</Td>
-                        <Td className="text-right">{order.lines_count}</Td>
-                        <Td className="text-xs">{formatDate(order.created_at)}</Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableShell>
+                <DataTable
+                  columns={purchaseOrderColumns}
+                  rows={detail.recent_purchase_orders}
+                  rowKey={(order) => order.reference}
+                  caption={`Recent purchase orders for ${detail.name}`}
+                  defaultPageSize={DEFAULT_PAGE_SIZE}
+                  emptyLabel="No purchase order has been raised for this supplier."
+                />
               )}
 
               <h3 className="mb-2 mt-4 text-sm font-bold text-[var(--color-text)]">Recent invoices</h3>
               {detail.recent_invoices.length === 0 ? (
                 <p className="text-xs text-[var(--color-text-secondary)]">No supplier invoice has been recorded.</p>
               ) : (
-                <TableShell>
-                  <thead>
-                    <tr>
-                      <Th>Reference</Th>
-                      <Th>Invoice</Th>
-                      <Th>Date</Th>
-                      <Th>Due</Th>
-                      <Th className="text-right">Amount</Th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--color-border)]">
-                    {detail.recent_invoices.map((invoice) => (
-                      <tr key={invoice.reference}>
-                        <Td className="font-mono text-xs">{invoice.reference}</Td>
-                        <Td>{invoice.invoice_number}</Td>
-                        <Td className="text-xs">{formatDate(invoice.invoice_date)}</Td>
-                        <Td className="text-xs">{formatDate(invoice.due_date)}</Td>
-                        <Td className="text-right">{formatMoney(invoice.amount, invoice.currency)}</Td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </TableShell>
+                <DataTable
+                  columns={invoiceColumns}
+                  rows={detail.recent_invoices}
+                  rowKey={(invoice) => invoice.reference}
+                  caption={`Recent invoices from ${detail.name}`}
+                  defaultPageSize={DEFAULT_PAGE_SIZE}
+                  emptyLabel="No supplier invoice has been recorded."
+                />
               )}
               {detail.notes && <p className="mt-4 text-xs text-[var(--color-text-secondary)]">Notes: {detail.notes}</p>}
               {detail.recent_receipts.length > 0 && (

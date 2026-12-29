@@ -18,6 +18,9 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import type { OrderRecord } from "@/types/api";
 import { formatCedis, getSpiceTileAccent } from "@/lib/hospitality";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import PageHeader from "@/components/public/PageHeader";
 import ServiceOverview from "@/components/services/ServiceOverview";
 import {
@@ -124,6 +127,7 @@ function statusChipClass(status: string) {
 }
 
 export default function AdminDashboardPage() {
+  const restaurantName = useRestaurantName();
   const { user } = useAuth();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
@@ -157,6 +161,70 @@ export default function AdminDashboardPage() {
   const showRevenue = Boolean(analytics?.permissions.financials);
   const financials = stats?.financials;
 
+  // The widget shows only the orders the stats endpoint returns, so the shared
+  // table sorts and pages that small set in compact density.
+  const recentOrderColumns: DataTableColumn<OrderRecord>[] = [
+    {
+      key: "order",
+      label: "Order",
+      cardTitle: true,
+      sortValue: (order) => order.order_number,
+      sortType: "reference",
+      render: (order) => (
+        <Link to={`/admin/orders?search=${order.order_number}`} className="font-mono font-bold text-[var(--color-accent)] hover:underline">
+          #{order.order_number}
+        </Link>
+      ),
+    },
+    {
+      key: "type",
+      label: "Type",
+      sortValue: (order) => order.order_type,
+      sortType: "text",
+      render: (order) => (
+        <span className="capitalize text-[var(--color-text-secondary)]">{order.order_type.replace("_", " ")}</span>
+      ),
+    },
+    {
+      key: "customer",
+      label: "Customer / location",
+      sortValue: (order) => order.customer_name,
+      sortType: "text",
+      render: (order) => (
+        <>
+          <span className="block font-semibold">{order.customer_name}</span>
+          <span className="block text-xs text-[var(--color-text-secondary)]">{order.delivery_zone_name ?? "Dine-in"}</span>
+        </>
+      ),
+    },
+    {
+      key: "total",
+      label: "Total",
+      align: "right",
+      sortValue: (order) => order.total_amount,
+      sortType: "currency",
+      render: (order) => <span className="font-semibold tabular-nums">{formatCedis(order.total_amount)}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (order) => order.status,
+      sortType: "status",
+      render: (order) => <span className={statusChipClass(order.status)}>{order.status.replace(/_/g, " ")}</span>,
+    },
+    {
+      key: "payment",
+      label: "Payment",
+      sortValue: (order) => order.payment_status,
+      sortType: "status",
+      render: (order) => (
+        <span className={`sd-status ${order.payment_status === "paid" ? "sd-status--completed" : "sd-status--pending"}`}>
+          {order.payment_status === "paid" ? "Paid" : order.payment_method === "gateway" ? "Gateway pending" : "Cash pending"}
+        </span>
+      ),
+    },
+  ];
+
   const metric = (label: string, value: string, hint: string, icon: React.ReactNode, tone?: string) => (
     <div className="sd-panel flex flex-col justify-between gap-4">
       <div className="flex items-start justify-between gap-3">
@@ -175,13 +243,15 @@ export default function AdminDashboardPage() {
       <PageHeader
         eyebrow="Administration"
         title={`Welcome back, ${user?.name || "Team"}`}
-        subtitle="Live Special Delicacies operational snapshot across kitchen, floor, delivery and reservations."
+        subtitle={`Live ${restaurantName} operational snapshot across kitchen, floor, delivery and reservations.`}
         align="start"
         actions={
           <>
-            <button type="button" onClick={() => { void load(days); setRefresh((count) => count + 1); }} className="sd-btn sd-btn--ghost sd-btn--sm" disabled={loading}>
-              <RefreshCw size={15} className={loading ? "animate-spin" : ""} aria-hidden="true" /> Refresh
-            </button>
+            <Tooltip label="Reload the dashboard figures">
+              <button type="button" onClick={() => { void load(days); setRefresh((count) => count + 1); }} className="sd-btn sd-btn--ghost sd-btn--sm" disabled={loading} aria-label="Reload the dashboard figures">
+                <RefreshCw size={15} className={loading ? "animate-spin" : ""} aria-hidden="true" /> Refresh
+              </button>
+            </Tooltip>
             <Link to="/admin/orders" className="sd-btn sd-btn--primary sd-btn--sm">
               Order oversight
             </Link>
@@ -363,51 +433,15 @@ export default function AdminDashboardPage() {
               View all <ArrowRight size={14} aria-hidden="true" />
             </Link>
           </div>
-          {recentOrders.length === 0 ? (
-            <p className="sd-body py-12 text-center text-[var(--color-text-secondary)]">No orders recorded for this period.</p>
-          ) : (
-            <div className="sd-table-wrap">
-              <table className="sd-table">
-                <thead>
-                  <tr>
-                    <th>Order</th>
-                    <th>Type</th>
-                    <th>Customer / location</th>
-                    <th>Total</th>
-                    <th>Status</th>
-                    <th>Payment</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentOrders.map((order) => (
-                    <tr key={order.id}>
-                      <td data-card-title={`#${order.order_number}`}>
-                        <Link to={`/admin/orders?search=${order.order_number}`} className="font-mono font-bold text-[var(--color-accent)] hover:underline">
-                          #{order.order_number}
-                        </Link>
-                      </td>
-                      <td data-label="Type" className="capitalize text-[var(--color-text-secondary)]">
-                        {order.order_type.replace("_", " ")}
-                      </td>
-                      <td data-label="Customer">
-                        <span className="block font-semibold">{order.customer_name}</span>
-                        <span className="block text-xs text-[var(--color-text-secondary)]">{order.delivery_zone_name ?? "Dine-in"}</span>
-                      </td>
-                      <td data-label="Total" className="font-semibold tabular-nums">{formatCedis(order.total_amount)}</td>
-                      <td data-label="Status">
-                        <span className={statusChipClass(order.status)}>{order.status.replace(/_/g, " ")}</span>
-                      </td>
-                      <td data-label="Payment">
-                        <span className={`sd-status ${order.payment_status === "paid" ? "sd-status--completed" : "sd-status--pending"}`}>
-                          {order.payment_status === "paid" ? "Paid" : order.payment_method === "gateway" ? "Gateway pending" : "Cash pending"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <DataTable
+            columns={recentOrderColumns}
+            rows={recentOrders}
+            rowKey={(order) => order.id}
+            caption={`${restaurantName} recent operational orders`}
+            emptyLabel={`No ${restaurantName} orders recorded for this period.`}
+            density="compact"
+            defaultPageSize={5}
+          />
         </section>
 
         <section className="sd-panel">

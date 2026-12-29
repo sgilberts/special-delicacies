@@ -393,7 +393,10 @@ class AccountSecurityService
         }
 
         $minutes = $this->communication->otpExpiryMinutes();
-        $message = 'Your Special Delicacies password reset code is '.$code
+        // The name in the message is the administrator's saved restaurant name,
+        // never a copy held by this service. The sender ID itself is fixed by
+        // the SMS provider and cannot be changed per message.
+        $message = 'Your '.$this->brandName().' password reset code is '.$code
             .'. It expires in '.$minutes.' minutes. Request reference: '.$challenge->public_id
             .'. If you did not request this, ignore this message.';
         try {
@@ -415,10 +418,16 @@ class AccountSecurityService
         return (string) config('mail.default') === 'smtp' ? 'smtp' : 'mail';
     }
 
+    /** The saved restaurant name, used in SMS bodies the provider cannot brand. */
+    private function brandName(): string
+    {
+        return app(RestaurantBranding::class)->name();
+    }
+
     private function deliverOtp(string $channel, string $recipient, string $code, string $purpose, ?string $challengeId = null): void
     {
         if ($channel === 'phone') {
-            $message = 'Your Special Delicacies code is '.$code.'. It expires in 10 minutes.';
+            $message = 'Your '.$this->brandName().' code is '.$code.'. It expires in 10 minutes.';
             if ($challengeId !== null) $message .= ' Request reference: '.$challengeId.'.';
             $this->sms->send($recipient, $message);
             return;

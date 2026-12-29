@@ -27,6 +27,8 @@ class MailBranding
     /** @var array<string, mixed>|null */
     private ?array $data = null;
 
+    public function __construct(private readonly RestaurantBranding $branding) {}
+
     /** @return array<string, mixed> */
     public function data(): array
     {
@@ -37,7 +39,9 @@ class MailBranding
         $uploadedLogo = $this->absoluteAssetUrl(RestaurantSetting::getValue('restaurant_logo'));
 
         return $this->data = [
-            'name' => (string) (RestaurantSetting::getValue('restaurant_name') ?: 'Special Delicacies'),
+            // The name always comes from the one branding service, so an e-mail
+            // subject and the website header can never disagree.
+            'name' => $this->branding->name(),
             'logo_url' => $uploadedLogo ?? $this->absoluteAssetUrl(self::DEFAULT_LOGO_PATH),
             // The default mark is an icon, so the layout prints the restaurant
             // name beside it; an uploaded logo is assumed to carry its wordmark.

@@ -10,6 +10,7 @@ import VerifyPinStep from "@/components/auth/recovery/VerifyPinStep";
 import { MotionPage } from "@/components/ui/MotionPrimitives";
 import { useCountdown } from "@/hooks/useCountdown";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import {
   clearRecovery, deadlineFrom, loadPendingPin, loadResetTransaction, recoveryEndpoints, recoveryFailure, recoveryPaths,
   savePendingPin, saveResetTransaction,
@@ -30,6 +31,7 @@ export default function PasswordRecoveryPage({ accountType, step }: Props) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { content } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
   const isStaff = accountType === "staff";
   const client = isStaff ? api : customerApi;
   const paths = recoveryPaths(accountType);
@@ -59,8 +61,8 @@ export default function PasswordRecoveryPage({ accountType, step }: Props) {
   }, [step, params, transaction, accountType, navigate, paths.reset]);
 
   useEffect(() => {
-    document.title = `${isStaff ? "Staff password" : "Password"} reset | ${content.restaurant_name || "Special Delicacies"}`;
-  }, [isStaff, content.restaurant_name]);
+    document.title = `${isStaff ? "Staff password" : "Password"} reset | ${restaurantName}`;
+  }, [isStaff, restaurantName]);
 
   // The success view has no field to focus, so announce its heading.
   useEffect(() => {
@@ -167,7 +169,7 @@ export default function PasswordRecoveryPage({ accountType, step }: Props) {
     <AuthShell
       backTo={paths.login}
       backLabel="Back to sign in"
-      brandName={content.restaurant_name || "Special Delicacies"}
+      brandName={restaurantName}
       brandLogo={content.restaurant_logo}
     >
       <MotionPage className="sd-container grid min-h-[calc(100vh-64px)] place-items-center py-8 sm:py-12">

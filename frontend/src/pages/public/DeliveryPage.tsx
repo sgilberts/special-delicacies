@@ -5,12 +5,15 @@ import { ArrowLeft, ChevronUp, Clock, MapPin, Minus, PackageSearch, Plus, Shoppi
 import api from "@/lib/api";
 import ThemeToggle from "@/components/public/ThemeToggle";
 import { MotionCard, MotionPage, SD_EASE_OUT, SD_SPRING, useSwipeDismiss } from "@/components/ui/MotionPrimitives";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import Tooltip from "@/components/ui/Tooltip";
 import { calculateBagSummary, formatCedis, resolveDishImage } from "@/lib/hospitality";
 import { ORDER_BAG_EVENT, readOrderBag, writeOrderBag, type OrderBagLine } from "@/lib/orderBag";
 import type { ApiResponse, DeliveryZone, MenuCategory, MenuItem } from "@/types/api";
 
 export default function DeliveryPage() {
   const navigate = useNavigate();
+  const restaurantName = useRestaurantName();
   const reduce = useReducedMotion();
   const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [zones, setZones] = useState<DeliveryZone[]>([]);
@@ -72,7 +75,7 @@ export default function DeliveryPage() {
       <header className="sd-glass-bar sticky top-0 z-30 border-b border-[var(--color-border)] px-4 md:px-8 h-16 flex items-center justify-between gap-3">
         <Link to="/" className="inline-flex items-center gap-2 text-sm font-bold text-[var(--color-text)] no-underline hover:text-[var(--color-accent)]">
           <ArrowLeft size={16} />
-          <span className="hidden sm:inline">Back to Special Delicacies</span>
+          <span className="hidden sm:inline">Back to {restaurantName}</span>
           <span className="sm:hidden">Home</span>
         </Link>
         <span className="font-display text-sm font-extrabold text-[var(--color-accent)] truncate">Home Delivery Ordering</span>
@@ -182,25 +185,29 @@ export default function DeliveryPage() {
                           <div className="p-4 pt-2">
                             {inBag ? (
                               <div className="flex items-center justify-between rounded-full border border-[var(--color-accent)] bg-[var(--accent-bg)] p-1">
-                                <button
-                                  type="button"
-                                  onClick={() => updateQty(item.id, -1)}
-                                  aria-label={`Remove one ${item.name}`}
-                                  className="grid h-9 w-9 place-items-center rounded-full bg-[var(--color-surface)] text-[var(--color-text)] shadow-xs"
-                                >
-                                  <Minus size={14} />
-                                </button>
+                                <Tooltip label={`Remove one ${item.name}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateQty(item.id, -1)}
+                                    aria-label={`Remove one ${item.name}`}
+                                    className="grid h-9 w-9 place-items-center rounded-full bg-[var(--color-surface)] text-[var(--color-text)] shadow-xs"
+                                  >
+                                    <Minus size={14} />
+                                  </button>
+                                </Tooltip>
                                 <span className="tabular-nums font-bold text-sm text-[var(--color-accent)]">
                                   {inBag.quantity} in bag
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={() => updateQty(item.id, 1)}
-                                  aria-label={`Add one more ${item.name}`}
-                                  className="grid h-9 w-9 place-items-center rounded-full bg-[var(--color-accent)] text-white shadow-xs"
-                                >
-                                  <Plus size={14} />
-                                </button>
+                                <Tooltip label={`Add one more ${item.name}`}>
+                                  <button
+                                    type="button"
+                                    onClick={() => updateQty(item.id, 1)}
+                                    aria-label={`Add one more ${item.name}`}
+                                    className="grid h-9 w-9 place-items-center rounded-full bg-[var(--color-accent)] text-white shadow-xs"
+                                  >
+                                    <Plus size={14} />
+                                  </button>
+                                </Tooltip>
                               </div>
                             ) : (
                               <motion.button
@@ -251,16 +258,22 @@ export default function DeliveryPage() {
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <button type="button" onClick={() => updateQty(item.id, -1)} aria-label={`Decrease ${item.name}`} className="h-8 w-8 rounded-lg border border-[var(--color-border)] flex items-center justify-center hover:bg-[var(--color-surface-secondary)]">
-                          <Minus size={12} />
-                        </button>
+                        <Tooltip label={`Decrease quantity of ${item.name}`}>
+                          <button type="button" onClick={() => updateQty(item.id, -1)} aria-label={`Decrease ${item.name}`} className="h-8 w-8 rounded-lg border border-[var(--color-border)] flex items-center justify-center hover:bg-[var(--color-surface-secondary)]">
+                            <Minus size={12} />
+                          </button>
+                        </Tooltip>
                         <span className="tabular-nums w-5 text-center font-bold">{quantity}</span>
-                        <button type="button" onClick={() => updateQty(item.id, 1)} aria-label={`Increase ${item.name}`} className="h-8 w-8 rounded-lg border border-[var(--color-border)] flex items-center justify-center hover:bg-[var(--color-surface-secondary)]">
-                          <Plus size={12} />
-                        </button>
-                        <button type="button" onClick={() => updateQty(item.id, -quantity)} aria-label={`Remove ${item.name}`} className="h-8 w-8 rounded-lg text-[var(--color-danger)] flex items-center justify-center hover:bg-rose-500/10">
-                          <Trash2 size={13} />
-                        </button>
+                        <Tooltip label={`Increase quantity of ${item.name}`}>
+                          <button type="button" onClick={() => updateQty(item.id, 1)} aria-label={`Increase ${item.name}`} className="h-8 w-8 rounded-lg border border-[var(--color-border)] flex items-center justify-center hover:bg-[var(--color-surface-secondary)]">
+                            <Plus size={12} />
+                          </button>
+                        </Tooltip>
+                        <Tooltip label={`Remove ${item.name} from the bag`}>
+                          <button type="button" onClick={() => updateQty(item.id, -quantity)} aria-label={`Remove ${item.name}`} className="h-8 w-8 rounded-lg text-[var(--color-danger)] flex items-center justify-center hover:bg-rose-500/10">
+                            <Trash2 size={13} />
+                          </button>
+                        </Tooltip>
                       </div>
                     </li>
                   ))}
@@ -349,9 +362,11 @@ export default function DeliveryPage() {
                   <ShoppingBag size={18} className="text-[var(--color-accent)]" />
                   Order Bag ({summary.itemCount})
                 </h2>
-                <button type="button" onClick={closeSheet} aria-label="Close bag" className="grid h-9 w-9 place-items-center rounded-full bg-[var(--color-surface-secondary)]">
-                  <X size={17} />
-                </button>
+                <Tooltip label="Close the order bag">
+                  <button type="button" onClick={closeSheet} aria-label="Close bag" className="grid h-9 w-9 place-items-center rounded-full bg-[var(--color-surface-secondary)]">
+                    <X size={17} />
+                  </button>
+                </Tooltip>
               </div>
               <ul className="flex-1 overflow-y-auto divide-y divide-[var(--color-border)] px-5">
                 {cart.map(({ item, quantity }) => (
@@ -361,9 +376,13 @@ export default function DeliveryPage() {
                       <p className="tabular-nums text-xs text-[var(--color-text-secondary)]">{formatCedis(item.price * quantity)}</p>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <button type="button" onClick={() => updateQty(item.id, -1)} aria-label={`Decrease ${item.name}`} className="h-8 w-8 rounded-lg border border-[var(--color-border)] flex items-center justify-center"><Minus size={12} /></button>
+                      <Tooltip label={`Decrease quantity of ${item.name}`}>
+                        <button type="button" onClick={() => updateQty(item.id, -1)} aria-label={`Decrease ${item.name}`} className="h-8 w-8 rounded-lg border border-[var(--color-border)] flex items-center justify-center"><Minus size={12} /></button>
+                      </Tooltip>
                       <span className="tabular-nums w-5 text-center font-bold">{quantity}</span>
-                      <button type="button" onClick={() => updateQty(item.id, 1)} aria-label={`Increase ${item.name}`} className="h-8 w-8 rounded-lg border border-[var(--color-border)] flex items-center justify-center"><Plus size={12} /></button>
+                      <Tooltip label={`Increase quantity of ${item.name}`}>
+                        <button type="button" onClick={() => updateQty(item.id, 1)} aria-label={`Increase ${item.name}`} className="h-8 w-8 rounded-lg border border-[var(--color-border)] flex items-center justify-center"><Plus size={12} /></button>
+                      </Tooltip>
                     </div>
                   </li>
                 ))}

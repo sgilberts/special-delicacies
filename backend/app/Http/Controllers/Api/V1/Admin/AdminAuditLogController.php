@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\AdminAuditLog;
 use Carbon\Carbon;
@@ -10,6 +11,8 @@ use Illuminate\Http\Request;
 
 class AdminAuditLogController extends Controller
 {
+    use SortsListings;
+
     /**
      * Display paginated administrative audit logs.
      */
@@ -48,7 +51,13 @@ class AdminAuditLogController extends Controller
             $query->where('created_at', '<=', $to);
         }
 
-        $logs = $query->latest('created_at')->paginate($request->integer('per_page', 25));
+        // Newest first unless the operator asks for another whitelisted order.
+        $this->applySort($query, $request, [
+            'created_at' => 'created_at',
+            'action' => 'action',
+        ], 'created_at', 'desc');
+
+        $logs = $query->paginate($request->integer('per_page', 25));
 
         return response()->json([
             'success' => true,

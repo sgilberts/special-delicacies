@@ -5,6 +5,8 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { HistoryList, JobCard, SafetyFlags, StatusPill } from "@/components/production/ProductionUi";
 import {
   SOURCE_OPTIONS,
@@ -41,6 +43,7 @@ function apiMessage(error: unknown, fallback: string): string {
 export default function AdminPackagingPage() {
   const { user } = useAuth();
   const { success, error: toastError } = useToast();
+  const restaurantName = useRestaurantName();
 
   const permissions = user?.permissions ?? [];
   const canManage = hasAnyPermission(permissions, ["production.packaging.manage"], user?.roles);
@@ -225,10 +228,12 @@ export default function AdminPackagingPage() {
           </select>
         </label>
         <div className="flex items-end">
-          <button type="button" className={buttonClass} style={borderStyle} onClick={() => void loadQueue()}>
-            <RefreshCw aria-hidden className="h-4 w-4" />
-            Refresh
-          </button>
+          <Tooltip label="Reload the packaging queue">
+            <button type="button" className={buttonClass} style={borderStyle} onClick={() => void loadQueue()}>
+              <RefreshCw aria-hidden className="h-4 w-4" />
+              Refresh
+            </button>
+          </Tooltip>
         </div>
       </section>
 
@@ -388,10 +393,12 @@ export default function AdminPackagingPage() {
                   <Printer aria-hidden className="h-4 w-4" />
                   Print
                 </button>
-                <button type="button" className={`${buttonClass} border-black/20 text-black`} onClick={() => setLabelSheet([])}>
-                  <X aria-hidden className="h-4 w-4" />
-                  Close
-                </button>
+                <Tooltip label="Close the label sheet">
+                  <button type="button" className={`${buttonClass} border-black/20 text-black`} onClick={() => setLabelSheet([])}>
+                    <X aria-hidden className="h-4 w-4" />
+                    Close
+                  </button>
+                </Tooltip>
               </div>
             </div>
 
@@ -400,7 +407,7 @@ export default function AdminPackagingPage() {
                 <article key={label.label_code} className="break-inside-avoid rounded-xl border-2 border-black p-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-xs font-bold uppercase tracking-widest">{label.school_or_organisation ?? "Special Delicacies"}</p>
+                      <p className="text-xs font-bold uppercase tracking-widest">{label.school_or_organisation ?? restaurantName}</p>
                       <p className="text-[11px]">{formatDateOnly(label.delivery_date)}</p>
                     </div>
                     <p className="text-[11px] font-mono">{label.label_code}</p>

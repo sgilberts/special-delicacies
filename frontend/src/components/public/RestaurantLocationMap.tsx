@@ -1,5 +1,6 @@
 import { ExternalLink, MapPin } from "lucide-react";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 function safeHttpUrl(value?: string | null): string | null {
   if (!value) return null;
@@ -18,6 +19,7 @@ function safeHttpUrl(value?: string | null): string | null {
  */
 export default function RestaurantLocationMap() {
   const { content } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
 
   const latitude = Number(content.location_latitude);
   const longitude = Number(content.location_longitude);
@@ -79,7 +81,7 @@ export default function RestaurantLocationMap() {
       {embedSrc ? (
         <div className="aspect-[16/9] w-full bg-[var(--color-surface-secondary)]">
           <iframe
-            title={`Map showing ${content.restaurant_name || "Special Delicacies"}`}
+            title={`Map showing ${restaurantName}`}
             src={embedSrc}
             loading="lazy"
             referrerPolicy="no-referrer-when-downgrade"

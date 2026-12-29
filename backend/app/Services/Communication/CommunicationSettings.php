@@ -6,6 +6,7 @@ use App\Contracts\SmsOtpDelivery;
 use App\Models\Customer;
 use App\Models\RestaurantSetting;
 use App\Models\User;
+use App\Services\RestaurantBranding;
 use App\Services\Sms\ArkeselSmsOtpDelivery;
 use App\Services\Sms\HubtelSmsOtpDelivery;
 use App\Services\UnavailableSmsOtpDelivery;
@@ -37,7 +38,9 @@ class CommunicationSettings
         'smtp_encryption' => 'tls',
         'smtp_username' => '',
         'mail_from_address' => '',
-        'mail_from_name' => 'Special Delicacies',
+        // Blank by design: the From name then follows `restaurant_name`, so a
+        // renamed restaurant also renames its sender without a second setting.
+        'mail_from_name' => '',
         'arkesel_enabled' => 'false',
         'arkesel_sender_id' => '',
         'arkesel_sandbox' => 'false',
@@ -221,11 +224,39 @@ class CommunicationSettings
      */
     public function applyMailConfiguration(): void
     {
+        // The sender display name is branded even when SMTP is not configured
+        // here and the mailer comes from the environment: otherwise the From
+        // header would say "Laravel" while every template says the restaurant.
+        $this->applyBrandedFromName();
+
         if (! $this->smtpConfigured()) {
             return;
         }
 
         $this->applyMailConfigurationFrom([]);
+    }
+
+    /**
+     * The From display name follows the restaurant's saved name unless an
+     * administrator deliberately typed a different sender name.
+     */
+    public function applyBrandedFromName(): void
+    {
+        $configured = trim((string) $this->get('mail_from_name', ''));
+
+        if ($configured !== '') {
+            config(['mail.from.name' => $configured]);
+
+            return;
+        }
+
+        try {
+            $name = app(RestaurantBranding::class)->name();
+        } catch (Throwable) {
+            return;
+        }
+
+        config(['mail.from.name' => $name]);
     }
 
     /**
@@ -284,7 +315,7 @@ class CommunicationSettings
             'mail.mailers.smtp.require_tls' => $encryption === 'tls' && $port !== 465,
             'mail.mailers.smtp.timeout' => 15,
             'mail.from.address' => $fromAddress !== '' ? $fromAddress : config('mail.from.address'),
-            'mail.from.name' => $fromName !== '' ? $fromName : (RestaurantSetting::getValue('restaurant_name') ?: config('mail.from.name')),
+            'mail.from.name' => $fromName !== '' ? $fromName : app(RestaurantBranding::class)->name(),
         ]);
 
         if (app()->resolved('mail.manager')) {

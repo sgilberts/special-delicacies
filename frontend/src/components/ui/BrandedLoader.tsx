@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw, Utensils } from "lucide-react";
 import { assetUrl } from "@/lib/assetUrl";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { isInitialEntry } from "@/app/loader/initialEntry";
 
 export interface BrandedLoaderProps {
@@ -37,7 +38,7 @@ type LogoStatus = "idle" | "loading" | "ready" | "failed";
  */
 export default function BrandedLoader({
   logoUrl,
-  brandName = "Special Delicacies",
+  brandName: brandNameProp,
   caption = "Preparing your table…",
   variant = "full",
   slow = false,
@@ -45,6 +46,10 @@ export default function BrandedLoader({
   onRetry,
   retrying = false,
 }: BrandedLoaderProps) {
+  // The name comes from the restaurant record; the prop only lets a caller
+  // reuse the loader with an explicit brand, never a hard-coded one.
+  const restaurantName = useRestaurantName();
+  const brandName = brandNameProp ?? restaurantName;
   const resolvedLogo = assetUrl(logoUrl) ?? null;
   const [logoStatus, setLogoStatus] = useState<LogoStatus>("idle");
 
@@ -154,13 +159,14 @@ export function RouteLoading({ label = "Opening…" }: { label?: string }) {
  */
 export function RouteTransitionFallback() {
   const { content, resolved } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
 
   if (!isInitialEntry()) return <RouteLoading />;
 
   return (
     <BrandedLoader
       logoUrl={content.restaurant_logo}
-      brandName={content.restaurant_name}
+      brandName={restaurantName}
       brandingResolved={resolved}
     />
   );

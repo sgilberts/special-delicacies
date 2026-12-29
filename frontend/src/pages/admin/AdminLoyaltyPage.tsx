@@ -4,6 +4,9 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { can, CRM_PERMISSIONS, ENTRY_TYPE_LABELS, formatCrmDateTime, formatMoney, formatPoints } from "@/lib/crm";
 import type { LoyaltyAccountRow, LoyaltyEntry, LoyaltyRewardRow, LoyaltySettings } from "@/types/crm";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 type Tab = "programme" | "balances" | "rewards";
 
@@ -15,6 +18,7 @@ type Tab = "programme" | "balances" | "rewards";
  * because the reward catalogue has not been approved (L8).
  */
 export default function AdminLoyaltyPage() {
+  const restaurantName = useRestaurantName();
   const { user } = useAuth();
   const permissions = user?.permissions ?? [];
   const roles = user?.roles ?? [];
@@ -41,8 +45,8 @@ export default function AdminLoyaltyPage() {
   const [rewards, setRewards] = useState<LoyaltyRewardRow[]>([]);
 
   useEffect(() => {
-    document.title = "Loyalty | Special Delicacies Admin";
-  }, []);
+    document.title = `Loyalty | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const loadSettings = useCallback(async () => {
     if (!canView) return;
@@ -114,6 +118,67 @@ export default function AdminLoyaltyPage() {
       setLedgerState("error");
     }
   };
+
+  // The whole account list is loaded at once, so the shared table sorts and pages it.
+  const accountColumns: DataTableColumn<LoyaltyAccountRow>[] = [
+    {
+      key: "customer",
+      label: "Customer",
+      cardTitle: true,
+      sortValue: (account) => account.customer?.name ?? `Customer ${account.customer_id}`,
+      sortType: "text",
+      render: (account) => (
+        <>
+          <p className="font-semibold text-[var(--color-text)]">
+            {account.customer?.name ?? `Customer ${account.customer_id}`}
+          </p>
+          <p className="text-xs text-[var(--color-text-secondary)]">{account.customer?.phone}</p>
+        </>
+      ),
+    },
+    {
+      key: "points_balance",
+      label: "Balance",
+      sortValue: (account) => account.points_balance,
+      sortType: "number",
+      render: (account) => (
+        <span className="font-semibold text-[var(--color-text)]">{formatPoints(account.points_balance)}</span>
+      ),
+    },
+    {
+      key: "lifetime_earned",
+      label: "Earned",
+      sortValue: (account) => account.lifetime_earned,
+      sortType: "number",
+      render: (account) => <span className="text-xs text-[var(--color-text)]">{formatPoints(account.lifetime_earned)}</span>,
+    },
+    {
+      key: "lifetime_reversed",
+      label: "Reversed",
+      sortValue: (account) => account.lifetime_reversed,
+      sortType: "number",
+      render: (account) => <span className="text-xs text-[var(--color-text)]">{formatPoints(account.lifetime_reversed)}</span>,
+    },
+    {
+      key: "actions",
+      label: "Ledger",
+      align: "right",
+      cardActions: true,
+      render: (account) => (
+        <Tooltip label="View the points ledger for this customer">
+          <button
+            type="button"
+            disabled={!canLedger}
+            onClick={() => void openLedger(account)}
+            className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-40"
+            aria-label={`View the points ledger for ${account.customer?.name ?? `customer ${account.customer_id}`}`}
+          >
+            View ledger
+          </button>
+        </Tooltip>
+      ),
+    },
+  ];
 
   if (!canView) {
     return (
@@ -257,46 +322,14 @@ export default function AdminLoyaltyPage() {
               className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] py-2 pl-10 pr-4 text-sm text-[var(--color-text)]"
             />
           </div>
-          <div className="overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-            {accounts.length === 0 ? (
-              <p className="p-10 text-center text-sm text-[var(--color-text-secondary)]">No loyalty accounts to show yet.</p>
-            ) : (
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] bg-[var(--color-background)]/50 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                    <th scope="col" className="px-4 py-3">Customer</th>
-                    <th scope="col" className="px-4 py-3">Balance</th>
-                    <th scope="col" className="px-4 py-3">Earned</th>
-                    <th scope="col" className="px-4 py-3">Reversed</th>
-                    <th scope="col" className="px-4 py-3" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {accounts.map((account) => (
-                    <tr key={account.customer_id}>
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-[var(--color-text)]">{account.customer?.name ?? `Customer ${account.customer_id}`}</p>
-                        <p className="text-xs text-[var(--color-text-secondary)]">{account.customer?.phone}</p>
-                      </td>
-                      <td className="px-4 py-3 font-semibold text-[var(--color-text)]">{formatPoints(account.points_balance)}</td>
-                      <td className="px-4 py-3 text-xs text-[var(--color-text)]">{formatPoints(account.lifetime_earned)}</td>
-                      <td className="px-4 py-3 text-xs text-[var(--color-text)]">{formatPoints(account.lifetime_reversed)}</td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={!canLedger}
-                          onClick={() => void openLedger(account)}
-                          className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-40"
-                        >
-                          View ledger
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <DataTable
+            columns={accountColumns}
+            rows={accounts}
+            rowKey={(account) => account.customer_id}
+            caption={`${restaurantName} customer loyalty balances`}
+            emptyLabel={`No ${restaurantName} loyalty accounts to show yet.`}
+            defaultPageSize={10}
+          />
         </section>
       )}
 
@@ -332,7 +365,9 @@ export default function AdminLoyaltyPage() {
                 <h2 id="ledger-title" className="text-lg font-bold text-[var(--color-text)]">{ledgerFor.customer?.name ?? "Customer"} — points ledger</h2>
                 <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Append-only. A correction is a new entry, never an edit.</p>
               </div>
-              <button type="button" onClick={() => setLedgerFor(null)} aria-label="Close ledger" className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"><X size={20} /></button>
+              <Tooltip label="Close the points ledger">
+                <button type="button" onClick={() => setLedgerFor(null)} aria-label="Close the points ledger" className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"><X size={20} /></button>
+              </Tooltip>
             </div>
             <div className="max-h-[65vh] overflow-y-auto p-5">
               {ledgerState === "loading" && <p role="status" className="text-sm text-[var(--color-text-secondary)]">Loading ledger…</p>}

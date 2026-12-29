@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Fingerprint, KeyRound, LoaderCircle, Pencil, ShieldCheck, Smartphone, Trash2 } from "lucide-react";
 import { errorMessage, formatSecurityMoment, normalizeAuthenticatorCode } from "@/lib/twoFactor";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import Tooltip from "@/components/ui/Tooltip";
 import {
   buildPasskeyReauthentication,
   passkeyFieldErrors,
@@ -31,6 +33,7 @@ type Props = { accountType: PasskeyAccountType };
  * account password and, when the account has one, the existing second factor.
  */
 export default function PasskeySecurityPanel({ accountType }: Props) {
+  const restaurantName = useRestaurantName();
   const client = passkeyClient(accountType);
   const base = passkeyBase(accountType);
   const supported = passkeysSupported();
@@ -201,7 +204,7 @@ export default function PasskeySecurityPanel({ accountType }: Props) {
           </h3>
           <p className="sd-body mt-1 text-[var(--color-text-secondary)]">
             Sign in with the fingerprint, face or screen lock on your own device — no password to type.
-            Your biometric data stays on the device; Special Delicacies stores only the public key of each passkey.
+            Your biometric data stays on the device; {restaurantName} stores only the public key of each passkey.
           </p>
         </div>
         <span className={active.length > 0 ? "sd-status sd-status--completed" : "sd-status"}>
@@ -259,30 +262,34 @@ export default function PasskeySecurityPanel({ accountType }: Props) {
 
                 {passkey.status === "active" && (
                   <div className="flex shrink-0 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenaming(passkey.id);
-                        setRenameValue(passkey.label);
-                        setPassword("");
-                        setCode("");
-                        setFieldErrors({});
-                        setError("");
-                        setNotice("");
-                      }}
-                      className="sd-btn sd-btn--ghost sd-btn--sm"
-                      aria-label={`Rename ${passkey.label}`}
-                    >
-                      <Pencil size={14} aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setRemoving(passkey.id); setPassword(""); setCode(""); setError(""); }}
-                      className="sd-btn sd-btn--ghost sd-btn--sm text-[var(--color-danger)]"
-                      aria-label={`Remove ${passkey.label}`}
-                    >
-                      <Trash2 size={14} aria-hidden="true" />
-                    </button>
+                    <Tooltip label={`Rename ${passkey.label}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRenaming(passkey.id);
+                          setRenameValue(passkey.label);
+                          setPassword("");
+                          setCode("");
+                          setFieldErrors({});
+                          setError("");
+                          setNotice("");
+                        }}
+                        className="sd-btn sd-btn--ghost sd-btn--sm"
+                        aria-label={`Rename ${passkey.label}`}
+                      >
+                        <Pencil size={14} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
+                    <Tooltip label={`Remove ${passkey.label}`}>
+                      <button
+                        type="button"
+                        onClick={() => { setRemoving(passkey.id); setPassword(""); setCode(""); setError(""); }}
+                        className="sd-btn sd-btn--ghost sd-btn--sm text-[var(--color-danger)]"
+                        aria-label={`Remove ${passkey.label}`}
+                      >
+                        <Trash2 size={14} aria-hidden="true" />
+                      </button>
+                    </Tooltip>
                   </div>
                 )}
               </div>
@@ -414,7 +421,7 @@ export default function PasskeySecurityPanel({ accountType }: Props) {
             </p>
             <ul className="mt-2 list-disc space-y-1 pl-5">
               <li>Your device verifies your fingerprint, face or screen lock locally.</li>
-              <li>Only the public key is sent to Special Delicacies — never a fingerprint or face image.</li>
+              <li>Only the public key is sent to {restaurantName} — never a fingerprint or face image.</li>
               <li>Add one passkey per device, and remove a lost device here immediately.</li>
             </ul>
           </div>

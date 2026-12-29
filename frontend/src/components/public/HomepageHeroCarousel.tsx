@@ -6,6 +6,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { WebsiteGalleryItem } from "@/types/api";
 import { assetUrl } from "@/lib/assetUrl";
 import { SD_EASE_OUT, SD_SPRING } from "@/components/ui/MotionPrimitives";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import Tooltip from "@/components/ui/Tooltip";
 
 type Props = {
   slides: WebsiteGalleryItem[];
@@ -15,6 +17,7 @@ type Props = {
 };
 
 export default function HomepageHeroCarousel({ slides, title, subtitle, announcement }: Props) {
+  const restaurantName = useRestaurantName();
   const activeSlides = useMemo(
     () => slides.filter((slide) => slide.image_url && slide.is_published !== false && slide.hero_active !== false),
     [slides],
@@ -119,7 +122,7 @@ export default function HomepageHeroCarousel({ slides, title, subtitle, announce
           <motion.img
             key={current.id}
             src={assetUrl(current.image_url ?? null) ?? "/images/hero-jollof.jpg"}
-            alt={current.title || "Special Delicacies signature dish"}
+            alt={current.title || `${restaurantName} signature dish`}
             fetchPriority={index === 0 ? "high" : "low"}
             loading="eager"
             decoding="async"
@@ -134,7 +137,7 @@ export default function HomepageHeroCarousel({ slides, title, subtitle, announce
         ) : (
           <img
             src="/images/hero-jollof.jpg"
-            alt="Special Delicacies signature Jollof dish"
+            alt={`${restaurantName} signature Jollof dish`}
             className="absolute inset-0 z-0 h-full w-full object-cover opacity-95"
           />
         )}
@@ -211,38 +214,43 @@ export default function HomepageHeroCarousel({ slides, title, subtitle, announce
 
       {activeSlides.length > 1 && (
         <>
-          <button
-            type="button"
-            aria-label="Previous featured image"
-            onClick={() => move(-1)}
-            className="hidden sm:grid absolute left-5 top-1/2 z-20 h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/35 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/60"
-          >
-            <ChevronLeft aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label="Next featured image"
-            onClick={() => move(1)}
-            className="hidden sm:grid absolute right-5 top-1/2 z-20 h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/35 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/60"
-          >
-            <ChevronRight aria-hidden="true" />
-          </button>
+          <Tooltip label="Show previous featured image">
+            <button
+              type="button"
+              aria-label="Previous featured image"
+              onClick={() => move(-1)}
+              className="hidden sm:grid absolute left-5 top-1/2 z-20 h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/35 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/60"
+            >
+              <ChevronLeft aria-hidden="true" />
+            </button>
+          </Tooltip>
+          <Tooltip label="Show next featured image">
+            <button
+              type="button"
+              aria-label="Next featured image"
+              onClick={() => move(1)}
+              className="hidden sm:grid absolute right-5 top-1/2 z-20 h-11 w-11 -translate-y-1/2 place-items-center rounded-full border border-white/35 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/60"
+            >
+              <ChevronRight aria-hidden="true" />
+            </button>
+          </Tooltip>
           <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 gap-2" role="group" aria-label="Choose featured image">
             {activeSlides.map((slide, slideIndex) => (
-              <button
-                key={slide.id}
-                type="button"
-                aria-label={`Show image ${slideIndex + 1} of ${activeSlides.length}`}
-                aria-current={slideIndex === index ? "true" : undefined}
-                onClick={() => {
-                  setIndex(slideIndex);
-                  setManualPaused(true);
-                  window.setTimeout(() => setManualPaused(false), 5000);
-                }}
-                className={`h-2.5 rounded-full transition-all ${
-                  slideIndex === index ? "w-8 bg-[#F5A623]" : "w-2.5 bg-white/45 hover:bg-white/80"
-                }`}
-              />
+              <Tooltip key={slide.id} label={`Show image ${slideIndex + 1} of ${activeSlides.length}`}>
+                <button
+                  type="button"
+                  aria-label={`Show image ${slideIndex + 1} of ${activeSlides.length}`}
+                  aria-current={slideIndex === index ? "true" : undefined}
+                  onClick={() => {
+                    setIndex(slideIndex);
+                    setManualPaused(true);
+                    window.setTimeout(() => setManualPaused(false), 5000);
+                  }}
+                  className={`h-2.5 rounded-full transition-all ${
+                    slideIndex === index ? "w-8 bg-[#F5A623]" : "w-2.5 bg-white/45 hover:bg-white/80"
+                  }`}
+                />
+              </Tooltip>
             ))}
           </div>
         </>

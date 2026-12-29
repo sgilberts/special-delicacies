@@ -3,6 +3,8 @@ import { AlertCircle, CheckCircle, LoaderCircle, Mail, MessageSquare, RefreshCw,
 import api from "@/lib/api";
 import type { ApiResponse } from "@/types/api";
 import PasswordInput from "@/components/ui/PasswordInput";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 interface CommunicationSettings {
   recovery_mode: "email" | "sms" | "both" | "auto";
@@ -59,7 +61,7 @@ const emptySettings: CommunicationSettings = {
   smtp_username: "",
   smtp_password_configured: false,
   mail_from_address: "",
-  mail_from_name: "Special Delicacies",
+  mail_from_name: "",
   arkesel_enabled: false,
   arkesel_api_key_configured: false,
   arkesel_sender_id: "",
@@ -88,6 +90,7 @@ const statusStyles: Record<string, string> = {
 };
 
 export default function CommunicationSettingsManagement() {
+  const restaurantName = useRestaurantName();
   const [settings, setSettings] = useState<CommunicationSettings>(emptySettings);
   const [deliveries, setDeliveries] = useState<DeliveryRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -108,7 +111,9 @@ export default function CommunicationSettingsManagement() {
     try {
       const response = await api.get<ApiResponse<SettingsIndex>>("/admin/communication-settings");
       if (response.data.success && response.data.data) {
-        setSettings({ ...emptySettings, ...response.data.data.settings });
+        // The sender name falls back to the live restaurant record, never a hard-coded brand.
+        const loaded = response.data.data.settings;
+        setSettings({ ...emptySettings, ...loaded, mail_from_name: loaded.mail_from_name || restaurantName });
         setDeliveries(response.data.data.deliveries ?? []);
       }
       setError(null);
@@ -117,7 +122,7 @@ export default function CommunicationSettingsManagement() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [restaurantName]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -152,7 +157,8 @@ export default function CommunicationSettingsManagement() {
 
       const response = await api.put<ApiResponse<{ settings: CommunicationSettings }>>("/admin/communication-settings", payload);
       if (response.data.success) {
-        setSettings({ ...emptySettings, ...response.data.data.settings });
+        const saved = response.data.data.settings;
+        setSettings({ ...emptySettings, ...saved, mail_from_name: saved.mail_from_name || restaurantName });
         setSmtpPassword(""); setArkeselKey(""); setHubtelClientId(""); setHubtelClientSecret("");
         setNotice(response.data.message ?? "Communication settings saved.");
         void load();
@@ -235,14 +241,17 @@ export default function CommunicationSettingsManagement() {
             Configure the real email and SMS channels used to deliver password-recovery codes.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] rounded-xl text-[var(--color-text-secondary)] self-start sm:self-auto"
-          title="Refresh delivery settings"
-        >
-          <RefreshCw size={16} />
-        </button>
+        <Tooltip label="Refresh delivery settings">
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] rounded-xl text-[var(--color-text-secondary)] self-start sm:self-auto"
+            aria-label="Refresh delivery settings"
+            title="Refresh delivery settings"
+          >
+            <RefreshCw size={16} />
+          </button>
+        </Tooltip>
       </div>
 
       {notice && (

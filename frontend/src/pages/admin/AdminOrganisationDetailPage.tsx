@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Building2, GraduationCap, Mail, MapPin, Phone, ShieldCheck, Users } from "lucide-react";
+import { ArrowLeft, Building2, GraduationCap, Mail, MapPin, Phone, Users } from "lucide-react";
 import api from "@/lib/api";
 import { LoadingState, PageHeader, Panel, StatusPill } from "@/components/inventory/InventoryUi";
 import { formatDateTime } from "@/lib/intelligence";
 import { statusTone } from "@/lib/notifications";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 /**
  * Read-only staff destination for an organisation notification.
@@ -59,14 +61,15 @@ function Fact({ label, value }: { label: string; value: string }) {
 }
 
 export default function AdminOrganisationDetailPage() {
+  const restaurantName = useRestaurantName();
   const { organisationId } = useParams();
   const [organisation, setOrganisation] = useState<OrganisationDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Organisation | Special Delicacies Admin";
-  }, []);
+    document.title = `Organisation | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   useEffect(() => {
     let active = true;
@@ -141,6 +144,39 @@ export default function AdminOrganisationDetailPage() {
   }
 
   const TypeIcon = organisation.type === "school" ? GraduationCap : Building2;
+
+  // Every member is loaded with the organisation, so the shared table sorts and pages them.
+  const memberColumns: DataTableColumn<OrganisationMember>[] = [
+    {
+      key: "member",
+      label: "Member",
+      cardTitle: true,
+      sortValue: (member) => member.name ?? "",
+      sortType: "text",
+      render: (member) => member.name || "Unknown member",
+    },
+    {
+      key: "role",
+      label: "Role",
+      sortValue: (member) => member.role,
+      sortType: "text",
+      render: (member) => humanise(member.role),
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (member) => member.status,
+      sortType: "status",
+      render: (member) => <StatusPill label={humanise(member.status)} tone={statusTone(member.status)} />,
+    },
+    {
+      key: "joined",
+      label: "Joined",
+      sortValue: (member) => member.joined_at,
+      sortType: "date",
+      render: (member) => formatDateTime(member.joined_at),
+    },
+  ];
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
@@ -219,40 +255,16 @@ export default function AdminOrganisationDetailPage() {
           </p>
         </div>
 
-        {organisation.members.length > 0 ? (
-          <div className="sd-table-wrap mt-3">
-            <table className="sd-table">
-              <thead>
-                <tr>
-                  <th>Member</th>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th>Joined</th>
-                </tr>
-              </thead>
-              <tbody>
-                {organisation.members.map((member) => (
-                  <tr key={member.id}>
-                    <td data-card-title>{member.name || "Unknown member"}</td>
-                    <td data-label="Role">{humanise(member.role)}</td>
-                    <td data-label="Status">
-                      <StatusPill label={humanise(member.status)} tone={statusTone(member.status)} />
-                    </td>
-                    <td data-label="Joined">{formatDateTime(member.joined_at)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <div className="mt-3 flex items-start gap-2 rounded-xl border border-dashed border-[var(--color-border)] p-4 text-xs text-[var(--color-text-secondary)]">
-            <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>
-              Individual member records are shown only to staff who may already read customer records. The membership
-              count above is always available.
-            </span>
-          </div>
-        )}
+        <div className="mt-3">
+          <DataTable
+            columns={memberColumns}
+            rows={organisation.members}
+            rowKey={(member) => member.id}
+            caption={`${restaurantName} organisation membership`}
+            emptyLabel={`Individual ${restaurantName} member records are shown only to staff who may already read customer records. The membership count above is always available.`}
+            defaultPageSize={10}
+          />
+        </div>
       </Panel>
     </div>
   );

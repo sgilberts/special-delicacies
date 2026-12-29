@@ -7,6 +7,7 @@ import TwoFactorEnrollmentPanel from "@/components/auth/TwoFactorEnrollmentPanel
 import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import { useAuth } from "@/app/providers/useAuth";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import type { AuthUser } from "@/types/api";
 import type { TwoFactorChallenge } from "@/lib/twoFactor";
 
@@ -19,6 +20,7 @@ type TwoFactorLocationState = {
 export default function AdminTwoFactorPage() {
   const { login } = useAuth();
   const { content } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
   const reduce = useReducedMotion();
   const navigate = useNavigate();
   const location = useLocation();
@@ -41,7 +43,7 @@ export default function AdminTwoFactorPage() {
     <AuthShell
       backTo="/"
       backLabel="Public site"
-      brandName={content.restaurant_name || "Special Delicacies"}
+      brandName={restaurantName}
       brandLogo={content.restaurant_logo}
     >
       <MotionPage className="relative flex min-h-[calc(100vh-64px)] items-center justify-center px-4 py-10 text-[var(--color-text)]">
@@ -52,7 +54,7 @@ export default function AdminTwoFactorPage() {
             </div>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">
-                {content.restaurant_name}
+                {restaurantName}
               </p>
               <h1 className="font-display text-2xl font-extrabold tracking-tight">
                 {mode === "enrollment" ? "Set up two-factor authentication" : "Two-step verification"}

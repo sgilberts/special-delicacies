@@ -20,8 +20,10 @@ import {
 import api, { cachedGet } from "@/lib/api";
 import { useToast } from "@/components/ui/useToast";
 import type { TableQrCode, PaginationMeta, QrGenerateResult } from "@/types/api";
-import LoadingSpinner from "@/components/public/LoadingSpinner";
-import ErrorState from "@/components/public/ErrorState";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 
 function formatDate(str?: string | null) {
   if (!str) return "—";
@@ -35,6 +37,7 @@ function formatDate(str?: string | null) {
 }
 
 export default function AdminQrCodesPage() {
+  const restaurantName = useRestaurantName();
   const { success, error: toastError } = useToast();
   const [searchParams] = useSearchParams();
   const tableParam = searchParams.get("table");
@@ -48,6 +51,7 @@ export default function AdminQrCodesPage() {
   const [search, setSearch] = useState(tableParam || "");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "revoked">("all");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
 
   // Action states
   const [regeneratingItem, setRegeneratingItem] = useState<TableQrCode | null>(null);
@@ -67,7 +71,7 @@ export default function AdminQrCodesPage() {
     setLoading(true);
     setError(null);
     try {
-      const params: Record<string, string | number> = { page };
+      const params: Record<string, string | number> = { page, per_page: pageSize };
       if (search) params.search = search;
       if (statusFilter !== "all") {
         params.is_active = statusFilter === "active" ? 1 : 0;
@@ -86,12 +90,12 @@ export default function AdminQrCodesPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, statusFilter]);
+  }, [page, pageSize, search, statusFilter]);
 
   useEffect(() => {
-    document.title = "QR Codes | Special Delicacies Admin";
+    document.title = `QR Codes | ${restaurantName} Admin`;
     fetchQrCodes();
-  }, [fetchQrCodes]);
+  }, [fetchQrCodes, restaurantName]);
 
   useEffect(() => {
     setPage(1);
@@ -179,6 +183,127 @@ export default function AdminQrCodesPage() {
   const handlePrint = () => {
     window.print();
   };
+
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
+
+  const openPreview = (item: TableQrCode) => {
+    setPreviewModal({
+      tableNumber: item.table?.table_number || String(item.restaurant_table_id),
+      qrRecord: item,
+      qrUrl: item.qr_url || undefined,
+    });
+  };
+
+  // The API paginates and orders the records, so no header claims a sort it cannot do.
+  const columns: DataTableColumn<TableQrCode>[] = [
+    {
+      key: "table",
+      label: "Table #",
+      cardTitle: true,
+      render: (item) => (
+        <span className="font-bold text-[var(--color-text)]">
+          {item.table?.table_number ? `Table ${item.table.table_number}` : `Table #${item.restaurant_table_id}`}
+        </span>
+      ),
+    },
+    {
+      key: "capacity",
+      label: "Capacity",
+      hideBelow: "md",
+      render: (item) => (
+        <span className="text-[var(--color-text-secondary)]">
+          {item.table?.capacity ? `${item.table.capacity} seats` : "—"}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "QR Status",
+      render: (item) => (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
+            item.is_active
+              ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300"
+              : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300"
+          }`}
+        >
+          {item.is_active ? <CheckCircle className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
+          {item.is_active ? "Active" : "Revoked"}
+        </span>
+      ),
+    },
+    {
+      key: "generated_at",
+      label: "Generated At",
+      render: (item) => <span className="text-xs text-[var(--color-text-secondary)]">{formatDate(item.created_at)}</span>,
+    },
+    {
+      key: "revoked_at",
+      label: "Revoked At",
+      hideBelow: "lg",
+      render: (item) => <span className="text-xs text-[var(--color-text-secondary)]">{formatDate(item.revoked_at)}</span>,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (item) => (
+        <div className="flex items-center justify-end gap-1.5">
+          <Tooltip label="View this table's QR code details">
+            <button
+              type="button"
+              onClick={() => openPreview(item)}
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-secondary)] hover:text-[var(--color-text)]"
+              aria-label={`View the QR code details for table ${item.table?.table_number ?? item.restaurant_table_id}`}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              View
+            </button>
+          </Tooltip>
+          <Tooltip label="Regenerate this table's QR code">
+            <button
+              type="button"
+              onClick={() => setRegeneratingItem(item)}
+              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--brand-gold)] transition-colors hover:bg-[var(--color-surface-secondary)]"
+              aria-label={`Regenerate the QR code for table ${item.table?.table_number ?? item.restaurant_table_id}`}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Regenerate
+            </button>
+          </Tooltip>
+          {item.is_active && (
+            <Tooltip label="Revoke this table's QR code">
+              <button
+                type="button"
+                onClick={() => setRevokingItem(item)}
+                className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--color-danger)] transition-colors hover:bg-red-50/10"
+                aria-label={`Revoke the QR code for table ${item.table?.table_number ?? item.restaurant_table_id}`}
+              >
+                <Ban className="h-3.5 w-3.5" />
+                Revoke
+              </button>
+            </Tooltip>
+          )}
+          {!item.is_active && (
+            <Tooltip label="Delete this revoked QR record">
+              <button
+                type="button"
+                onClick={() => setDeletingItem(item)}
+                className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[var(--color-danger)] hover:bg-[var(--color-surface-secondary)]"
+                aria-label={`Delete the revoked QR record for table ${item.table?.table_number ?? item.restaurant_table_id}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Delete
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -282,235 +407,43 @@ export default function AdminQrCodesPage() {
           <option value="active">Active Only</option>
           <option value="revoked">Revoked Only</option>
         </select>
-        <button
-          type="button"
-          onClick={fetchQrCodes}
-          className="p-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
-          title="Refresh"
-        >
-          <RefreshCw className="w-4 h-4" />
-        </button>
+        <Tooltip label="Refresh the QR code list">
+          <button
+            type="button"
+            onClick={fetchQrCodes}
+            className="p-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
+            aria-label="Refresh the QR code list"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+        </Tooltip>
       </div>
 
-      {/* Content State */}
-      {loading && qrCodes.length === 0 ? (
-        <div className="flex items-center justify-center min-h-[300px]">
-          <LoadingSpinner />
-        </div>
-      ) : error && qrCodes.length === 0 ? (
-        <ErrorState message={error} onRetry={fetchQrCodes} />
-      ) : qrCodes.length === 0 ? (
-        <div className="text-center py-16 border border-dashed border-[var(--color-border)] rounded-xl bg-[var(--color-surface)]">
-          <QrCode className="w-12 h-12 mx-auto mb-3 text-[var(--color-text-secondary)]" />
-          <p className="text-lg font-bold text-[var(--color-text)]">No QR codes found</p>
-          <p className="text-sm text-[var(--color-text-secondary)] mb-4">
-            {search || statusFilter !== "all"
-              ? "Try adjusting your search criteria."
-              : "Generate QR codes for tables from the Tables management page."}
-          </p>
-          <Link
-            to="/admin/tables"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold text-white transition-opacity hover:opacity-90"
-            style={{ background: "var(--color-accent)" }}
-          >
-            Go to Tables
-          </Link>
-        </div>
-      ) : (
-        <>
-          {/* Desktop Table View */}
-          <div className="hidden sm:block overflow-x-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-            <table className="w-full text-sm">
-              <thead className="border-b border-[var(--color-border)] bg-[var(--color-surface-secondary)]/40">
-                <tr>
-                  {["Table #", "Capacity", "QR Status", "Generated At", "Revoked At", "Actions"].map((h) => (
-                    <th
-                      key={h}
-                      className="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]"
-                    >
-                      {h}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {qrCodes.map((item) => (
-                  <tr key={item.id} className="hover:bg-[var(--color-surface-secondary)]/30 transition-colors">
-                    <td className="px-4 py-3 font-bold text-[var(--color-text)]">
-                      {item.table?.table_number ? `Table ${item.table.table_number}` : `Table #${item.restaurant_table_id}`}
-                    </td>
-                    <td className="px-4 py-3 text-[var(--color-text-secondary)]">
-                      {item.table?.capacity ? `${item.table.capacity} seats` : "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                          item.is_active
-                            ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300"
-                            : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300"
-                        }`}
-                      >
-                        {item.is_active ? <CheckCircle className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
-                        {item.is_active ? "Active" : "Revoked"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[var(--color-text-secondary)]">
-                      {formatDate(item.created_at)}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[var(--color-text-secondary)]">
-                      {formatDate(item.revoked_at)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setPreviewModal({
-                              tableNumber: item.table?.table_number || String(item.restaurant_table_id),
-                              qrRecord: item,
-                              qrUrl: item.qr_url || undefined,
-                            })
-                          }
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
-                          title="View Details"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          View
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRegeneratingItem(item)}
-                          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--brand-gold)] hover:bg-[var(--color-surface-secondary)] transition-colors"
-                          title="Regenerate QR Code"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          Regenerate
-                        </button>
-                        {item.is_active && (
-                          <button
-                            type="button"
-                            onClick={() => setRevokingItem(item)}
-                            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-danger)] hover:bg-red-50/10 transition-colors"
-                            title="Revoke QR Code"
-                          >
-                            <Ban className="w-3.5 h-3.5" />
-                            Revoke
-                          </button>
-                        )}
-                        {!item.is_active && (
-                          <button type="button" onClick={() => setDeletingItem(item)} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-[var(--color-danger)] hover:bg-[var(--color-surface-secondary)]" title="Delete revoked record">
-                            <Trash2 className="w-3.5 h-3.5" /> Delete
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Cards */}
-          <div className="sm:hidden space-y-3">
-            {qrCodes.map((item) => (
-              <div
-                key={item.id}
-                className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 space-y-3"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-bold text-[var(--color-text)]">
-                      {item.table?.table_number ? `Table ${item.table.table_number}` : `Table #${item.restaurant_table_id}`}
-                    </p>
-                    <p className="text-xs text-[var(--color-text-secondary)]">
-                      Capacity: {item.table?.capacity || "—"} seats
-                    </p>
-                  </div>
-                  <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-bold ${
-                      item.is_active
-                        ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300"
-                        : "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300"
-                    }`}
-                  >
-                    {item.is_active ? "Active" : "Revoked"}
-                  </span>
-                </div>
-
-                <div className="text-xs text-[var(--color-text-secondary)] space-y-1">
-                  <p>Generated: {formatDate(item.created_at)}</p>
-                  {item.revoked_at && <p className="text-red-500">Revoked: {formatDate(item.revoked_at)}</p>}
-                </div>
-
-                <div className="flex items-center gap-2 pt-2 border-t border-[var(--color-border)]">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setPreviewModal({
-                        tableNumber: item.table?.table_number || String(item.restaurant_table_id),
-                        qrRecord: item,
-                        qrUrl: item.qr_url || undefined,
-                      })
-                    }
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]"
-                  >
-                    <Eye className="w-3.5 h-3.5" /> View
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRegeneratingItem(item)}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold text-[var(--brand-gold)] border border-[var(--color-border)] hover:bg-[var(--color-surface-secondary)]"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" /> Regenerate
-                  </button>
-                  {item.is_active && (
-                    <button
-                      type="button"
-                      onClick={() => setRevokingItem(item)}
-                      className="p-2 rounded-lg text-xs font-semibold text-[var(--color-danger)] border border-[var(--color-border)] hover:bg-red-50/10"
-                      title="Revoke"
-                    >
-                      <Ban className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                  {!item.is_active && (
-                    <button type="button" onClick={() => setDeletingItem(item)} className="p-2 rounded-lg text-[var(--color-danger)] border border-[var(--color-border)] hover:bg-[var(--color-surface-secondary)]" title="Delete revoked record">
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-
-          {/* Pagination */}
-          {meta.last_page > 1 && (
-            <div className="flex items-center justify-between gap-2 pt-2">
-              <span className="text-xs text-[var(--color-text-secondary)]">
-                Page {meta.current_page} of {meta.last_page} ({meta.total} total)
-              </span>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  disabled={page <= 1}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-semibold disabled:opacity-40 hover:bg-[var(--color-surface-secondary)] transition-colors"
-                >
-                  Previous
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPage((p) => Math.min(meta.last_page, p + 1))}
-                  disabled={page >= meta.last_page}
-                  className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] text-sm font-semibold disabled:opacity-40 hover:bg-[var(--color-surface-secondary)] transition-colors"
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
-        </>
-      )}
+      {/* QR code register — the API paginates, so no header claims a sort it cannot do */}
+      <DataTable
+        columns={columns}
+        rows={qrCodes}
+        rowKey={(item) => item.id}
+        caption={`${restaurantName} table QR codes`}
+        loading={loading}
+        error={error ?? ""}
+        emptyLabel={
+          search || statusFilter !== "all"
+            ? `No ${restaurantName} QR codes match this search. Try adjusting your search criteria.`
+            : `No ${restaurantName} QR codes found. Generate QR codes for tables from the Tables management page.`
+        }
+        server={{
+          page,
+          pageCount: meta.last_page,
+          total: meta.total,
+          pageSize,
+          sort: null,
+          onPage: setPage,
+          onPageSizeChange: handlePageSizeChange,
+          onSort: () => undefined,
+          busy: loading,
+        }}
+      />
 
       {/* ── Regenerate Confirmation Modal ── */}
       {regeneratingItem && (
@@ -618,7 +551,7 @@ export default function AdminQrCodesPage() {
               <div id="print-qr-card" className="flex flex-col items-center text-center p-4 rounded-xl bg-[var(--color-surface-secondary)]/50 border border-[var(--color-border)]">
                 <div className="mb-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-accent)]">
-                    Special Delicacies
+                    {restaurantName}
                   </span>
                   <h3 className="text-xl font-extrabold text-[var(--color-text)]">
                     Table {previewModal.tableNumber}
@@ -631,7 +564,7 @@ export default function AdminQrCodesPage() {
                     src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
                       previewModal.qrUrl
                     )}`}
-                    alt={`QR Code for Table ${previewModal.tableNumber}`}
+                    alt={`${restaurantName} QR code for table ${previewModal.tableNumber}`}
                     width={220}
                     height={220}
                     className="block"
@@ -639,7 +572,7 @@ export default function AdminQrCodesPage() {
                 </div>
 
                 <p className="text-xs text-[var(--color-text-secondary)] mt-2">
-                  Scan this QR code to view menu & place your order
+                  Scan this QR code to view the {restaurantName} menu and place your order
                 </p>
                 <p className="text-[10px] font-mono text-[var(--color-text-secondary)] mt-1 truncate max-w-xs select-all">
                   {previewModal.qrUrl}
@@ -647,27 +580,33 @@ export default function AdminQrCodesPage() {
 
                 {/* Action buttons (hidden on print) */}
                 <div className="flex gap-2 w-full mt-4 print:hidden">
-                  <a
-                    href={`https://api.qrserver.com/v1/create-qr-code/?size=400x400&format=png&data=${encodeURIComponent(
-                      previewModal.qrUrl
-                    )}`}
-                    download={`qr-table-${previewModal.tableNumber}.png`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold text-white transition-opacity hover:opacity-90"
-                    style={{ background: "var(--color-accent)" }}
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Download PNG
-                  </a>
-                  <button
-                    type="button"
-                    onClick={handlePrint}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-surface)] transition-colors"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    Print
-                  </button>
+                  <Tooltip label="Download this QR code as a PNG image">
+                    <a
+                      href={`https://api.qrserver.com/v1/create-qr-code/?size=400x400&format=png&data=${encodeURIComponent(
+                        previewModal.qrUrl
+                      )}`}
+                      download={`qr-table-${previewModal.tableNumber}.png`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold text-white transition-opacity hover:opacity-90"
+                      style={{ background: "var(--color-accent)" }}
+                      aria-label={`Download the QR code for table ${previewModal.tableNumber} as a PNG image`}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Download PNG
+                    </a>
+                  </Tooltip>
+                  <Tooltip label="Print this QR code">
+                    <button
+                      type="button"
+                      onClick={handlePrint}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs font-bold border border-[var(--color-border)] text-[var(--color-text)] hover:bg-[var(--color-surface)] transition-colors"
+                      aria-label={`Print the QR code for table ${previewModal.tableNumber}`}
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      Print
+                    </button>
+                  </Tooltip>
                 </div>
               </div>
             ) : (
@@ -755,13 +694,16 @@ function ModalWrapper({
       >
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-extrabold text-[var(--color-text)]">{title}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)] transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <Tooltip label="Close this dialog">
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-secondary)] transition-colors"
+              aria-label="Close this dialog"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </Tooltip>
         </div>
         {children}
       </div>

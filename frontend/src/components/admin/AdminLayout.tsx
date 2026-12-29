@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { Fragment, useState, useEffect, useCallback } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   ChefHat,
@@ -14,8 +14,10 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import ThemeToggle from "@/components/public/ThemeToggle";
+import Tooltip, { TooltipHint } from "@/components/ui/Tooltip";
 import type { AuthUser, PublicContentResponse } from "@/types/api";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { assetUrl } from "@/lib/assetUrl";
 import { preloadAuthorisedRoutes, preloadDestination } from "@/lib/routePreload";
 import { getSpiceTileAccent } from "@/lib/hospitality";
@@ -31,6 +33,7 @@ const COLLAPSE_KEY = "sd_admin_sidebar_collapsed";
 export default function AdminLayout() {
   const { user } = useAuth();
   const { content } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
   const location = useLocation();
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -77,7 +80,6 @@ export default function AdminLayout() {
 
   const sidebarWidth = collapsed ? 72 : 264;
   const sections = getNavSections(user);
-  const brandName = content.restaurant_name || "Special Delicacies";
 
   // Top mobile primary tabs derived cleanly from permitted links
   const allPermittedLinks = sections.flatMap((section) => section.items);
@@ -127,16 +129,18 @@ export default function AdminLayout() {
                 <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[var(--color-accent)]">
                   Staff Workspace
                 </p>
-                <p className="font-display text-base font-extrabold">{brandName} Modules</p>
+                <p className="font-display text-base font-extrabold">{restaurantName} Modules</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                className="grid h-10 w-10 place-items-center rounded-full bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
-                aria-label="Close modules sheet"
-              >
-                <X size={18} />
-              </button>
+              <Tooltip label="Close the modules sheet">
+                <button
+                  type="button"
+                  onClick={() => setMobileOpen(false)}
+                  className="grid h-10 w-10 place-items-center rounded-full bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]"
+                  aria-label="Close modules sheet"
+                >
+                  <X size={18} />
+                </button>
+              </Tooltip>
             </div>
             <div className="flex-1 overflow-y-auto p-4 space-y-5">
               {sections.map((section, sIdx) => (
@@ -185,20 +189,22 @@ export default function AdminLayout() {
           className="sticky top-0 z-30 h-[60px] lg:h-16 flex items-center gap-3 px-4 border-b border-[var(--color-border)] backdrop-blur-md flex-shrink-0"
           style={{ background: "color-mix(in srgb, var(--color-surface) 90%, transparent)" }}
         >
-          <button
-            type="button"
-            onClick={() => {
-              if (window.innerWidth >= 1024) {
-                toggleCollapse();
-              } else {
-                setMobileOpen(true);
-              }
-            }}
-            className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors min-h-[42px] min-w-[42px] flex items-center justify-center"
-            aria-label="Toggle navigation"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
+          <Tooltip label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+            <button
+              type="button"
+              onClick={() => {
+                if (window.innerWidth >= 1024) {
+                  toggleCollapse();
+                } else {
+                  setMobileOpen(true);
+                }
+              }}
+              className="p-2 rounded-xl text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors min-h-[42px] min-w-[42px] flex items-center justify-center"
+              aria-label="Toggle navigation"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+          </Tooltip>
 
           <div className="flex-1 min-w-0 flex items-center gap-2.5">
             {content.restaurant_logo ? (
@@ -217,7 +223,7 @@ export default function AdminLayout() {
             )}
             <div className="min-w-0">
               <span className="font-display block text-sm font-extrabold truncate text-[var(--color-text)]">
-                {brandName} Operations
+                {restaurantName} Operations
               </span>
               <span className="hidden sm:block text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
                 Staff &amp; Management Console
@@ -226,29 +232,37 @@ export default function AdminLayout() {
           </div>
 
           <div className="flex items-center gap-2">
-            <AdminNotificationBell />
-            <ThemeToggle />
-            <button
-              type="button"
-              onClick={() => setCustomizeOpen(true)}
-              className={headerControlClass}
-              style={{
-                background: "var(--color-surface-secondary)",
-                borderColor: "var(--color-border)",
-                color: "var(--color-text-secondary)",
-              }}
-              aria-haspopup="dialog"
-              aria-expanded={customizeOpen}
-              aria-label="Customize appearance"
-              title="Customize"
-              data-testid="appearance-trigger"
-            >
-              <Palette className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <TooltipHint label="Open notifications">
+              <AdminNotificationBell />
+            </TooltipHint>
+            <TooltipHint label="Switch colour theme">
+              <ThemeToggle />
+            </TooltipHint>
+            <Tooltip label="Customize appearance">
+              <button
+                type="button"
+                onClick={() => setCustomizeOpen(true)}
+                className={headerControlClass}
+                style={{
+                  background: "var(--color-surface-secondary)",
+                  borderColor: "var(--color-border)",
+                  color: "var(--color-text-secondary)",
+                }}
+                aria-haspopup="dialog"
+                aria-expanded={customizeOpen}
+                aria-label="Customize appearance"
+                title="Customize"
+                data-testid="appearance-trigger"
+              >
+                <Palette className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </Tooltip>
             <div className="hidden sm:block">
               <FullscreenToggle />
             </div>
-            <ProfileMenu />
+            <TooltipHint label="Account menu and sign out">
+              <ProfileMenu />
+            </TooltipHint>
           </div>
         </header>
 
@@ -304,17 +318,19 @@ export default function AdminLayout() {
               </NavLink>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setMobileOpen(true)}
-            className="flex-1 flex flex-col items-center justify-center gap-1 text-[var(--color-text-secondary)]"
-            aria-label="All admin modules"
-          >
-            <span className="flex h-7 w-11 items-center justify-center rounded-full">
-              <MoreHorizontal size={19} />
-            </span>
-            <span className="text-[10px] font-semibold leading-none">More</span>
-          </button>
+          <Tooltip label="Open all admin modules">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="flex-1 flex flex-col items-center justify-center gap-1 text-[var(--color-text-secondary)]"
+              aria-label="All admin modules"
+            >
+              <span className="flex h-7 w-11 items-center justify-center rounded-full">
+                <MoreHorizontal size={19} />
+              </span>
+              <span className="text-[10px] font-semibold leading-none">More</span>
+            </button>
+          </Tooltip>
         </div>
       </nav>
 
@@ -344,6 +360,7 @@ function readCollapsedGroups(): string[] {
 
 function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContentProps) {
   const location = useLocation();
+  const restaurantName = useRestaurantName();
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>(readCollapsedGroups);
 
   const toggleGroup = useCallback((heading: string) => {
@@ -386,7 +403,7 @@ function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContent
         {!collapsed && (
           <div className="min-w-0">
             <span className="font-display font-extrabold text-sm tracking-tight block leading-tight text-[var(--color-text)] truncate">
-              {content.restaurant_name || "Special Delicacies"}
+              {restaurantName}
             </span>
             <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[var(--color-accent)]">
               Operations Suite
@@ -426,15 +443,13 @@ function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContent
                 {section.items.map((item) => {
                   const Icon = item.icon;
                   const prefetch = () => preloadDestination(item.to);
-                  return (
+                  const navLink = (
                     <NavLink
-                      key={item.to}
                       to={item.to}
                       end={item.end}
                       onClick={onNavClick}
                       onMouseEnter={prefetch}
                       onFocus={prefetch}
-                      title={collapsed ? item.label : undefined}
                       className={({ isActive }) =>
                         `relative flex items-center gap-3 rounded-xl text-sm transition-all min-h-[40px] no-underline ${
                           collapsed ? "justify-center px-0" : "px-3"
@@ -458,6 +473,17 @@ function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContent
                         </>
                       )}
                     </NavLink>
+                  );
+                  return (
+                    <Fragment key={item.to}>
+                      {collapsed ? (
+                        <Tooltip label={item.label} side="bottom">
+                          {navLink}
+                        </Tooltip>
+                      ) : (
+                        navLink
+                      )}
+                    </Fragment>
                   );
                 })}
               </div>
