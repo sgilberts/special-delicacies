@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { useConfirm, usePrompt } from "@/components/ui/ConfirmDialog";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
 
 type Payer = { type: string; id: number; name: string };
 type EligibleInvoice = { id: number; document_number: string; payer: Payer; currency: string; total: string; remaining_creditable: string };
@@ -115,6 +117,70 @@ export default function AdminCreditNotesPage() {
 
   if (!canView) return <p className="p-6 text-sm text-[var(--color-text-secondary)]">You do not have permission to view credit notes.</p>;
 
+  // The credit note list is loaded in full by this page, so the shared table
+  // sorts and pages the loaded rows in the browser and sends no sort parameters.
+  const columns: DataTableColumn<CreditNote>[] = [
+    {
+      key: "document",
+      label: "Credit note",
+      cardTitle: true,
+      sortValue: (note) => note.document_number,
+      sortType: "reference",
+      render: (note) => <>
+        <span className="font-semibold">{note.document_number}</span>
+        <small className="block font-normal text-[var(--color-text-secondary)]">{note.created_by ?? "—"}</small>
+      </>,
+    },
+    {
+      key: "payer",
+      label: "Payer",
+      sortValue: (note) => note.payer.name,
+      sortType: "text",
+      render: (note) => note.payer.name,
+    },
+    {
+      key: "invoice",
+      label: "Originating invoice",
+      sortValue: (note) => note.originating_document?.document_number ?? "",
+      sortType: "reference",
+      render: (note) => note.originating_document?.document_number ?? "—",
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      align: "right",
+      sortValue: (note) => note.total,
+      sortType: "currency",
+      render: (note) => <span className="font-semibold">{note.currency} {note.total}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (note) => note.status,
+      sortType: "status",
+      render: (note) => <>
+        <span className="font-semibold">{note.status}</span>
+        {note.voided_at ? <small className="block font-normal text-[var(--color-text-secondary)]">voided {new Date(note.voided_at).toLocaleDateString()}</small> : null}
+      </>,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (note) => <div className="flex flex-wrap gap-1">
+        <Tooltip label="View credit note detail">
+          <button type="button" onClick={() => openDetail(note.id)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>View</button>
+        </Tooltip>
+        {canApprove && note.status === "draft" && <Tooltip label="Issue credit note">
+          <button type="button" disabled={busy} onClick={() => void issue(note)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Issue</button>
+        </Tooltip>}
+        {canApprove && note.status === "issued" && <Tooltip label="Void credit note">
+          <button type="button" disabled={busy} onClick={() => void voidNote(note)} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Void</button>
+        </Tooltip>}
+      </div>,
+    },
+  ];
+
   return <div className="mx-auto max-w-7xl space-y-6">
     <header>
       <h1 className="text-2xl font-black">Credit notes</h1>
@@ -147,27 +213,19 @@ export default function AdminCreditNotesPage() {
 
     <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
       <h2 className="text-lg font-bold">Credit notes</h2>
-      <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[860px] text-left text-sm">
-        <thead className="text-[var(--color-text-secondary)]"><tr><th className="p-2">Credit note</th><th className="p-2">Payer</th><th className="p-2">Originating invoice</th><th className="p-2">Amount</th><th className="p-2">Status</th><th className="p-2">Actions</th></tr></thead>
-        <tbody>{notes.map(note => <tr key={note.id} className="border-t align-top" style={{ borderColor: "var(--color-border)" }}>
-          <td className="p-2 font-semibold">{note.document_number}<small className="block font-normal text-[var(--color-text-secondary)]">{note.created_by ?? "—"}</small></td>
-          <td className="p-2">{note.payer.name}</td>
-          <td className="p-2">{note.originating_document?.document_number ?? "—"}</td>
-          <td className="p-2 font-semibold">{note.currency} {note.total}</td>
-          <td className="p-2 font-semibold">{note.status}{note.voided_at ? <small className="block font-normal text-[var(--color-text-secondary)]">voided {new Date(note.voided_at).toLocaleDateString()}</small> : null}</td>
-          <td className="p-2"><div className="flex flex-wrap gap-1">
-            <button type="button" onClick={() => openDetail(note.id)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>View</button>
-            {canApprove && note.status === "draft" && <button type="button" disabled={busy} onClick={() => void issue(note)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Issue</button>}
-            {canApprove && note.status === "issued" && <button type="button" disabled={busy} onClick={() => void voidNote(note)} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Void</button>}
-          </div></td>
-        </tr>)}
-        {notes.length === 0 && <tr><td colSpan={6} className="p-4 text-center text-[var(--color-text-secondary)]">No credit notes recorded.</td></tr>}
-        </tbody>
-      </table></div>
+      <div className="mt-3">
+        <DataTable
+          columns={columns}
+          rows={notes}
+          rowKey={(note) => note.id}
+          caption="Credit notes"
+          emptyLabel="No credit notes recorded."
+        />
+      </div>
     </section>
 
     {detail && <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
-      <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-bold">{detail.document_number}</h2><p className="text-sm text-[var(--color-text-secondary)]">{detail.currency} {detail.total} · {detail.status} · invoice {detail.originating_document?.document_number}</p></div><button type="button" onClick={() => setDetail(null)} className="min-h-9 rounded-lg border px-3 font-semibold" style={{ borderColor: "var(--color-border)" }}>Close</button></div>
+      <div className="flex items-start justify-between gap-3"><div><h2 className="text-lg font-bold">{detail.document_number}</h2><p className="text-sm text-[var(--color-text-secondary)]">{detail.currency} {detail.total} · {detail.status} · invoice {detail.originating_document?.document_number}</p></div><Tooltip label="Close credit note detail"><button type="button" onClick={() => setDetail(null)} className="min-h-9 rounded-lg border px-3 font-semibold" style={{ borderColor: "var(--color-border)" }}>Close</button></Tooltip></div>
       <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-left text-sm"><thead className="text-[var(--color-text-secondary)]"><tr><th className="p-2">Description</th><th className="p-2">Qty</th><th className="p-2">Unit price</th><th className="p-2">Line total</th></tr></thead><tbody>{detail.lines.map((line, index) => <tr key={index} className="border-t" style={{ borderColor: "var(--color-border)" }}><td className="p-2">{line.description}</td><td className="p-2">{line.quantity}</td><td className="p-2">{detail.currency} {line.unit_price}</td><td className="p-2 font-semibold">{detail.currency} {line.line_total}</td></tr>)}</tbody></table></div>
       <dl className="mt-3 grid gap-2 text-sm md:grid-cols-2">
         <div><dt className="text-[var(--color-text-secondary)]">Applied to invoice</dt><dd>{detail.currency} {detail.applied_to_invoice}</dd></div>

@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
 import {
-  Users,
   UserPlus,
   Search,
   CheckCircle,
@@ -23,10 +22,17 @@ import type { StaffUser, RoleItem, PaginatedResponse, ApiResponse } from "@/type
 import PasswordInput from "@/components/ui/PasswordInput";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { formatSecurityMoment, type TwoFactorStatus } from "@/lib/twoFactor";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
 
 export default function AdminStaffPage() {
   const { user: currentAuthUser, refreshUser } = useAuth();
   const canManageStaff = hasAnyPermission(currentAuthUser?.permissions, ["staff.manage"]);
+  const restaurantName = useRestaurantName();
+  /** The local part of the staff email example, derived from the saved brand. */
+  const staffEmailExample = `staff@${restaurantName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.local`;
 
   const [staff, setStaff] = useState<StaffUser[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,7 +47,10 @@ export default function AdminStaffPage() {
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [sort, setSort] = useState<SortState>(null);
   const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
 
   // Modals state
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -70,8 +79,8 @@ export default function AdminStaffPage() {
   const [formSubmitting, setFormSubmitting] = useState(false);
 
   useEffect(() => {
-    document.title = "Staff Management | Special Delicacies Admin";
-  }, []);
+    document.title = `Staff Management | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const fetchAssignableRoles = useCallback(async (): Promise<RoleItem[]> => {
     setRolesLoading(true);
@@ -97,12 +106,14 @@ export default function AdminStaffPage() {
       if (roleFilter) params.append("role", roleFilter);
       if (statusFilter !== "") params.append("is_active", statusFilter);
       params.append("page", page.toString());
-      params.append("per_page", "15");
+      params.append("per_page", pageSize.toString());
+      for (const [key, value] of Object.entries(serverSortParams(sort))) params.append(key, value);
 
       const response = await api.get<PaginatedResponse<StaffUser>>(`/admin/staff?${params.toString()}`);
       if (response.data.success) {
         setStaff(response.data.data);
         setTotalPages(response.data.meta.last_page);
+        setTotalCount(response.data.meta.total);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to load staff accounts.";
@@ -110,7 +121,7 @@ export default function AdminStaffPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, roleFilter, statusFilter, page]);
+  }, [search, roleFilter, statusFilter, page, pageSize, sort]);
 
   // Staff saving their own profile updates this list without a reload.
   useProfileRealtime("staff", () => { void fetchStaff(true); });
@@ -315,6 +326,11 @@ export default function AdminStaffPage() {
     }
   };
 
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
+
   const getRoleBadge = (roleSlug: string | undefined) => {
     switch (roleSlug) {
       case "super-admin":
@@ -330,6 +346,173 @@ export default function AdminStaffPage() {
     }
   };
 
+  // The API paginates the list and accepts these two sort keys only, so only
+  // these headers offer sorting.
+  const columns: DataTableColumn<StaffUser>[] = [
+    {
+      key: "name",
+      label: "Staff Member",
+      cardTitle: true,
+      sortValue: (u) => u.name,
+      sortType: "text",
+      render: (u) => (
+        <div className="flex items-center gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--brand-copper)]/10 text-sm font-bold text-[var(--brand-copper)]">
+            {u.name.charAt(0).toUpperCase()}
+          </div>
+          <p className="flex items-center gap-1.5 font-semibold text-[var(--color-text)]">
+            {u.name}
+            {currentAuthUser?.id === u.id && (
+              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                You
+              </span>
+            )}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "contact",
+      label: "Contact Details",
+      render: (u) => (
+        <>
+          <p className="font-mono text-xs text-[var(--color-text)]">{u.email}</p>
+          <p className="text-xs text-[var(--color-text-secondary)]">{u.phone || "No phone recorded"}</p>
+        </>
+      ),
+    },
+    {
+      key: "role",
+      label: "Assigned Role",
+      render: (u) => (
+        <span
+          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${getRoleBadge(
+            u.roles?.[0]?.slug,
+          )}`}
+        >
+          <Shield size={12} />
+          {u.roles?.[0]?.name || "No Role"}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Account Status",
+      sortValue: (u) => (u.is_active ? "Active" : "Deactivated"),
+      sortType: "status",
+      render: (u) => (
+        <span
+          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+            u.is_active
+              ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+              : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
+          }`}
+        >
+          {u.is_active ? <CheckCircle size={12} /> : <XCircle size={12} />}
+          {u.is_active ? "Active" : "Deactivated"}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (u) => {
+        const isSelf = currentAuthUser?.id === u.id;
+        const isProtectedAdmin =
+          u.roles?.some((role) => role.slug === "super-admin") && !currentAuthUser?.roles.includes("super-admin");
+
+        return (
+          <div className="flex items-center justify-end gap-1.5">
+            <Tooltip label="View this staff member's permissions">
+              <button
+                type="button"
+                onClick={() => setViewPermissionsUser(u)}
+                className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
+                aria-label={`View permissions for ${u.name}`}
+              >
+                <Eye size={16} />
+              </button>
+            </Tooltip>
+            {canManageStaff && (
+              <>
+                <Tooltip label="Edit staff details">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(u)}
+                    disabled={isProtectedAdmin}
+                    className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
+                    aria-label={`Edit details for ${u.name}`}
+                  >
+                    <Edit2 size={16} />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Reset staff password">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetPasswordUser(u);
+                      setFormData((prev) => ({ ...prev, password: "", password_confirmation: "" }));
+                      setFormErrors({});
+                    }}
+                    disabled={isProtectedAdmin}
+                    className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--brand-gold)] hover:bg-[var(--color-surface-secondary)] transition-colors"
+                    aria-label={`Reset the password for ${u.name}`}
+                  >
+                    <KeyRound size={16} />
+                  </button>
+                </Tooltip>
+                <Tooltip label="Manage two-factor security">
+                  <button
+                    type="button"
+                    onClick={() => void openSecurity(u)}
+                    disabled={isProtectedAdmin}
+                    className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
+                    aria-label={`Manage two-factor security for ${u.name}`}
+                  >
+                    <ShieldCheck size={16} />
+                  </button>
+                </Tooltip>
+                <Tooltip
+                  label={
+                    isSelf
+                      ? "You cannot deactivate your own account"
+                      : u.is_active
+                        ? "Deactivate staff account"
+                        : "Activate staff account"
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => setStatusConfirmUser(u)}
+                    disabled={isSelf || isProtectedAdmin}
+                    className={`p-1.5 rounded-lg transition-colors ${
+                      isSelf
+                        ? "opacity-30 cursor-not-allowed"
+                        : u.is_active
+                          ? "text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                          : "text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                    }`}
+                    aria-label={
+                      isSelf
+                        ? "You cannot deactivate your own account"
+                        : u.is_active
+                          ? `Deactivate ${u.name}`
+                          : `Activate ${u.name}`
+                    }
+                  >
+                    {u.is_active ? <XCircle size={16} /> : <CheckCircle size={16} />}
+                  </button>
+                </Tooltip>
+              </>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -339,7 +522,7 @@ export default function AdminStaffPage() {
             Staff Management
           </h1>
           <p className="text-sm text-[var(--color-text-secondary)] mt-1">
-            Manage restaurant staff accounts, roles, and security access
+            Manage {restaurantName} staff accounts, roles, and security access
           </p>
         </div>
 
@@ -364,13 +547,16 @@ export default function AdminStaffPage() {
               {successMessage}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setSuccessMessage(null)}
-            className="text-emerald-600 hover:text-emerald-800"
-          >
-            <X size={18} />
-          </button>
+          <Tooltip label="Dismiss this confirmation">
+            <button
+              type="button"
+              onClick={() => setSuccessMessage(null)}
+              className="text-emerald-600 hover:text-emerald-800"
+              aria-label="Dismiss this confirmation"
+            >
+              <X size={18} />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -380,13 +566,16 @@ export default function AdminStaffPage() {
             <AlertCircle className="text-rose-600 dark:text-rose-400 shrink-0" size={20} />
             <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setError(null)}
-            className="text-rose-600 hover:text-rose-800"
-          >
-            <X size={18} />
-          </button>
+          <Tooltip label="Dismiss this error message">
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              className="text-rose-600 hover:text-rose-800"
+              aria-label="Dismiss this error message"
+            >
+              <X size={18} />
+            </button>
+          </Tooltip>
         </div>
       )}
 
@@ -442,308 +631,39 @@ export default function AdminStaffPage() {
             <option value="0">Deactivated Only</option>
           </select>
 
-          <button
-            type="button"
-            onClick={() => fetchStaff()}
-            className="p-2 border border-[var(--color-border)] bg-[var(--color-background)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors"
-            title="Refresh list"
-          >
-            <RefreshCw size={16} />
-          </button>
+          <Tooltip label="Refresh the staff list">
+            <button
+              type="button"
+              onClick={() => fetchStaff()}
+              className="p-2 border border-[var(--color-border)] bg-[var(--color-background)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors"
+              aria-label="Refresh the staff list"
+            >
+              <RefreshCw size={16} />
+            </button>
+          </Tooltip>
         </div>
       </div>
 
-      {/* Staff Table / List */}
-      <div className="rounded-2xl bg-[var(--color-surface)] border border-[var(--color-border)] shadow-xs overflow-hidden">
-        {loading ? (
-          <div className="p-12 text-center text-[var(--color-text-secondary)] space-y-3">
-            <RefreshCw size={24} className="animate-spin mx-auto text-[var(--brand-copper)]" />
-            <p className="text-sm font-medium">Loading staff accounts...</p>
-          </div>
-        ) : staff.length === 0 ? (
-          <div className="p-12 text-center text-[var(--color-text-secondary)] space-y-3">
-            <Users size={32} className="mx-auto text-[var(--color-text-secondary)]/50" />
-            <p className="text-base font-semibold text-[var(--color-text)]">No staff members found</p>
-            <p className="text-xs">Adjust your search filter or click Add Staff Member to register someone.</p>
-          </div>
-        ) : (
-          <>
-            {/* Desktop Table View */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)] bg-[var(--color-background)]/50">
-                    <th className="py-3 px-5">Staff Member</th>
-                    <th className="py-3 px-5">Contact Details</th>
-                    <th className="py-3 px-5">Assigned Role</th>
-                    <th className="py-3 px-5">Account Status</th>
-                    <th className="py-3 px-5 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {staff.map((u) => {
-                    const primaryRole = u.roles?.[0];
-                    const isSelf = currentAuthUser?.id === u.id;
-                    const isProtectedAdmin = u.roles?.some((role) => role.slug === "super-admin") && !currentAuthUser?.roles.includes("super-admin");
-
-                    return (
-                      <tr key={u.id} className="hover:bg-[var(--color-surface-secondary)]/40 transition-colors">
-                        <td className="py-3.5 px-5">
-                          <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-full bg-[var(--brand-copper)]/10 text-[var(--brand-copper)] font-bold flex items-center justify-center text-sm">
-                              {u.name.charAt(0).toUpperCase()}
-                            </div>
-                            <div>
-                              <p className="font-semibold text-[var(--color-text)] flex items-center gap-1.5">
-                                {u.name}
-                                {isSelf && (
-                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                                    You
-                                  </span>
-                                )}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="py-3.5 px-5">
-                          <p className="text-xs text-[var(--color-text)] font-mono">{u.email}</p>
-                          <p className="text-xs text-[var(--color-text-secondary)]">{u.phone || "No phone recorded"}</p>
-                        </td>
-                        <td className="py-3.5 px-5">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border ${getRoleBadge(
-                              primaryRole?.slug
-                            )}`}
-                          >
-                            <Shield size={12} />
-                            {primaryRole?.name || "No Role"}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-5">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${
-                              u.is_active
-                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                                : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
-                            }`}
-                          >
-                            {u.is_active ? <CheckCircle size={12} /> : <XCircle size={12} />}
-                            {u.is_active ? "Active" : "Deactivated"}
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-5 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => setViewPermissionsUser(u)}
-                              className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
-                              title="View permissions"
-                            >
-                              <Eye size={16} />
-                            </button>
-                            {canManageStaff && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEdit(u)}
-                                  disabled={isProtectedAdmin}
-                                  className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
-                                  title="Edit user details"
-                                >
-                                  <Edit2 size={16} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setResetPasswordUser(u);
-                                    setFormData((prev) => ({ ...prev, password: "", password_confirmation: "" }));
-                                    setFormErrors({});
-                                  }}
-                                  disabled={isProtectedAdmin}
-                                  className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--brand-gold)] hover:bg-[var(--color-surface-secondary)] transition-colors"
-                                  title="Reset password"
-                                >
-                                  <KeyRound size={16} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => void openSecurity(u)}
-                                  disabled={isProtectedAdmin}
-                                  className="p-1.5 rounded-lg text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
-                                  title="Two-factor security"
-                                >
-                                  <ShieldCheck size={16} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setStatusConfirmUser(u)}
-                                  disabled={isSelf || isProtectedAdmin}
-                                  className={`p-1.5 rounded-lg transition-colors ${
-                                    isSelf
-                                      ? "opacity-30 cursor-not-allowed"
-                                      : u.is_active
-                                      ? "text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
-                                      : "text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
-                                  }`}
-                                  title={
-                                    isSelf
-                                      ? "Cannot deactivate your own account"
-                                      : u.is_active
-                                      ? "Deactivate staff account"
-                                      : "Activate staff account"
-                                  }
-                                >
-                                  {u.is_active ? <XCircle size={16} /> : <CheckCircle size={16} />}
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Card View */}
-            <div className="block md:hidden divide-y divide-[var(--color-border)]">
-              {staff.map((u) => {
-                const primaryRole = u.roles?.[0];
-                const isSelf = currentAuthUser?.id === u.id;
-                const isProtectedAdmin = u.roles?.some((role) => role.slug === "super-admin") && !currentAuthUser?.roles.includes("super-admin");
-
-                return (
-                  <div key={u.id} className="p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-full bg-[var(--brand-copper)]/10 text-[var(--brand-copper)] font-bold flex items-center justify-center text-sm">
-                          {u.name.charAt(0).toUpperCase()}
-                        </div>
-                        <div>
-                          <p className="font-semibold text-sm text-[var(--color-text)] flex items-center gap-1.5">
-                            {u.name}
-                            {isSelf && (
-                              <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                                You
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-xs text-[var(--color-text-secondary)] font-mono">{u.email}</p>
-                        </div>
-                      </div>
-
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getRoleBadge(
-                          primaryRole?.slug
-                        )}`}
-                      >
-                        {primaryRole?.name || "No Role"}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs pt-1">
-                      <span className="text-[var(--color-text-secondary)]">{u.phone || "No phone"}</span>
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${
-                          u.is_active
-                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                            : "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
-                        }`}
-                      >
-                        {u.is_active ? "Active" : "Deactivated"}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-[var(--color-border)]">
-                      <button
-                        type="button"
-                        onClick={() => setViewPermissionsUser(u)}
-                        className="px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] text-xs font-semibold text-[var(--color-text)] flex items-center gap-1"
-                      >
-                        <Eye size={14} /> Permissions
-                      </button>
-                      {canManageStaff && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(u)}
-                            disabled={isProtectedAdmin}
-                            className="px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] text-xs font-semibold text-[var(--color-text)] flex items-center gap-1"
-                          >
-                            <Edit2 size={14} /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setResetPasswordUser(u);
-                              setFormData((prev) => ({ ...prev, password: "", password_confirmation: "" }));
-                              setFormErrors({});
-                            }}
-                            disabled={isProtectedAdmin}
-                            className="px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] text-xs font-semibold text-[var(--color-text)] flex items-center gap-1"
-                          >
-                            <KeyRound size={14} /> Password
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void openSecurity(u)}
-                            disabled={isProtectedAdmin}
-                            className="px-2.5 py-1.5 rounded-lg border border-[var(--color-border)] text-xs font-semibold text-[var(--color-text)] flex items-center gap-1"
-                          >
-                            <ShieldCheck size={14} /> 2FA
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setStatusConfirmUser(u)}
-                            disabled={isSelf || isProtectedAdmin}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 ${
-                              isSelf
-                                ? "opacity-30 cursor-not-allowed border border-[var(--color-border)]"
-                                : u.is_active
-                                ? "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:border-rose-900"
-                                : "bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-900"
-                            }`}
-                          >
-                            {u.is_active ? "Deactivate" : "Activate"}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Pagination Controls */}
-            {totalPages > 1 && (
-              <div className="p-4 border-t border-[var(--color-border)] flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
-                <span>
-                  Page {page} of {totalPages}
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] disabled:opacity-40 hover:bg-[var(--color-surface-secondary)] text-[var(--color-text)] font-semibold"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
-                    disabled={page >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="px-3 py-1.5 rounded-lg border border-[var(--color-border)] disabled:opacity-40 hover:bg-[var(--color-surface-secondary)] text-[var(--color-text)] font-semibold"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+      {/* Staff table — the API paginates, so no header claims a sort it cannot do */}
+      <DataTable
+        columns={columns}
+        rows={staff}
+        rowKey={(u) => u.id}
+        caption={`${restaurantName} staff accounts`}
+        loading={loading}
+        emptyLabel={`No ${restaurantName} staff match these filters. Adjust your search, or add a staff member to register someone.`}
+        server={{
+          page,
+          pageCount: totalPages,
+          total: totalCount,
+          pageSize,
+          sort,
+          onPage: setPage,
+          onPageSizeChange: handlePageSizeChange,
+          onSort: (next) => { setSort(next); setPage(1); },
+          busy: loading,
+        }}
+      />
 
       {/* CREATE STAFF MODAL */}
       {createModalOpen && (
@@ -754,13 +674,16 @@ export default function AdminStaffPage() {
                 <UserPlus size={20} className="text-[var(--brand-copper)]" />
                 Register New Staff Member
               </h2>
-              <button
-                type="button"
-                onClick={() => setCreateModalOpen(false)}
-                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-              >
-                <X size={20} />
-              </button>
+              <Tooltip label="Close the new staff member form">
+                <button
+                  type="button"
+                  onClick={() => setCreateModalOpen(false)}
+                  className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  aria-label="Close the new staff member form"
+                >
+                  <X size={20} />
+                </button>
+              </Tooltip>
             </div>
 
             <form onSubmit={handleCreateSubmit} className="p-5 space-y-4">
@@ -789,7 +712,7 @@ export default function AdminStaffPage() {
                     required
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                    placeholder="staff@special-delicacies.local"
+                    placeholder={staffEmailExample}
                     className="w-full px-3.5 py-2 rounded-xl bg-[var(--color-background)] border border-[var(--color-border)] text-sm text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
                   />
                   {formErrors.email && <p className="text-xs text-rose-600 mt-1">{formErrors.email}</p>}
@@ -898,13 +821,16 @@ export default function AdminStaffPage() {
                 <Edit2 size={20} className="text-[var(--brand-copper)]" />
                 Edit Staff Details
               </h2>
-              <button
-                type="button"
-                onClick={() => setEditUser(null)}
-                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-              >
-                <X size={20} />
-              </button>
+              <Tooltip label="Close the edit staff form">
+                <button
+                  type="button"
+                  onClick={() => setEditUser(null)}
+                  className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  aria-label="Close the edit staff form"
+                >
+                  <X size={20} />
+                </button>
+              </Tooltip>
             </div>
 
             <form onSubmit={handleEditSubmit} className="p-5 space-y-4">
@@ -1005,13 +931,16 @@ export default function AdminStaffPage() {
                 <ShieldCheck size={20} className="text-[var(--brand-copper)]" />
                 Two-Factor Security
               </h2>
-              <button
-                type="button"
-                onClick={() => setSecurityUser(null)}
-                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-              >
-                <X size={20} />
-              </button>
+              <Tooltip label="Close the two-factor security dialog">
+                <button
+                  type="button"
+                  onClick={() => setSecurityUser(null)}
+                  className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  aria-label="Close the two-factor security dialog"
+                >
+                  <X size={20} />
+                </button>
+              </Tooltip>
             </div>
 
             <div className="p-5 space-y-4">
@@ -1093,13 +1022,16 @@ export default function AdminStaffPage() {
                 <KeyRound size={20} className="text-[var(--brand-gold)]" />
                 Reset Password
               </h2>
-              <button
-                type="button"
-                onClick={() => setResetPasswordUser(null)}
-                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-              >
-                <X size={20} />
-              </button>
+              <Tooltip label="Close the reset password dialog">
+                <button
+                  type="button"
+                  onClick={() => setResetPasswordUser(null)}
+                  className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  aria-label="Close the reset password dialog"
+                >
+                  <X size={20} />
+                </button>
+              </Tooltip>
             </div>
 
             <form onSubmit={handleResetPasswordSubmit} className="p-5 space-y-4">
@@ -1177,13 +1109,16 @@ export default function AdminStaffPage() {
                   {viewPermissionsUser.name} ({viewPermissionsUser.roles?.[0]?.name})
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setViewPermissionsUser(null)}
-                className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
-              >
-                <X size={20} />
-              </button>
+              <Tooltip label="Close the permissions dialog">
+                <button
+                  type="button"
+                  onClick={() => setViewPermissionsUser(null)}
+                  className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"
+                  aria-label="Close the permissions dialog"
+                >
+                  <X size={20} />
+                </button>
+              </Tooltip>
             </div>
 
             <div className="p-5 overflow-y-auto space-y-4">

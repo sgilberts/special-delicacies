@@ -3,6 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { AlertTriangle, CheckCircle2, LoaderCircle, ShieldAlert, ShieldCheck } from "lucide-react";
 import api from "@/lib/api";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { formatSecurityMoment } from "@/lib/twoFactor";
 
 type ConfirmationEvent = {
@@ -47,6 +48,7 @@ export default function LoginConfirmationPage() {
   const { publicId = "" } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const confirm = useConfirm();
+  const restaurantName = useRestaurantName();
 
   // Captured once: after the action the token is stripped from the address bar.
   const [token] = useState(() => searchParams.get("token") ?? "");
@@ -58,13 +60,13 @@ export default function LoginConfirmationPage() {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
   useEffect(() => {
-    document.title = "Confirm a sign-in | Special Delicacies";
+    document.title = `Confirm a sign-in | ${restaurantName}`;
     const meta = document.createElement("meta");
     meta.name = "robots";
     meta.content = "noindex, nofollow";
     document.head.appendChild(meta);
     return () => { meta.remove(); };
-  }, []);
+  }, [restaurantName]);
 
   const load = useCallback(async () => {
     if (!publicId || !token) {
@@ -129,7 +131,7 @@ export default function LoginConfirmationPage() {
     <div className="min-h-screen bg-[var(--color-background)] px-4 py-10 sm:py-16">
       <div className="mx-auto w-full max-w-2xl">
         <Link to="/" className="sd-eyebrow inline-block text-[var(--color-text-secondary)] no-underline">
-          Special Delicacies
+          {restaurantName}
         </Link>
         <div className="sd-panel mt-4">{children}</div>
         <p className="mt-4 text-center text-xs text-[var(--color-text-secondary)]">

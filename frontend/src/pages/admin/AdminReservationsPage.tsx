@@ -3,10 +3,13 @@ import { Check, Eye, RefreshCw, Save, Search, X } from "lucide-react";
 import api from "@/lib/api";
 import type { ReservationRecord } from "@/types/reservations";
 import ReservationDetailModal from "@/components/admin/reservations/ReservationDetailModal";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
 import {
-  EmptyState, ErrorBanner, LoadingState, Modal, PageHeader, Panel, StatCard, StatusPill,
-  TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass,
+  ErrorBanner, Modal, PageHeader, Panel, StatCard, StatusPill,
+  buttonPrimary, buttonSecondary, inputClass,
 } from "@/components/inventory/InventoryUi";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import { formatCedis } from "@/lib/hospitality";
 import { financialTone } from "@/lib/serviceFinancials";
 import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
@@ -50,6 +53,15 @@ function PaymentState({ reservation }: { reservation: ReservationRecord }) {
   );
 }
 
+/** Which resource the booking holds: the whole venue, named tables, or an area. */
+function resourceLabel(reservation: ReservationRecord): string {
+  if (reservation.resource_mode === "venue") return "Whole venue";
+  if (reservation.resource_mode === "table") {
+    return reservation.tables.map((table) => table.display_name).filter(Boolean).join(", ") || "Tables";
+  }
+  return reservation.seating_areas?.map((area) => area.name).filter(Boolean).join(", ") || "Seating area";
+}
+
 export default function AdminReservationsPage() {
   const [rows, setRows] = useState<ReservationRecord[]>([]);
   const [stats, setStats] = useState<StatsPayload>({});
@@ -60,6 +72,7 @@ export default function AdminReservationsPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [action, setAction] = useState<{ reservation: ReservationRecord; kind: "decline" | "cancel" } | null>(null);
   const [reason, setReason] = useState("");
@@ -84,7 +97,7 @@ export default function AdminReservationsPage() {
     setLoading(true);
     setError("");
     try {
-      const params: Record<string, string | number> = { page, per_page: 20 };
+      const params: Record<string, string | number> = { page, per_page: pageSize };
       if (statusFilter !== "all") params.status = statusFilter;
       if (search.trim()) params.search = search.trim();
       const res = await api.get<{ data: ReservationRecord[]; meta: typeof meta; stats?: StatsPayload }>("/admin/reservations", { params });
@@ -96,7 +109,7 @@ export default function AdminReservationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, search]);
+  }, [page, pageSize, statusFilter, search]);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -185,6 +198,90 @@ export default function AdminReservationsPage() {
     }
   }
 
+  // The reservations API does not accept a sort parameter, so no header claims
+  // a sort the backend would not perform.
+  const columns: DataTableColumn<ReservationRecord>[] = [
+    {
+      key: "reference",
+      label: "Reference",
+      cardTitle: true,
+      render: (reservation) => (
+        <span data-focus-record={reservation.id} className="font-mono text-xs font-bold">{reservation.reference}</span>
+      ),
+    },
+    {
+      key: "guest",
+      label: "Guest",
+      render: (reservation) => (
+        <>
+          <p className="font-semibold">{reservation.contact.name}</p>
+          <p className="text-xs text-[var(--color-text-secondary)]">{reservation.contact.phone}</p>
+        </>
+      ),
+    },
+    {
+      key: "booking",
+      label: "Booking",
+      render: (reservation) => (
+        <div className="text-xs">
+          <p className="font-semibold">{reservation.category.name}</p>
+          <p className="text-[var(--color-text-secondary)]">
+            {reservation.party_size} guests · {resourceLabel(reservation)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "time",
+      label: "Time",
+      render: (reservation) => (
+        <span className="whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
+          {new Date(reservation.starts_at).toLocaleString()}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (reservation) => (
+        <div>
+          <StatusPill label={reservation.status_label} tone={toneFor(reservation.status)} />
+          <PaymentState reservation={reservation} />
+        </div>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (reservation) => (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          <Tooltip label={`View reservation ${reservation.reference}`}>
+            <button type="button" onClick={() => setDetailId(reservation.id)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-bold text-[var(--color-text)]">
+              <Eye className="h-3 w-3" /> Details
+            </button>
+          </Tooltip>
+          {reservation.status === "pending" && (
+            <>
+              <button type="button" disabled={busyId === reservation.id} onClick={() => void act(reservation, "approve")} className="rounded-lg border border-emerald-500/40 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Approve</button>
+              <button type="button" disabled={busyId === reservation.id} onClick={() => setAction({ reservation, kind: "decline" })} className="rounded-lg border border-rose-500/40 px-2 py-1 text-[11px] font-bold text-rose-700 dark:text-rose-300">Decline</button>
+            </>
+          )}
+          {reservation.status === "awaiting_payment" && (
+            <button type="button" disabled={busyId === reservation.id} onClick={() => void act(reservation, "confirm")} className="rounded-lg border border-emerald-500/40 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Confirm</button>
+          )}
+          {reservation.status === "confirmed" && (
+            <button type="button" disabled={busyId === reservation.id} onClick={() => void act(reservation, "complete")} className="rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-bold">Complete</button>
+          )}
+          {["pending", "awaiting_payment", "confirmed"].includes(reservation.status) && (
+            <button type="button" disabled={busyId === reservation.id} onClick={() => setAction({ reservation, kind: "cancel" })} className="rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-bold text-[var(--color-text-secondary)]">Cancel</button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -211,150 +308,56 @@ export default function AdminReservationsPage() {
         <StatCard label="Cancelled" value={stats.cancelled ?? 0} tone="danger" />
       </div>
 
-      <Panel>
-        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="-mx-4 flex gap-2 overflow-x-auto no-scrollbar px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
-            {["all", ...STATUSES].map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => { setStatusFilter(value); setPage(1); }}
-                className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider ${
-                  statusFilter === value
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)]"
-                    : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]"
-                }`}
-              >
-                {value.replace(/_/g, " ")}
-              </button>
-            ))}
-          </div>
-          <label className="relative block">
-            <span className="sr-only">Search reservations</span>
-            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" />
-            <input
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Reference, guest or phone"
-              className="min-h-[38px] w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] py-1.5 pl-8 pr-3 text-xs font-semibold text-[var(--color-text)] sm:w-56"
-            />
-          </label>
-        </div>
-
-        {loading ? (
-          <LoadingState label="Loading reservations…" />
-        ) : rows.length === 0 ? (
-          <EmptyState message="No reservations match the current view." />
-        ) : (
-          <>
-            <div className="hidden md:block">
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Reference</Th>
-                    <Th>Guest</Th>
-                    <Th>Booking</Th>
-                    <Th>Time</Th>
-                    <Th>Status</Th>
-                    <Th>Actions</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {rows.map((reservation) => (
-                    <tr key={reservation.id} data-focus-record={reservation.id} className={`hover:bg-[var(--color-surface-secondary)]/50 ${focusRowClass(focusedId, reservation.id)}`}>
-                      <Td className="font-mono text-xs font-bold">{reservation.reference}</Td>
-                      <Td>
-                        <p className="font-semibold">{reservation.contact.name}</p>
-                        <p className="text-xs text-[var(--color-text-secondary)]">{reservation.contact.phone}</p>
-                      </Td>
-                      <Td className="text-xs">
-                        <p className="font-semibold">{reservation.category.name}</p>
-                        <p className="text-[var(--color-text-secondary)]">
-                          {reservation.party_size} guests · {reservation.resource_mode === "venue"
-                            ? "Whole venue"
-                            : reservation.resource_mode === "table"
-                              ? reservation.tables.map((table) => table.display_name).filter(Boolean).join(", ") || "Tables"
-                              : reservation.seating_areas?.map((area) => area.name).filter(Boolean).join(", ") || "Seating area"}
-                        </p>
-                      </Td>
-                      <Td className="text-xs text-[var(--color-text-secondary)]">{new Date(reservation.starts_at).toLocaleString()}</Td>
-                      <Td><StatusPill label={reservation.status_label} tone={toneFor(reservation.status)} /><PaymentState reservation={reservation} /></Td>
-                      <Td>
-                        <div className="flex flex-wrap gap-1.5">
-                          <button type="button" onClick={() => setDetailId(reservation.id)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-bold text-[var(--color-text)]">
-                            <Eye className="h-3 w-3" /> Details
-                          </button>
-                          {reservation.status === "pending" && (
-                            <>
-                              <button type="button" disabled={busyId === reservation.id} onClick={() => void act(reservation, "approve")} className="rounded-lg border border-emerald-500/40 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Approve</button>
-                              <button type="button" disabled={busyId === reservation.id} onClick={() => setAction({ reservation, kind: "decline" })} className="rounded-lg border border-rose-500/40 px-2 py-1 text-[11px] font-bold text-rose-700 dark:text-rose-300">Decline</button>
-                            </>
-                          )}
-                          {reservation.status === "awaiting_payment" && (
-                            <button type="button" disabled={busyId === reservation.id} onClick={() => void act(reservation, "confirm")} className="rounded-lg border border-emerald-500/40 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Confirm</button>
-                          )}
-                          {reservation.status === "confirmed" && (
-                            <button type="button" disabled={busyId === reservation.id} onClick={() => void act(reservation, "complete")} className="rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-bold">Complete</button>
-                          )}
-                          {["pending", "awaiting_payment", "confirmed"].includes(reservation.status) && (
-                            <button type="button" disabled={busyId === reservation.id} onClick={() => setAction({ reservation, kind: "cancel" })} className="rounded-lg border border-[var(--color-border)] px-2 py-1 text-[11px] font-bold text-[var(--color-text-secondary)]">Cancel</button>
-                          )}
-                        </div>
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            </div>
-
-            <div className="space-y-3 md:hidden">
-              {rows.map((reservation) => (
-                <div key={reservation.id} data-focus-record={reservation.id} className={`rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-4 space-y-2.5 ${focusRowClass(focusedId, reservation.id)}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-mono text-xs font-bold">{reservation.reference}</p>
-                      <p className="mt-1 text-sm font-bold">{reservation.contact.name}</p>
-                      <p className="text-xs text-[var(--color-text-secondary)]">{reservation.party_size} guests · {new Date(reservation.starts_at).toLocaleString()}</p>
-                    </div>
-                    <StatusPill label={reservation.status_label} tone={toneFor(reservation.status)} />
-                  </div>
-                  <PaymentState reservation={reservation} />
-                  <div className="flex flex-wrap gap-1.5">
-                    <button type="button" onClick={() => setDetailId(reservation.id)} className="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-text)]">
-                      <Eye className="h-3 w-3" /> Details
-                    </button>
-                    {reservation.status === "pending" && (
-                      <>
-                        <button type="button" onClick={() => void act(reservation, "approve")} className="rounded-lg border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Approve</button>
-                        <button type="button" onClick={() => setAction({ reservation, kind: "decline" })} className="rounded-lg border border-rose-500/40 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 dark:text-rose-300">Decline</button>
-                      </>
-                    )}
-                    {reservation.status === "awaiting_payment" && (
-                      <button type="button" onClick={() => void act(reservation, "confirm")} className="rounded-lg border border-emerald-500/40 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Confirm</button>
-                    )}
-                    {reservation.status === "confirmed" && (
-                      <button type="button" onClick={() => void act(reservation, "complete")} className="rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[11px] font-bold">Complete</button>
-                    )}
-                    {["pending", "awaiting_payment", "confirmed"].includes(reservation.status) && (
-                      <button type="button" onClick={() => setAction({ reservation, kind: "cancel" })} className="rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[11px] font-bold text-[var(--color-text-secondary)]">Cancel</button>
-                    )}
-                  </div>
-                </div>
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(reservation) => reservation.id}
+        caption="Reservations in this view"
+        loading={loading}
+        emptyLabel="No reservations match the current view."
+        rowClassName={(reservation) => focusRowClass(focusedId, reservation.id)}
+        toolbar={
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap">
+              {["all", ...STATUSES].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => { setStatusFilter(value); setPage(1); }}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider ${
+                    statusFilter === value
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)]"
+                      : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]"
+                  }`}
+                >
+                  {value.replace(/_/g, " ")}
+                </button>
               ))}
             </div>
-
-            {meta && meta.last_page > 1 && (
-              <div className="mt-4 flex items-center justify-between gap-3 text-xs">
-                <span className="text-[var(--color-text-secondary)]">Page {meta.current_page} of {meta.last_page} · {meta.total} reservations</span>
-                <div className="flex gap-2">
-                  <button type="button" className={buttonSecondary} disabled={meta.current_page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</button>
-                  <button type="button" className={buttonSecondary} disabled={meta.current_page >= meta.last_page} onClick={() => setPage((current) => current + 1)}>Next</button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </Panel>
+            <label className="relative block">
+              <span className="sr-only">Search reservations</span>
+              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" />
+              <input
+                value={search}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                placeholder="Reference, guest or phone"
+                className="min-h-[38px] w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] py-1.5 pl-8 pr-3 text-xs font-semibold text-[var(--color-text)] sm:w-56"
+              />
+            </label>
+          </div>
+        }
+        server={{
+          page,
+          pageCount: Math.max(1, meta?.last_page ?? 1),
+          total: meta?.total ?? rows.length,
+          pageSize,
+          sort: null,
+          onPage: setPage,
+          onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+          onSort: () => undefined,
+          busy: loading,
+        }}
+      />
 
       <Panel>
         <div className="mb-4">

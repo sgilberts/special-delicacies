@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { AlertCircle, Loader2, X } from "lucide-react";
 import type { PageMeta, Tone } from "@/lib/inventory";
 import { FOCUSABLE_SELECTOR, nextFocusIndex } from "@/lib/dialogFocus";
+import Tooltip from "@/components/ui/Tooltip";
 
 export const inputClass =
   "w-full min-h-[42px] rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] px-3.5 py-2 text-sm text-[var(--color-text)] outline-none transition-colors focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-focus-ring)]";
@@ -147,12 +148,16 @@ export function Pager({ meta, onPage }: { meta: PageMeta | null; onPage: (page: 
         Page {meta.current_page} of {meta.last_page} · {meta.total} record{meta.total === 1 ? "" : "s"}
       </span>
       <div className="flex gap-2">
-        <button type="button" className={`${buttonSecondary} !min-h-9 !px-3 !text-xs`} disabled={meta.current_page <= 1} onClick={() => onPage(meta.current_page - 1)}>
-          Previous
-        </button>
-        <button type="button" className={`${buttonSecondary} !min-h-9 !px-3 !text-xs`} disabled={meta.current_page >= meta.last_page} onClick={() => onPage(meta.current_page + 1)}>
-          Next
-        </button>
+        <Tooltip label="Go to previous page">
+          <button type="button" aria-label="Go to previous page" className={`${buttonSecondary} !min-h-9 !px-3 !text-xs`} disabled={meta.current_page <= 1} onClick={() => onPage(meta.current_page - 1)}>
+            Previous
+          </button>
+        </Tooltip>
+        <Tooltip label="Go to next page">
+          <button type="button" aria-label="Go to next page" className={`${buttonSecondary} !min-h-9 !px-3 !text-xs`} disabled={meta.current_page >= meta.last_page} onClick={() => onPage(meta.current_page + 1)}>
+            Next
+          </button>
+        </Tooltip>
       </div>
     </div>
   );

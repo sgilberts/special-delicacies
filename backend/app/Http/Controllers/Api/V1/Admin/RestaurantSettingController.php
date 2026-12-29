@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\RestaurantSetting;
 use App\Services\AuditService;
+use App\Services\RestaurantBranding;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +57,7 @@ class RestaurantSettingController extends Controller
         ]);
 
         $oldValues = RestaurantSetting::all()->pluck('value', 'key')->all();
+        $previousName = (string) ($oldValues['restaurant_name'] ?? '');
 
         DB::transaction(function () use ($validated, $currentUser, $oldValues, $request) {
             $newValues = [];
@@ -115,6 +117,13 @@ class RestaurantSettingController extends Controller
                 $request
             );
         });
+
+        // Saving the restaurant name through this generic endpoint must refresh
+        // open sessions exactly like the website-content save does.
+        $branding = app(RestaurantBranding::class);
+        if ($branding->name() !== trim($previousName)) {
+            $branding->announce();
+        }
 
         $refreshed = RestaurantSetting::all();
         $grouped = [];

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { useConfirm, usePrompt } from "@/components/ui/ConfirmDialog";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
 
 type Payer = { type: string; id: number; name: string };
 type EligibleEntry = {
@@ -101,6 +103,83 @@ export default function AdminCreditReversalsPage() {
 
   if (!canView) return <p className="p-6 text-sm text-[var(--color-text-secondary)]">You do not have permission to view credit reversals.</p>;
 
+  // The reversal list arrives in one request, so the shared table sorts and
+  // pages those rows in the browser and no sort parameters are sent.
+  const columns: DataTableColumn<ReversalRequest>[] = [
+    {
+      key: "reference",
+      label: "Reference",
+      cardTitle: true,
+      sortValue: (request) => request.operation_reference,
+      sortType: "reference",
+      render: (request) => <span className="font-semibold">{request.operation_reference}</span>,
+    },
+    {
+      key: "payer",
+      label: "Payer",
+      sortValue: (request) => request.payer.name,
+      sortType: "text",
+      render: (request) => <>
+        {request.payer.name}
+        <small className="block text-[var(--color-text-secondary)]">{request.reason}</small>
+      </>,
+    },
+    {
+      key: "original",
+      label: "Original credit",
+      sortValue: (request) => request.original_entry?.reference ?? "",
+      sortType: "reference",
+      render: (request) => <>
+        {request.original_entry?.reference ?? "—"}
+        <small className="block text-[var(--color-text-secondary)]">{request.original_entry?.entry_type}</small>
+      </>,
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      align: "right",
+      sortValue: (request) => request.amount,
+      sortType: "currency",
+      render: (request) => <span className="font-semibold">{request.currency} {request.amount}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (request) => request.status,
+      sortType: "status",
+      render: (request) => <>
+        <span className="font-semibold">{request.status}</span>
+        {request.rejection_reason ? <small className="block font-normal text-[var(--color-danger)]">{request.rejection_reason}</small> : null}
+        {request.reversal_ledger_entry_id ? <small className="block font-normal text-[var(--color-text-secondary)]">ledger #{request.reversal_ledger_entry_id}</small> : null}
+      </>,
+    },
+    {
+      key: "requested",
+      label: "Requested",
+      sortValue: (request) => request.requested_at,
+      sortType: "date",
+      render: (request) => <>
+        {request.requested_by ?? "—"}
+        <small className="block text-[var(--color-text-secondary)]">{new Date(request.requested_at).toLocaleString()}</small>
+      </>,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (request) => <div className="flex flex-wrap gap-1">
+        {canApprove && request.status === "requested" && <>
+          <Tooltip label="Approve credit reversal">
+            <button type="button" disabled={busy} onClick={() => void approve(request)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Approve</button>
+          </Tooltip>
+          <Tooltip label="Reject credit reversal">
+            <button type="button" disabled={busy} onClick={() => void reject(request)} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Reject</button>
+          </Tooltip>
+        </>}
+      </div>,
+    },
+  ];
+
   return <div className="mx-auto max-w-7xl space-y-6">
     <header>
       <h1 className="text-2xl font-black">Customer credit reversals</h1>
@@ -130,25 +209,15 @@ export default function AdminCreditReversalsPage() {
 
     <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
       <h2 className="text-lg font-bold">Reversal requests</h2>
-      <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm">
-        <thead className="text-[var(--color-text-secondary)]"><tr><th className="p-2">Reference</th><th className="p-2">Payer</th><th className="p-2">Original credit</th><th className="p-2">Amount</th><th className="p-2">Status</th><th className="p-2">Requested</th><th className="p-2">Actions</th></tr></thead>
-        <tbody>{requests.map(request => <tr key={request.id} className="border-t align-top" style={{ borderColor: "var(--color-border)" }}>
-          <td className="p-2 font-semibold">{request.operation_reference}</td>
-          <td className="p-2">{request.payer.name}<small className="block text-[var(--color-text-secondary)]">{request.reason}</small></td>
-          <td className="p-2">{request.original_entry?.reference ?? "—"}<small className="block text-[var(--color-text-secondary)]">{request.original_entry?.entry_type}</small></td>
-          <td className="p-2 font-semibold">{request.currency} {request.amount}</td>
-          <td className="p-2 font-semibold">{request.status}{request.rejection_reason ? <small className="block font-normal text-[var(--color-danger)]">{request.rejection_reason}</small> : null}{request.reversal_ledger_entry_id ? <small className="block font-normal text-[var(--color-text-secondary)]">ledger #{request.reversal_ledger_entry_id}</small> : null}</td>
-          <td className="p-2">{request.requested_by ?? "—"}<small className="block text-[var(--color-text-secondary)]">{new Date(request.requested_at).toLocaleString()}</small></td>
-          <td className="p-2"><div className="flex flex-wrap gap-1">
-            {canApprove && request.status === "requested" && <>
-              <button type="button" disabled={busy} onClick={() => void approve(request)} className="min-h-9 rounded-lg border px-2 font-semibold" style={{ borderColor: "var(--color-border)" }}>Approve</button>
-              <button type="button" disabled={busy} onClick={() => void reject(request)} className="min-h-9 rounded-lg border px-2 font-semibold text-[var(--color-danger)]" style={{ borderColor: "var(--color-border)" }}>Reject</button>
-            </>}
-          </div></td>
-        </tr>)}
-        {requests.length === 0 && <tr><td colSpan={7} className="p-4 text-center text-[var(--color-text-secondary)]">No reversal requests recorded.</td></tr>}
-        </tbody>
-      </table></div>
+      <div className="mt-3">
+        <DataTable
+          columns={columns}
+          rows={requests}
+          rowKey={(request) => request.id}
+          caption="Credit reversal requests"
+          emptyLabel="No reversal requests recorded."
+        />
+      </div>
     </section>
   </div>;
 }

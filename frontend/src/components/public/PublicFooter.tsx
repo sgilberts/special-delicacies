@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { MapPin, Phone, Mail, Clock, Utensils, ArrowUpRight } from "lucide-react";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { assetUrl } from "@/lib/assetUrl";
 
 const quickLinks = [
@@ -19,7 +20,7 @@ const CURRENT_YEAR = new Date().getFullYear();
 export default function PublicFooter() {
   const { content } = useRestaurantContent();
   const logoUrl = assetUrl(content.restaurant_logo);
-  const brandName = content.restaurant_name || "Special Delicacies";
+  const restaurantName = useRestaurantName();
 
   return (
     <footer
@@ -40,7 +41,7 @@ export default function PublicFooter() {
           <div className="lg:col-span-5">
             <div className="flex items-center gap-3 mb-4">
               {logoUrl ? (
-                <img src={logoUrl} alt={brandName} className="h-11 w-11 rounded-xl object-cover border border-white/15" />
+                <img src={logoUrl} alt={restaurantName} className="h-11 w-11 rounded-xl object-cover border border-white/15" />
               ) : (
                 <span
                   className="grid h-11 w-11 place-items-center rounded-xl text-white shadow-md"
@@ -54,7 +55,7 @@ export default function PublicFooter() {
                   Accra · Fine Dining &amp; Delivery
                 </span>
                 <span className="font-display block text-2xl font-extrabold tracking-tight text-white">
-                  {brandName}
+                  {restaurantName}
                 </span>
               </div>
             </div>
@@ -160,7 +161,7 @@ export default function PublicFooter() {
         </div>
 
         <div className="mt-10 pt-6 border-t border-white/10 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-[#A79B8F]">
-          <p>{content.footer_copyright || `© ${CURRENT_YEAR} ${brandName}. Crafted in Accra.`}</p>
+          <p>{content.footer_copyright || `© ${CURRENT_YEAR} ${restaurantName}. Crafted in Accra.`}</p>
           <div className="flex items-center gap-4">
             <Link to="/account" className="hover:text-white transition-colors no-underline">
               Customer Portal

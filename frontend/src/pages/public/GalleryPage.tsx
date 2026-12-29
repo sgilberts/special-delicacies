@@ -75,7 +75,7 @@ export default function GalleryPage() {
           No gallery items published yet.
         </div>
       ) : (
-        <div className="mt-9 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="mt-9 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 xl:gap-6">
           {filteredItems.map((item) => (
             <MotionCard key={item.id}>
               <figure

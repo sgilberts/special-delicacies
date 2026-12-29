@@ -11,11 +11,13 @@ import AuthShell from "@/components/auth/AuthShell";
 import PasswordInput from "@/components/ui/PasswordInput";
 import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 export default function CustomerRegisterPage() {
   const navigate = useNavigate();
   const reduce = useReducedMotion();
   const { content } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -68,7 +70,7 @@ export default function CustomerRegisterPage() {
     <AuthShell
       backTo="/account/login"
       backLabel="Back to sign in"
-      brandName={content.restaurant_name || "Special Delicacies"}
+      brandName={restaurantName}
       brandLogo={content.restaurant_logo}
     >
       <MotionPage className="sd-container grid min-h-[calc(100vh-64px)] place-items-center py-10 sm:py-14">

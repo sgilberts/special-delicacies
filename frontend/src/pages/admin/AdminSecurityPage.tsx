@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, MonitorSmartphone, ShieldCheck, Users } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import LoginActivityPanel from "@/components/admin/security/LoginActivityPanel";
 import SecurityAlertsPanel from "@/components/admin/security/SecurityAlertsPanel";
 import SessionsPanel from "@/components/admin/security/SessionsPanel";
@@ -30,6 +31,7 @@ const TAB_LABELS: Record<TabKey, string> = {
  */
 export default function AdminSecurityPage() {
   const { user } = useAuth();
+  const restaurantName = useRestaurantName();
   const [params, setParams] = useSearchParams();
   const permissions = user?.permissions ?? [];
   const roles = user?.roles ?? [];
@@ -53,8 +55,8 @@ export default function AdminSecurityPage() {
       : allowedTabs[0] ?? null;
 
   useEffect(() => {
-    document.title = "Security Monitoring | Special Delicacies Admin";
-  }, []);
+    document.title = `Security Monitoring | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const selectTab = (tab: TabKey) => {
     const next = new URLSearchParams(params);

@@ -14,6 +14,7 @@ import {
   type ReportPagination,
   type ReportPreset,
 } from "@/lib/reports";
+import type { PageSizeOption } from "@/lib/tableModel";
 
 type ReportResponse = {
   period: PeriodMeta;
@@ -35,7 +36,8 @@ type Props = {
   canExport: boolean;
 };
 
-const PER_PAGE = 25;
+/** Reports open at the same ten rows per page as every other table. */
+const DEFAULT_PER_PAGE = 10;
 
 /** One report tab: filters, summary cards, paginated rows and a scoped CSV export. */
 export default function DataReportPanel({ report, config, preset, from, to, onPreset, onFrom, onTo, canExport }: Props) {
@@ -44,6 +46,7 @@ export default function DataReportPanel({ report, config, preset, from, to, onPr
   const [error, setError] = useState("");
   const [exporting, setExporting] = useState(false);
   const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState<PageSizeOption>(DEFAULT_PER_PAGE);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>({});
@@ -56,9 +59,9 @@ export default function DataReportPanel({ report, config, preset, from, to, onPr
 
   const filterKey = JSON.stringify(filters);
   const query = useMemo(
-    () => reportQueryParams({ preset, from, to, search: debouncedSearch, page, perPage: PER_PAGE, filters }),
+    () => reportQueryParams({ preset, from, to, search: debouncedSearch, page, perPage, filters }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [preset, from, to, debouncedSearch, page, filterKey],
+    [preset, from, to, debouncedSearch, page, perPage, filterKey],
   );
 
   const load = useCallback(async () => {
@@ -158,6 +161,11 @@ export default function DataReportPanel({ report, config, preset, from, to, onPr
         emptyLabel={config.emptyLabel}
         pagination={data?.pagination}
         onPage={setPage}
+        onPageSizeChange={(size) => {
+          setPerPage(size);
+          setPage(1);
+        }}
+        caption={`${report.replace(/-/g, " ")} report rows`}
       />
 
       {data?.definitions && (

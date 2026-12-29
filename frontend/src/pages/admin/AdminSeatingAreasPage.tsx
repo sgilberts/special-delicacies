@@ -3,9 +3,12 @@ import { ArrowDown, ArrowUp, ImagePlus, Pencil, Plus, Search, Trash2, Users } fr
 import api from "@/lib/api";
 import { assetUrl } from "@/lib/assetUrl";
 import {
-  EmptyState, ErrorBanner, LoadingState, Modal, PageHeader, Panel, StatCard, StatusPill,
-  TableShell, Td, Th, buttonDanger, buttonPrimary, buttonSecondary, inputClass,
+  ErrorBanner, Modal, PageHeader, Panel, StatCard, StatusPill,
+  buttonDanger, buttonPrimary, buttonSecondary, inputClass,
 } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import type { SeatingAreaRecord } from "@/types/reservations";
 
 interface SeatingAreaStats {
@@ -32,8 +35,6 @@ const EMPTY_FORM: FormState = {
   is_bookable: true,
 };
 
-const PAGE_SIZE = 8;
-
 export default function AdminSeatingAreasPage() {
   const [areas, setAreas] = useState<SeatingAreaRecord[]>([]);
   const [stats, setStats] = useState<SeatingAreaStats>({ total: 0, active: 0, inactive: 0 });
@@ -41,7 +42,6 @@ export default function AdminSeatingAreasPage() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
-  const [page, setPage] = useState(1);
 
   const [editing, setEditing] = useState<SeatingAreaRecord | null>(null);
   const [showForm, setShowForm] = useState(false);
@@ -79,13 +79,6 @@ export default function AdminSeatingAreasPage() {
       return area.name.toLowerCase().includes(term) || (area.description ?? "").toLowerCase().includes(term);
     });
   }, [areas, search, statusFilter]);
-
-  const lastPage = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const visible = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-
-  useEffect(() => {
-    if (page > lastPage) setPage(lastPage);
-  }, [page, lastPage]);
 
   function openCreate() {
     setEditing(null);
@@ -251,6 +244,92 @@ export default function AdminSeatingAreasPage() {
     }
   }
 
+  // The whole seating-area list arrives in one request, so the shared table
+  // sorts and pages the filtered rows locally.
+  const columns: DataTableColumn<SeatingAreaRecord>[] = [
+    {
+      key: "area",
+      label: "Area",
+      cardTitle: true,
+      sortValue: (area) => area.name,
+      sortType: "text",
+      render: (area) => (
+        <div className="flex items-center gap-3">
+          {area.primary_image_url ? (
+            <img src={assetUrl(area.primary_image_url) ?? undefined} alt="" className="h-10 w-10 rounded-lg object-cover" />
+          ) : (
+            <span className="grid h-10 w-10 place-items-center rounded-lg bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]">
+              <ImagePlus size={15} />
+            </span>
+          )}
+          <div>
+            <p className="font-semibold">{area.name}</p>
+            <p className="text-[11px] text-[var(--color-text-secondary)]">{area.images.length} image{area.images.length === 1 ? "" : "s"}</p>
+          </div>
+        </div>
+      ),
+    },
+    {
+      key: "description",
+      label: "Description",
+      sortValue: (area) => area.description ?? "",
+      sortType: "text",
+      cellClassName: "max-w-[240px] text-xs text-[var(--color-text-secondary)]",
+      render: (area) => area.description || "—",
+    },
+    {
+      key: "capacity",
+      label: "Capacity",
+      sortValue: (area) => area.capacity,
+      sortType: "number",
+      render: (area) => (
+        <span className="inline-flex items-center gap-1 tabular-nums">
+          <Users size={12} aria-hidden="true" /> {area.capacity} guests
+        </span>
+      ),
+    },
+    {
+      key: "tables",
+      label: "Tables",
+      sortValue: (area) => area.tables_count,
+      sortType: "number",
+      render: (area) => <span className="tabular-nums">{area.tables_count}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (area) => (area.is_active ? "Active" : "Inactive"),
+      sortType: "status",
+      render: (area) => (
+        <Tooltip label={`${area.is_active ? "Deactivate" : "Activate"} ${area.name}`}>
+          <button type="button" onClick={() => void toggleStatus(area)} aria-label={`Toggle ${area.name} status`}>
+            <StatusPill label={area.is_active ? "Active" : "Inactive"} tone={area.is_active ? "success" : "neutral"} />
+          </button>
+        </Tooltip>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (area) => (
+        <div className="flex items-center justify-end gap-1.5">
+          <Tooltip label={`Edit ${area.name}`}>
+            <button type="button" onClick={() => openEdit(area)} className="rounded-lg border border-[var(--color-border)] p-1.5 text-[var(--color-text)] hover:border-[var(--color-accent)]" aria-label={`Edit ${area.name}`}>
+              <Pencil size={14} />
+            </button>
+          </Tooltip>
+          <Tooltip label={`Remove ${area.name}`}>
+            <button type="button" onClick={() => setConfirmDelete(area)} className="rounded-lg border border-[var(--color-border)] p-1.5 text-[var(--color-danger)] hover:border-[var(--color-danger)]" aria-label={`Remove ${area.name}`}>
+              <Trash2 size={14} />
+            </button>
+          </Tooltip>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -272,138 +351,45 @@ export default function AdminSeatingAreasPage() {
       {error && <ErrorBanner message={error} />}
 
       <Panel>
-        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-wrap gap-2">
-            {(["all", "active", "inactive"] as const).map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => { setStatusFilter(value); setPage(1); }}
-                className={`rounded-full border px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${
-                  statusFilter === value
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)]"
-                    : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]"
-                }`}
-              >
-                {value}
-              </button>
-            ))}
-          </div>
-          <label className="relative block">
-            <span className="sr-only">Search seating areas</span>
-            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" />
-            <input
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-              placeholder="Search seating areas"
-              className="min-h-[38px] w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] py-1.5 pl-8 pr-3 text-xs font-semibold text-[var(--color-text)] sm:w-56"
-            />
-          </label>
-        </div>
-
-        {loading ? (
-          <LoadingState label="Loading seating areas…" />
-        ) : filtered.length === 0 ? (
-          <EmptyState message={areas.length === 0 ? "No seating areas yet. Add your first one." : "No seating areas match this filter."} />
-        ) : (
-          <>
-            <div className="hidden md:block">
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Area</Th>
-                    <Th>Description</Th>
-                    <Th>Capacity</Th>
-                    <Th>Tables</Th>
-                    <Th>Status</Th>
-                    <Th>Actions</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {visible.map((area) => (
-                    <tr key={area.id} className="hover:bg-[var(--color-surface-secondary)]/50">
-                      <Td>
-                        <div className="flex items-center gap-3">
-                          {area.primary_image_url ? (
-                            <img src={assetUrl(area.primary_image_url) ?? undefined} alt="" className="h-10 w-10 rounded-lg object-cover" />
-                          ) : (
-                            <span className="grid h-10 w-10 place-items-center rounded-lg bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)]">
-                              <ImagePlus size={15} />
-                            </span>
-                          )}
-                          <div>
-                            <p className="font-semibold">{area.name}</p>
-                            <p className="text-[11px] text-[var(--color-text-secondary)]">{area.images.length} image{area.images.length === 1 ? "" : "s"}</p>
-                          </div>
-                        </div>
-                      </Td>
-                      <Td className="max-w-[240px] text-xs text-[var(--color-text-secondary)]">{area.description || "—"}</Td>
-                      <Td className="tabular-nums">{area.capacity} guests</Td>
-                      <Td className="tabular-nums">{area.tables_count}</Td>
-                      <Td>
-                        <button type="button" onClick={() => void toggleStatus(area)} aria-label={`Toggle ${area.name} status`}>
-                          <StatusPill label={area.is_active ? "Active" : "Inactive"} tone={area.is_active ? "success" : "neutral"} />
-                        </button>
-                      </Td>
-                      <Td>
-                        <div className="flex items-center gap-1.5">
-                          <button type="button" onClick={() => openEdit(area)} className="rounded-lg border border-[var(--color-border)] p-1.5 text-[var(--color-text)] hover:border-[var(--color-accent)]" aria-label={`Edit ${area.name}`}>
-                            <Pencil size={14} />
-                          </button>
-                          <button type="button" onClick={() => setConfirmDelete(area)} className="rounded-lg border border-[var(--color-border)] p-1.5 text-[var(--color-danger)] hover:border-[var(--color-danger)]" aria-label={`Remove ${area.name}`}>
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            </div>
-
-            <div className="space-y-2.5 md:hidden">
-              {visible.map((area) => (
-                <div key={area.id} className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      {area.primary_image_url ? (
-                        <img src={assetUrl(area.primary_image_url) ?? undefined} alt="" className="h-12 w-12 rounded-lg object-cover" />
-                      ) : (
-                        <span className="grid h-12 w-12 place-items-center rounded-lg bg-[var(--color-surface)] text-[var(--color-text-secondary)]">
-                          <ImagePlus size={16} />
-                        </span>
-                      )}
-                      <div>
-                        <p className="font-display text-sm font-bold text-[var(--color-text)]">{area.name}</p>
-                        <p className="mt-0.5 line-clamp-2 text-xs text-[var(--color-text-secondary)]">{area.description || "No description"}</p>
-                      </div>
-                    </div>
-                    <StatusPill label={area.is_active ? "Active" : "Inactive"} tone={area.is_active ? "success" : "neutral"} />
-                  </div>
-                  <div className="mt-2 flex items-center justify-between">
-                    <p className="flex items-center gap-1 text-xs font-semibold tabular-nums text-[var(--color-accent)]">
-                      <Users size={12} /> {area.capacity} guests · {area.tables_count} tables
-                    </p>
-                    <div className="flex gap-1.5">
-                      <button type="button" onClick={() => openEdit(area)} className="rounded-lg border border-[var(--color-border)] p-1.5" aria-label={`Edit ${area.name}`}><Pencil size={13} /></button>
-                      <button type="button" onClick={() => setConfirmDelete(area)} className="rounded-lg border border-[var(--color-border)] p-1.5 text-[var(--color-danger)]" aria-label={`Remove ${area.name}`}><Trash2 size={13} /></button>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {lastPage > 1 && (
-              <div className="mt-4 flex items-center justify-between gap-3 text-xs">
-                <span className="text-[var(--color-text-secondary)]">Page {page} of {lastPage}</span>
-                <div className="flex gap-2">
-                  <button type="button" className={buttonSecondary} disabled={page <= 1} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</button>
-                  <button type="button" className={buttonSecondary} disabled={page >= lastPage} onClick={() => setPage((current) => current + 1)}>Next</button>
-                </div>
+        <DataTable
+          columns={columns}
+          rows={filtered}
+          rowKey={(area) => area.id}
+          caption="Seating areas"
+          loading={loading}
+          emptyLabel={areas.length === 0 ? "No seating areas yet. Add your first one." : "No seating areas match this filter."}
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+          toolbar={
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap gap-2">
+                {(["all", "active", "inactive"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setStatusFilter(value)}
+                    className={`rounded-full border px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${
+                      statusFilter === value
+                        ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)]"
+                        : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]"
+                    }`}
+                  >
+                    {value}
+                  </button>
+                ))}
               </div>
-            )}
-          </>
-        )}
+              <label className="relative block">
+                <span className="sr-only">Search seating areas</span>
+                <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" />
+                <input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search seating areas"
+                  className="min-h-[38px] w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] py-1.5 pl-8 pr-3 text-xs font-semibold text-[var(--color-text)] sm:w-56"
+                />
+              </label>
+            </div>
+          }
+        />
       </Panel>
 
       {showForm && (
@@ -476,9 +462,15 @@ export default function AdminSeatingAreasPage() {
                       <li key={image.id} className="flex items-center gap-2 rounded-lg border border-[var(--color-border)] p-2">
                         <img src={assetUrl(image.url) ?? undefined} alt="" className="h-12 w-16 rounded object-cover" />
                         <span className="flex-1 text-[11px] text-[var(--color-text-secondary)]">Image {index + 1}</span>
-                        <button type="button" onClick={() => void reorderImage(image.id, -1)} disabled={index === 0 || imageBusy} className="rounded border border-[var(--color-border)] p-1 disabled:opacity-40" aria-label="Move image up"><ArrowUp size={12} /></button>
-                        <button type="button" onClick={() => void reorderImage(image.id, 1)} disabled={index === editing.images.length - 1 || imageBusy} className="rounded border border-[var(--color-border)] p-1 disabled:opacity-40" aria-label="Move image down"><ArrowDown size={12} /></button>
-                        <button type="button" onClick={() => void removeImage(image.id)} disabled={imageBusy} className="rounded border border-[var(--color-border)] p-1 text-[var(--color-danger)]" aria-label="Remove image"><Trash2 size={12} /></button>
+                        <Tooltip label="Move this image up">
+                          <button type="button" onClick={() => void reorderImage(image.id, -1)} disabled={index === 0 || imageBusy} className="rounded border border-[var(--color-border)] p-1 disabled:opacity-40" aria-label="Move image up"><ArrowUp size={12} /></button>
+                        </Tooltip>
+                        <Tooltip label="Move this image down">
+                          <button type="button" onClick={() => void reorderImage(image.id, 1)} disabled={index === editing.images.length - 1 || imageBusy} className="rounded border border-[var(--color-border)] p-1 disabled:opacity-40" aria-label="Move image down"><ArrowDown size={12} /></button>
+                        </Tooltip>
+                        <Tooltip label="Remove this image">
+                          <button type="button" onClick={() => void removeImage(image.id)} disabled={imageBusy} className="rounded border border-[var(--color-border)] p-1 text-[var(--color-danger)]" aria-label="Remove image"><Trash2 size={12} /></button>
+                        </Tooltip>
                       </li>
                     ))}
                   </ul>

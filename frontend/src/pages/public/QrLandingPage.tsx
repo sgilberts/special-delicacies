@@ -5,6 +5,8 @@ import { AlertTriangle, CreditCard, Minus, Plus, Utensils } from "lucide-react";
 import api from "@/lib/api";
 import ThemeToggle from "@/components/public/ThemeToggle";
 import { MotionCard, MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import Tooltip from "@/components/ui/Tooltip";
 import { calculateBagSummary, formatCedis, resolveDishImage } from "@/lib/hospitality";
 import type { ApiResponse, MenuCategory, MenuItem } from "@/types/api";
 
@@ -16,6 +18,7 @@ interface TableDetails {
 export default function QrLandingPage() {
   const { token: routeToken } = useParams();
   const [searchParams] = useSearchParams();
+  const restaurantName = useRestaurantName();
   const reduce = useReducedMotion();
   // QR printouts point at /table/?token=<64-char token>; the path form is kept
   // for older links.
@@ -106,7 +109,7 @@ export default function QrLandingPage() {
           </span>
           <div>
             <p className="font-display font-extrabold text-sm">Table {table?.table_number ?? "—"}</p>
-            <p className="text-xs text-[var(--color-text-secondary)]">{table?.seating_area_name ?? "Special Delicacies"}</p>
+            <p className="text-xs text-[var(--color-text-secondary)]">{table?.seating_area_name ?? restaurantName}</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -144,9 +147,13 @@ export default function QrLandingPage() {
                     </div>
                     {found ? (
                       <div className="flex items-center gap-1.5 shrink-0">
-                        <button type="button" onClick={() => adjust(item, -1)} aria-label={`Remove one ${item.name}`} className="grid h-8 w-8 place-items-center rounded-full border border-[var(--color-border)]"><Minus size={13} /></button>
+                        <Tooltip label={`Remove one ${item.name}`}>
+                          <button type="button" onClick={() => adjust(item, -1)} aria-label={`Remove one ${item.name}`} className="grid h-8 w-8 place-items-center rounded-full border border-[var(--color-border)]"><Minus size={13} /></button>
+                        </Tooltip>
                         <span className="tabular-nums w-5 text-center text-sm font-extrabold">{found.qty}</span>
-                        <button type="button" onClick={() => adjust(item, 1)} aria-label={`Add one ${item.name}`} className="grid h-8 w-8 place-items-center rounded-full bg-[var(--color-accent)] text-white"><Plus size={13} /></button>
+                        <Tooltip label={`Add one ${item.name}`}>
+                          <button type="button" onClick={() => adjust(item, 1)} aria-label={`Add one ${item.name}`} className="grid h-8 w-8 place-items-center rounded-full bg-[var(--color-accent)] text-white"><Plus size={13} /></button>
+                        </Tooltip>
                       </div>
                     ) : (
                       <button type="button" onClick={() => adjust(item, 1)} className="btn-accent !min-h-9 !px-3.5 !py-1.5 !text-xs shrink-0">

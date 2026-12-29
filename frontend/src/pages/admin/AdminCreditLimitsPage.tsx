@@ -5,22 +5,19 @@ import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
 import { usePrompt } from "@/components/ui/ConfirmDialog";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
   Definitions,
-  EmptyState,
   ErrorBanner,
   Field,
   Figure,
-  LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   PolicyBanner,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   apiMessage,
   buttonDanger,
   buttonPrimary,
@@ -70,6 +67,7 @@ export default function AdminCreditLimitsPage() {
   const [rows, setRows] = useState<CreditLimit[]>([]);
   const [meta, setMeta] = useState<FinanceMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -90,7 +88,7 @@ export default function AdminCreditLimitsPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await financeApi.creditLimits.list({ page, per_page: 20, status: statusFilter || undefined, search: search || undefined });
+      const response = await financeApi.creditLimits.list({ page, per_page: pageSize, status: statusFilter || undefined, search: search || undefined });
       setRows(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
       setEnforcement(response.data.enforcement ?? null);
@@ -99,7 +97,7 @@ export default function AdminCreditLimitsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, search]);
+  }, [page, statusFilter, search, pageSize]);
 
   useEffect(() => {
     void load();
@@ -180,6 +178,143 @@ export default function AdminCreditLimitsPage() {
 
   const payerOptions = form.payer_type === "customer" ? customers : organisations;
 
+  // The API paginates the register and takes no sort parameter, so no header
+  // claims a sort the endpoint cannot honour. Limits, exposure and the
+  // available balance stay visible on a phone; only "Proposed by" is secondary.
+  const columns: DataTableColumn<CreditLimit>[] = [
+    {
+      key: "payer",
+      label: "Payer",
+      cardTitle: true,
+      render: (limit) => (
+        <Tooltip label="Open this credit limit and its decision history">
+          <button
+            type="button"
+            className="text-left font-semibold text-[var(--color-text)] underline-offset-2 hover:underline"
+            onClick={() => void openDetail(limit.id)}
+            aria-label={`Open the credit limit for ${limit.payer ?? "this payer"}`}
+          >
+            {limit.payer ?? `#${limit.customer_id ?? limit.organisation_id}`}
+          </button>
+        </Tooltip>
+      ),
+    },
+    {
+      key: "payer_type",
+      label: "Type",
+      render: (limit) => humanize(limit.payer_type),
+    },
+    {
+      key: "limit",
+      label: "Limit",
+      align: "right",
+      render: (limit) => <span className="tabular-nums">{formatMoney(limit.limit_amount, limit.currency)}</span>,
+    },
+    {
+      key: "exposure",
+      label: "Exposure",
+      align: "right",
+      render: (limit) => <span className="tabular-nums">{formatMoney(limit.exposure, limit.currency)}</span>,
+    },
+    {
+      key: "available",
+      label: "Available",
+      align: "right",
+      render: (limit) => <span className="tabular-nums">{formatMoney(limit.available_credit, limit.currency)}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (limit) => <StatusPill label={humanize(limit.status)} tone={statusTone(limit.status)} />,
+    },
+    {
+      key: "proposed_by",
+      label: "Proposed by",
+      hideBelow: "lg",
+      render: (limit) => limit.proposed_by ?? "—",
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (limit) => (
+        <div className="flex flex-wrap justify-end gap-2">
+          {canApprove && limit.status === "pending" && (
+            <>
+              <Tooltip label={`Approve this credit limit for ${limit.payer ?? "this payer"}`}>
+                <button type="button" className={buttonPrimary} onClick={() => void act(limit, "approve")}>Approve</button>
+              </Tooltip>
+              <Tooltip label={`Reject this credit limit proposal for ${limit.payer ?? "this payer"}`}>
+                <button type="button" className={buttonDanger} onClick={() => void act(limit, "reject")}>Reject</button>
+              </Tooltip>
+            </>
+          )}
+          {canApprove && limit.status === "approved" && (
+            <>
+              <Tooltip label={`Suspend this approved credit limit for ${limit.payer ?? "this payer"}`}>
+                <button type="button" className={buttonSecondary} onClick={() => void act(limit, "suspend")}>Suspend</button>
+              </Tooltip>
+              <Tooltip label={`Remove this credit limit for ${limit.payer ?? "this payer"}`}>
+                <button type="button" className={buttonDanger} onClick={() => void act(limit, "remove")}>Remove</button>
+              </Tooltip>
+            </>
+          )}
+          {canApprove && limit.status === "suspended" && (
+            <Tooltip label={`Remove this suspended credit limit for ${limit.payer ?? "this payer"}`}>
+              <button type="button" className={buttonDanger} onClick={() => void act(limit, "remove")}>Remove</button>
+            </Tooltip>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  // The decision history arrives with the detail payload, so the shared table
+  // sorts and pages those rows locally.
+  const eventColumns: DataTableColumn<CreditLimitEvent>[] = [
+    {
+      key: "action",
+      label: "Action",
+      cardTitle: true,
+      sortValue: (event) => humanize(event.action),
+      sortType: "text",
+      render: (event) => humanize(event.action),
+    },
+    {
+      key: "transition",
+      label: "From → to",
+      sortValue: (event) => humanize(event.from_status ?? "—"),
+      sortType: "text",
+      render: (event) => <>{humanize(event.from_status ?? "—")} → {humanize(event.to_status ?? "—")}</>,
+    },
+    {
+      key: "amount",
+      label: "Amount",
+      align: "right",
+      sortValue: (event) => event.limit_amount,
+      sortType: "currency",
+      render: (event) => (
+        <span className="tabular-nums">{event.limit_amount ? formatMoney(event.limit_amount, detail?.limit.currency) : "—"}</span>
+      ),
+    },
+    {
+      key: "by",
+      label: "By",
+      hideBelow: "sm",
+      sortValue: (event) => event.user,
+      sortType: "text",
+      render: (event) => event.user ?? "—",
+    },
+    {
+      key: "when",
+      label: "When",
+      sortValue: (event) => event.created_at,
+      sortType: "date",
+      render: (event) => formatDate(event.created_at),
+    },
+  ];
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -211,90 +346,52 @@ export default function AdminCreditLimitsPage() {
         />
       )}
 
-      {error && <ErrorBanner message={error} />}
-
       <Panel>
-        <div className="mb-3 grid gap-2 sm:grid-cols-2">
-          <input
-            className={inputClass}
-            placeholder="Search customer or organisation"
-            value={search}
-            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-            aria-label="Search credit limits"
-          />
-          <select
-            className={inputClass}
-            value={statusFilter}
-            onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
-            aria-label="Filter by status"
-          >
-            <option value="">All statuses</option>
-            <option value="pending">Pending decision</option>
-            <option value="approved">Approved</option>
-            <option value="suspended">Suspended</option>
-            <option value="rejected">Rejected</option>
-            <option value="removed">Removed</option>
-          </select>
-        </div>
-
-        {loading && rows.length === 0 ? (
-          <LoadingState label="Loading credit limits…" />
-        ) : rows.length === 0 ? (
-          <EmptyState message="No credit limits recorded yet." />
-        ) : (
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Payer</Th>
-                <Th>Type</Th>
-                <Th className="text-right">Limit</Th>
-                <Th className="text-right">Exposure</Th>
-                <Th className="hidden md:table-cell text-right">Available</Th>
-                <Th>Status</Th>
-                <Th className="hidden lg:table-cell">Proposed by</Th>
-                <Th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((limit) => (
-                <tr key={limit.id}>
-                  <Td>
-                    <button type="button" className="text-left font-semibold text-[var(--color-text)] underline-offset-2 hover:underline" onClick={() => void openDetail(limit.id)}>
-                      {limit.payer ?? `#${limit.customer_id ?? limit.organisation_id}`}
-                    </button>
-                  </Td>
-                  <Td>{humanize(limit.payer_type)}</Td>
-                  <Td className="text-right">{formatMoney(limit.limit_amount, limit.currency)}</Td>
-                  <Td className="text-right">{formatMoney(limit.exposure, limit.currency)}</Td>
-                  <Td className="hidden md:table-cell text-right">{formatMoney(limit.available_credit, limit.currency)}</Td>
-                  <Td><StatusPill label={humanize(limit.status)} tone={statusTone(limit.status)} /></Td>
-                  <Td className="hidden lg:table-cell">{limit.proposed_by ?? "—"}</Td>
-                  <Td>
-                    <div className="flex justify-end gap-2">
-                      {canApprove && limit.status === "pending" && (
-                        <>
-                          <button type="button" className={buttonPrimary} onClick={() => void act(limit, "approve")}>Approve</button>
-                          <button type="button" className={buttonDanger} onClick={() => void act(limit, "reject")}>Reject</button>
-                        </>
-                      )}
-                      {canApprove && limit.status === "approved" && (
-                        <>
-                          <button type="button" className={buttonSecondary} onClick={() => void act(limit, "suspend")}>Suspend</button>
-                          <button type="button" className={buttonDanger} onClick={() => void act(limit, "remove")}>Remove</button>
-                        </>
-                      )}
-                      {canApprove && limit.status === "suspended" && (
-                        <button type="button" className={buttonDanger} onClick={() => void act(limit, "remove")}>Remove</button>
-                      )}
-                    </div>
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
-        )}
-
-        <Pager meta={meta} onPage={setPage} />
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(limit) => limit.id}
+          caption="Customer credit limits"
+          loading={loading}
+          error={error}
+          emptyLabel="No credit limits recorded yet."
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+          toolbar={
+            <div className="grid gap-2 sm:grid-cols-2">
+              <input
+                className={inputClass}
+                placeholder="Search customer or organisation"
+                value={search}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+                aria-label="Search credit limits"
+              />
+              <select
+                className={inputClass}
+                value={statusFilter}
+                onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
+                aria-label="Filter by status"
+              >
+                <option value="">All statuses</option>
+                <option value="pending">Pending decision</option>
+                <option value="approved">Approved</option>
+                <option value="suspended">Suspended</option>
+                <option value="rejected">Rejected</option>
+                <option value="removed">Removed</option>
+              </select>
+            </div>
+          }
+          server={{
+            page,
+            pageCount: meta?.last_page ?? 1,
+            total: meta?.total ?? rows.length,
+            pageSize,
+            sort: null,
+            onPage: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+            onSort: () => undefined,
+            busy: loading,
+          }}
+        />
       </Panel>
 
       {showForm && (
@@ -368,28 +465,16 @@ export default function AdminCreditLimitsPage() {
 
             <div>
               <h3 className="text-sm font-semibold text-[var(--color-text)]">History</h3>
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Action</Th>
-                    <Th>From → to</Th>
-                    <Th className="text-right">Amount</Th>
-                    <Th className="hidden sm:table-cell">By</Th>
-                    <Th>When</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.events.map((event) => (
-                    <tr key={event.id}>
-                      <Td>{humanize(event.action)}</Td>
-                      <Td>{humanize(event.from_status ?? "—")} → {humanize(event.to_status ?? "—")}</Td>
-                      <Td className="text-right">{event.limit_amount ? formatMoney(event.limit_amount, detail.limit.currency) : "—"}</Td>
-                      <Td className="hidden sm:table-cell">{event.user ?? "—"}</Td>
-                      <Td>{formatDate(event.created_at)}</Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
+              <div className="mt-2">
+                <DataTable
+                  columns={eventColumns}
+                  rows={detail.events}
+                  rowKey={(event) => event.id}
+                  caption={`Credit limit history for ${detail.limit.payer ?? "this payer"}`}
+                  emptyLabel="No decisions have been recorded for this credit limit."
+                  density="compact"
+                />
+              </div>
               {detail.events.some((event) => event.reason) && (
                 <ul className="mt-2 space-y-1 text-xs text-[var(--color-text-secondary)]">
                   {detail.events.filter((event) => event.reason).map((event) => (

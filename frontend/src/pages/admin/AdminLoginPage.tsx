@@ -5,6 +5,7 @@ import { ArrowLeft, LoaderCircle, Lock, ShieldCheck, UtensilsCrossed } from "luc
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { assetUrl } from "@/lib/assetUrl";
 import type { ApiResponse, AuthUser } from "@/types/api";
 import type { TwoFactorChallenge } from "@/lib/twoFactor";
@@ -16,6 +17,7 @@ import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 export default function AdminLoginPage() {
   const { login } = useAuth();
   const { content } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
   const brandLogo = assetUrl(content.restaurant_logo);
   const reduce = useReducedMotion();
   const navigate = useNavigate();
@@ -65,7 +67,7 @@ export default function AdminLoginPage() {
     <AuthShell
       backTo="/"
       backLabel="Public site"
-      brandName={content.restaurant_name || "Special Delicacies"}
+      brandName={restaurantName}
       brandLogo={content.restaurant_logo}
     >
       <MotionPage className="relative flex min-h-[calc(100vh-64px)] items-center justify-center px-4 py-10 text-[var(--color-text)]">
@@ -74,7 +76,7 @@ export default function AdminLoginPage() {
         <div className="relative hidden lg:col-span-5 lg:flex lg:flex-col lg:justify-between overflow-hidden bg-[#14110F] p-8 text-[#FAF7F2]">
           <img
             src="/images/hero-dining.jpg"
-            alt="Special Delicacies dining hall"
+            alt={`${restaurantName} dining hall`}
             className="absolute inset-0 h-full w-full object-cover opacity-35"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#14110F] via-[#14110F]/80 to-[#14110F]/55" />
@@ -91,7 +93,7 @@ export default function AdminLoginPage() {
               </span>
             )}
             <div>
-              <p className="font-display text-sm font-extrabold tracking-tight text-white">{content.restaurant_name}</p>
+              <p className="font-display text-sm font-extrabold tracking-tight text-white">{restaurantName}</p>
               <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[var(--color-highlight)]">Operations Suite</p>
             </div>
           </div>
@@ -117,7 +119,7 @@ export default function AdminLoginPage() {
             </div>
             <div>
               <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[var(--color-accent)]">
-                {content.restaurant_name}
+                {restaurantName}
               </p>
               <h1 className="font-display text-2xl font-extrabold tracking-tight">Staff & Operations Portal</h1>
             </div>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Http\Controllers\Concerns\SortsListings;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\PaymentTransaction;
@@ -15,6 +16,8 @@ use Illuminate\Http\Request;
 
 class AdminOrderController extends Controller
 {
+    use SortsListings;
+
     public function __construct(
         protected OrderService $orderService,
         protected AuditService $auditService
@@ -133,7 +136,15 @@ class AdminOrderController extends Controller
                 : null,
         ];
 
-        $orders = $query->latest('created_at')->paginate($request->integer('per_page', 20));
+        // Whitelisted sort columns only; the queue stays newest-first by default.
+        $this->applySort($query, $request, [
+            'created_at' => 'created_at',
+            'total' => 'total',
+            'status' => 'status',
+            'order_number' => 'order_number',
+        ], 'created_at', 'desc');
+
+        $orders = $query->paginate($request->integer('per_page', 20));
         $orders->getCollection()->each(function (Order $order) {
             $order->setAttribute('payment_details', $order->paymentDetails());
         });

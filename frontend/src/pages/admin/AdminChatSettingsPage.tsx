@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import type { ApiResponse } from "@/types/api";
 
 interface ChatSettings {
@@ -14,18 +15,19 @@ interface ChatSettings {
 }
 
 export default function AdminChatSettingsPage() {
+  const restaurantName = useRestaurantName();
   const [settings, setSettings] = useState<ChatSettings | null>(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    document.title = "Chat Availability | Special Delicacies";
+    document.title = `Chat Availability | ${restaurantName}`;
     const timer = window.setTimeout(() => {
       void api.get<ApiResponse<ChatSettings>>("/admin/chat/settings").then((result) => setSettings(result.data.data)).catch(() => setError("You do not have permission to manage chat settings."));
     }, 0);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [restaurantName]);
 
   const update = <K extends keyof ChatSettings>(key: K, value: ChatSettings[K]) => setSettings((current) => current ? { ...current, [key]: value } : current);
   const save = async () => {

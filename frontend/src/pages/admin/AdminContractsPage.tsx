@@ -3,20 +3,17 @@ import { Loader2, Plus, RefreshCw, Search } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
-  LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   PolicyBanner,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   apiMessage,
   buttonPrimary,
   buttonSecondary,
@@ -98,6 +95,7 @@ export default function AdminContractsPage() {
   const [rows, setRows] = useState<ContractRow[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [type, setType] = useState("");
@@ -120,7 +118,7 @@ export default function AdminContractsPage() {
         search: search || undefined,
         status: status || undefined,
         type: type || undefined,
-        per_page: 25,
+        per_page: pageSize,
       });
       setRows(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
@@ -129,7 +127,7 @@ export default function AdminContractsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, status, type]);
+  }, [page, pageSize, search, status, type]);
 
   useEffect(() => {
     void load();
@@ -179,6 +177,93 @@ export default function AdminContractsPage() {
     }
   }
 
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
+
+  // Contracts are paginated by the API, which takes no sort parameter, so the
+  // shared table keeps the server pager and offers no sortable headers. The
+  // contract value stays visible and right aligned on every screen.
+  const columns: DataTableColumn<ContractRow>[] = [
+    {
+      key: "contract",
+      label: "Contract",
+      cardTitle: true,
+      render: (row) => (
+        <>
+          <div className="font-semibold text-[var(--color-text)]">{row.title}</div>
+          <div className="text-xs text-[var(--color-text-secondary)]">
+            {row.reference} · {row.plan_count} plan(s)
+          </div>
+        </>
+      ),
+    },
+    {
+      key: "organisation",
+      label: "Organisation",
+      render: (row) => row.organisation.name ?? "—",
+    },
+    {
+      key: "type",
+      label: "Type",
+      hideBelow: "md",
+      render: (row) => humanize(row.contract_type),
+    },
+    {
+      key: "duration",
+      label: "Duration",
+      hideBelow: "md",
+      render: (row) => (
+        <>
+          <div>{formatDate(row.start_date)}</div>
+          <div className="text-xs text-[var(--color-text-secondary)]">
+            {row.end_date ? formatDate(row.end_date) : "open-ended"}
+          </div>
+        </>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (row) => <StatusPill label={humanize(row.status)} tone={statusTone(row.status)} />,
+    },
+    {
+      key: "billing",
+      label: "Billing",
+      hideBelow: "lg",
+      render: (row) => humanize(row.billing_frequency),
+    },
+    {
+      key: "next_service",
+      label: "Next service",
+      hideBelow: "lg",
+      render: (row) => (row.next_scheduled_service ? formatDate(row.next_scheduled_service) : "—"),
+    },
+    {
+      key: "value",
+      label: "Value",
+      align: "right",
+      render: (row) => (
+        <span className="tabular-nums">
+          {row.contract_value ? `${row.currency} ${Number(row.contract_value).toLocaleString()}` : "—"}
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (row) => (
+        <Tooltip label={`View contract ${row.reference}`}>
+          <button type="button" className={buttonSecondary} onClick={() => setDetailId(row.id)}>
+            View
+          </button>
+        </Tooltip>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -186,9 +271,11 @@ export default function AdminContractsPage() {
         subtitle="Formal meal-service agreements with corporate organisations and schools."
         actions={
           <>
-            <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
-              <RefreshCw className="mr-1 h-4 w-4" /> Refresh
-            </button>
+            <Tooltip label="Reload the contract register">
+              <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
+                <RefreshCw className="mr-1 h-4 w-4" /> Refresh
+              </button>
+            </Tooltip>
             {canManage && (
               <button type="button" className={buttonPrimary} onClick={() => { setForm(emptyForm); setFormError(""); setShowForm(true); }}>
                 <Plus className="mr-1 h-4 w-4" /> New contract
@@ -236,48 +323,28 @@ export default function AdminContractsPage() {
       </Panel>
 
       {error && <ErrorBanner message={error} />}
-      {loading && <LoadingState label="Loading contracts…" />}
 
-      {!loading && !error && (
+      {!error && (
         <Panel>
-          {rows.length === 0 ? (
-            <EmptyState message="No contract matches these filters." />
-          ) : (
-            <div className="overflow-x-auto">
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Contract</Th><Th>Organisation</Th><Th>Type</Th><Th>Duration</Th>
-                    <Th>Status</Th><Th>Billing</Th><Th>Next service</Th><Th>Value</Th><Th>Actions</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((row) => (
-                    <tr key={row.id}>
-                      <Td>
-                        <div className="font-semibold text-[var(--color-text)]">{row.title}</div>
-                        <div className="text-xs text-[var(--color-text-secondary)]">{row.reference} · {row.plan_count} plan(s)</div>
-                      </Td>
-                      <Td>{row.organisation.name ?? "—"}</Td>
-                      <Td>{humanize(row.contract_type)}</Td>
-                      <Td>
-                        <div>{formatDate(row.start_date)}</div>
-                        <div className="text-xs text-[var(--color-text-secondary)]">{row.end_date ? formatDate(row.end_date) : "open-ended"}</div>
-                      </Td>
-                      <Td><StatusPill label={humanize(row.status)} tone={statusTone(row.status)} /></Td>
-                      <Td>{humanize(row.billing_frequency)}</Td>
-                      <Td>{row.next_scheduled_service ? formatDate(row.next_scheduled_service) : "—"}</Td>
-                      <Td>{row.contract_value ? `${row.currency} ${Number(row.contract_value).toLocaleString()}` : "—"}</Td>
-                      <Td>
-                        <button type="button" className={buttonSecondary} onClick={() => setDetailId(row.id)}>View</button>
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            </div>
-          )}
-          <Pager meta={meta} onPage={setPage} />
+          <DataTable
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            caption="Service contracts"
+            loading={loading}
+            emptyLabel="No contract matches these filters."
+            server={{
+              page,
+              pageCount: meta?.last_page ?? 1,
+              total: meta?.total ?? 0,
+              pageSize,
+              sort: null,
+              onPage: setPage,
+              onPageSizeChange: handlePageSizeChange,
+              onSort: () => undefined,
+              busy: loading,
+            }}
+          />
         </Panel>
       )}
 

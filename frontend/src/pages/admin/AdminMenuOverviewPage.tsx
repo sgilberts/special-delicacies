@@ -3,7 +3,9 @@ import { Link } from "react-router-dom";
 import api from "@/lib/api";
 import type { MenuCategory, MenuItem } from "@/types/api";
 import { formatCedis } from "@/lib/hospitality";
-import { PageHeader, Panel, StatCard, StatusPill, TableShell, Td, Th } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
+import { PageHeader, Panel, StatCard, StatusPill } from "@/components/inventory/InventoryUi";
 
 type MenuOverviewData = {
   categories_count: number;
@@ -19,6 +21,33 @@ export default function AdminMenuOverviewPage() {
   useEffect(() => {
     api.get<{ data: MenuOverviewData }>("/admin/menu/overview").then((res) => setData(res.data.data));
   }, []);
+
+  // The overview arrives in one payload, so the shared table sorts and pages it.
+  const columns: DataTableColumn<MenuItem>[] = [
+    {
+      key: "dish",
+      label: "Dish",
+      cardTitle: true,
+      sortValue: (item) => item.name,
+      sortType: "text",
+      render: (item) => <span className="font-semibold text-[var(--color-text)]">{item.name}</span>,
+    },
+    {
+      key: "price",
+      label: "Price",
+      align: "right",
+      sortValue: (item) => item.price,
+      sortType: "currency",
+      render: (item) => <span className="tabular-nums font-bold">{formatCedis(item.price)}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (item) => (item.is_available ? "Available" : "86'd"),
+      sortType: "status",
+      render: (item) => <StatusPill label={item.is_available ? "Available" : "86'd"} tone={item.is_available ? "success" : "danger"} />,
+    },
+  ];
 
   return (
     <div className="space-y-6">
@@ -45,40 +74,14 @@ export default function AdminMenuOverviewPage() {
 
       <Panel>
         <h2 className="font-display mb-3 text-base font-bold text-[var(--color-text)]">Menu Items Snapshot</h2>
-        <div className="hidden md:block">
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Dish</Th>
-                <Th>Price</Th>
-                <Th>Status</Th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
-              {(data?.items || []).map((item) => (
-                <tr key={item.id} className="hover:bg-[var(--color-surface-secondary)]/50">
-                  <Td className="font-semibold">{item.name}</Td>
-                  <Td className="tabular-nums font-bold">{formatCedis(item.price)}</Td>
-                  <Td>
-                    <StatusPill label={item.is_available ? "Available" : "86'd"} tone={item.is_available ? "success" : "danger"} />
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
-        </div>
-
-        <div className="space-y-2 md:hidden">
-          {(data?.items || []).map((item) => (
-            <div key={item.id} className="flex items-center justify-between gap-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3">
-              <div>
-                <p className="text-sm font-bold text-[var(--color-text)]">{item.name}</p>
-                <p className="tabular-nums text-xs font-semibold text-[var(--color-accent)]">{formatCedis(item.price)}</p>
-              </div>
-              <StatusPill label={item.is_available ? "Available" : "86'd"} tone={item.is_available ? "success" : "danger"} />
-            </div>
-          ))}
-        </div>
+        <DataTable
+          columns={columns}
+          rows={data?.items ?? []}
+          rowKey={(item) => item.id}
+          caption="Menu items snapshot"
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+          emptyLabel="No dishes are published yet."
+        />
       </Panel>
     </div>
   );

@@ -4,11 +4,14 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import CustomerDetailModal from "@/components/admin/customers/CustomerDetailModal";
 import CustomerFormModal, { type EditableCustomer } from "@/components/admin/customers/CustomerFormModal";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
 import type { CustomerCapabilities } from "@/lib/customers";
 import type { CustomerListMeta, CustomerSummary } from "@/types/customers";
 import { useProfileRealtime } from "@/hooks/useProfileRealtime";
 import { useFocusHighlight } from "@/hooks/useFocusHighlight";
-import { EmptyState, ErrorBanner, LoadingState, PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import { PageHeader, StatusPill, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
 
 export default function AdminCustomersPage() {
   const { user } = useAuth();
@@ -27,6 +30,10 @@ export default function AdminCustomersPage() {
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [meta, setMeta] = useState<CustomerListMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  // The customer API accepts these two sort keys only, so only these two
+  // headers offer a sort the backend actually performs.
+  const [sort, setSort] = useState<SortState>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -37,9 +44,14 @@ export default function AdminCustomersPage() {
 
   const load = useCallback(async () => {
     try {
-      const res = await api.get<{ data: CustomerSummary[]; meta: CustomerListMeta }>("/admin/customers", {
-        params: { ...(search.trim() ? { search: search.trim() } : {}), ...(page > 1 ? { page } : {}) },
-      });
+      // Every filter the page had is kept; the API validates `sort`,
+      // `direction` and `per_page` again on its side.
+      const params: Record<string, string | number> = { per_page: pageSize };
+      if (search.trim()) params.search = search.trim();
+      if (page > 1) params.page = page;
+      for (const [key, value] of Object.entries(serverSortParams(sort))) params[key] = value;
+
+      const res = await api.get<{ data: CustomerSummary[]; meta: CustomerListMeta }>("/admin/customers", { params });
       setCustomers(res.data.data ?? []);
       setMeta(res.data.meta ?? null);
       setError("");
@@ -48,7 +60,7 @@ export default function AdminCustomersPage() {
     } finally {
       setLoading(false);
     }
-  }, [search, page]);
+  }, [search, page, pageSize, sort]);
 
   useEffect(() => {
     void load();
@@ -66,6 +78,62 @@ export default function AdminCustomersPage() {
     if (focusedCustomerId) setSelectedId(focusedCustomerId);
   }, [focusedCustomerId]);
 
+  const columns: DataTableColumn<CustomerSummary>[] = [
+    {
+      key: "reference",
+      label: "Reference",
+      render: (customer) => <span className="font-mono text-xs text-[var(--color-text-secondary)]">{customer.reference}</span>,
+    },
+    {
+      key: "name",
+      label: "Name",
+      cardTitle: true,
+      sortValue: (customer) => customer.name,
+      sortType: "text",
+      render: (customer) => <span className="font-semibold">{customer.name}</span>,
+    },
+    {
+      key: "contact",
+      label: "Contact",
+      render: (customer) => (
+        <>
+          <p>{customer.phone}</p>
+          <p className="text-xs text-[var(--color-text-secondary)]">{customer.email || "No email"}</p>
+        </>
+      ),
+    },
+    {
+      key: "joined",
+      label: "Joined",
+      hideBelow: "md",
+      sortValue: (customer) => customer.joined_at ?? null,
+      sortType: "date",
+      render: (customer) => (
+        <span className="whitespace-nowrap text-xs text-[var(--color-text-secondary)]">
+          {customer.joined_at ? new Date(customer.joined_at).toLocaleDateString() : "—"}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (customer) => <StatusPill label={customer.status} tone={customer.status === "active" ? "success" : "neutral"} />,
+    },
+    {
+      key: "actions",
+      label: "Action",
+      align: "right",
+      cardActions: true,
+      render: (customer) => (
+        <Tooltip label="View this customer's profile and activity">
+          <button type="button" onClick={() => setSelectedId(customer.id)} className={buttonSecondary}>
+            Inspect
+          </button>
+        </Tooltip>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -80,85 +148,41 @@ export default function AdminCustomersPage() {
         }
       />
 
-      <Panel>
-        <div className="relative max-w-sm">
-          <Search className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[var(--color-text-secondary)]" />
-          <input
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Search by name, email, or phone..."
-            className={`${inputClass} pl-10`}
-          />
-        </div>
-      </Panel>
-
-      {error && <ErrorBanner message={error} />}
-
-      <Panel>
-        {loading ? <LoadingState label="Loading customers…" /> : customers.length === 0 && !error && <EmptyState message="No customers match this search." />}
-        <div className={customers.length ? "hidden md:block" : "hidden"}>
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Reference</Th>
-                <Th>Name</Th>
-                <Th>Contact</Th>
-                <Th>Status</Th>
-                <Th>Action</Th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
-              {customers.map((c) => (
-                <tr key={c.id} className="hover:bg-[var(--color-surface-secondary)]/50">
-                  <Td className="font-mono text-xs">{c.reference}</Td>
-                  <Td className="font-semibold">{c.name}</Td>
-                  <Td>
-                    <p>{c.phone}</p>
-                    <p className="text-xs text-[var(--color-text-secondary)]">{c.email || "No email"}</p>
-                  </Td>
-                  <Td>
-                    <StatusPill label={c.status} tone={c.status === "active" ? "success" : "neutral"} />
-                  </Td>
-                  <Td>
-                    <button type="button" onClick={() => setSelectedId(c.id)} className={buttonSecondary}>
-                      Inspect
-                    </button>
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
-        </div>
-
-        <div className="space-y-2.5 md:hidden">
-          {customers.map((c) => (
-            <div key={c.id} className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5 space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-mono text-[11px] font-bold text-[var(--color-text-secondary)]">{c.reference}</p>
-                  <p className="mt-0.5 font-display text-sm font-bold text-[var(--color-text)]">{c.name}</p>
-                  <p className="text-xs text-[var(--color-text-secondary)]">{c.phone} · {c.email || "No email"}</p>
-                </div>
-                <StatusPill label={c.status} tone={c.status === "active" ? "success" : "neutral"} />
-              </div>
-              <div className="flex justify-end border-t border-[var(--color-border)] pt-2">
-                <button type="button" onClick={() => setSelectedId(c.id)} className={`${buttonSecondary} !min-h-[38px] !px-3 !text-xs`}>
-                  Inspect
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-        {meta && meta.last_page > 1 && (
-          <div className="mt-4 flex items-center justify-between gap-3 text-xs">
-            <span className="text-[var(--color-text-secondary)]">Page {meta.current_page} of {meta.last_page} · {meta.total} customers</span>
-            <div className="flex gap-2">
-              <button type="button" className={buttonSecondary} disabled={meta.current_page <= 1} onClick={() => setPage(meta.current_page - 1)}>Previous</button>
-              <button type="button" className={buttonSecondary} disabled={meta.current_page >= meta.last_page} onClick={() => setPage(meta.current_page + 1)}>Next</button>
-            </div>
+      <DataTable
+        columns={columns}
+        rows={customers}
+        rowKey={(customer) => customer.id}
+        caption="Registered customers"
+        loading={loading}
+        error={error}
+        emptyLabel="No customers match this search."
+        toolbar={
+          <div className="relative w-full max-w-sm">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-[var(--color-text-secondary)]"
+              aria-hidden="true"
+            />
+            <input
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              placeholder="Search by name, email, or phone..."
+              aria-label="Search customers by name, email or phone"
+              className={`${inputClass} pl-10`}
+            />
           </div>
-        )}
-      </Panel>
+        }
+        server={{
+          page,
+          pageCount: Math.max(1, meta?.last_page ?? 1),
+          total: meta?.total ?? customers.length,
+          pageSize,
+          sort,
+          onPage: setPage,
+          onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+          onSort: (next) => { setSort(next); setPage(1); },
+          busy: loading,
+        }}
+      />
 
       {selectedId !== null && (
         <CustomerDetailModal

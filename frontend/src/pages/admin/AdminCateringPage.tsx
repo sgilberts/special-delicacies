@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "@/lib/api";
 import { STAFF_NOTIFICATIONS_UPDATED_EVENT } from "@/lib/notifications";
-import { PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { PageHeader, StatusPill, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import PaymentHistoryDialog from "@/components/services/PaymentHistoryDialog";
 import ServiceFinancialCard from "@/components/services/ServiceFinancialCard";
 import type { ServiceFinancials } from "@/types/services";
@@ -63,6 +66,7 @@ export default function AdminCateringPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -78,7 +82,7 @@ export default function AdminCateringPage() {
     setLoading(true);
     setError("");
     try {
-      const params: Record<string, string | number> = { page, per_page: 20 };
+      const params: Record<string, string | number> = { page, per_page: pageSize };
       if (status !== "all") params.status = status;
       if (search.trim()) params.search = search.trim();
       const response = await api.get<{ data: CateringRow[]; meta: Meta }>("/admin/catering", { params });
@@ -92,7 +96,7 @@ export default function AdminCateringPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, status, search]);
+  }, [page, pageSize, status, search]);
 
   useEffect(() => {
     void load();
@@ -203,6 +207,71 @@ export default function AdminCateringPage() {
     ? ["under_review", "awaiting_clarification", "quotation_preparation", "quotation_issued", "awaiting_payment"].includes(selected.status)
     : false;
 
+  // The catering API does not accept a sort parameter, so no header claims a
+  // sort the backend would not perform.
+  const columns: DataTableColumn<CateringRow>[] = [
+    {
+      key: "reference",
+      label: "Reference",
+      cardTitle: true,
+      render: (row) => (
+        <span data-focus-record={row.id} className="font-mono text-xs font-bold text-[var(--color-accent)]">{row.reference}</span>
+      ),
+    },
+    {
+      key: "contact",
+      label: "Contact",
+      render: (row) => (
+        <>
+          <p className="font-semibold">{row.contact_name}</p>
+          <p className="text-xs text-[var(--color-text-secondary)]">{row.contact_phone}</p>
+          <p className="text-xs text-[var(--color-text-secondary)]">{row.contact_email}</p>
+        </>
+      ),
+    },
+    {
+      key: "event",
+      label: "Event",
+      render: (row) => (
+        <>
+          <p className="font-medium">{row.event_name || row.event_type || "Catering enquiry"}</p>
+          <p className="text-xs capitalize text-[var(--color-text-secondary)]">{label(row.event_type)} · {row.fulfilment_method}</p>
+        </>
+      ),
+    },
+    {
+      key: "schedule",
+      label: "Date / Guests",
+      render: (row) => (
+        <span className="whitespace-nowrap text-xs">
+          {row.event_date || "—"} · <strong className="tabular-nums">{row.guest_count ?? "—"}</strong> guests
+        </span>
+      ),
+    },
+    {
+      key: "request_type",
+      label: "Type",
+      hideBelow: "lg",
+      render: (row) => <span className="text-xs capitalize">{row.request_type}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (row) => <StatusPill label={label(row.status)} tone={toneFor(row.status)} />,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (row) => (
+        <Tooltip label={`View catering enquiry ${row.reference}`}>
+          <button type="button" onClick={() => void openDetail(row)} className="rounded-lg border border-[var(--color-border)] px-2.5 py-1 text-[11px] font-bold text-[var(--color-text)]">View</button>
+        </Tooltip>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader title="Catering Enquiries & Quotes" subtitle="Review incoming event requests, guest counts, requirements and service style." />
@@ -215,115 +284,53 @@ export default function AdminCateringPage() {
       )}
       {notice && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{notice}</p>}
 
-      <Panel>
-        <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div className="-mx-4 flex gap-2 overflow-x-auto no-scrollbar px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
-            {["all", ...STATUSES].map((value) => (
-              <button
-                key={value}
-                type="button"
-                onClick={() => { setStatus(value); setPage(1); }}
-                className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider ${
-                  status === value
-                    ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)]"
-                    : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]"
-                }`}
-              >
-                {label(value)}
-              </button>
-            ))}
-          </div>
-          <input
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Reference, guest, email"
-            className={`${inputClass} sm:w-56`}
-            aria-label="Search catering enquiries"
-          />
-        </div>
-
-        {loading ? (
-          <p className="p-5 text-sm text-[var(--color-text-secondary)]">Loading catering enquiries…</p>
-        ) : rows.length === 0 ? (
-          <p className="p-5 text-sm text-[var(--color-text-secondary)]">No catering enquiries match the current view.</p>
-        ) : (
-          <>
-            <div className="hidden md:block">
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Reference</Th>
-                    <Th>Contact</Th>
-                    <Th>Event</Th>
-                    <Th>Date / Guests</Th>
-                    <Th>Type</Th>
-                    <Th>Status</Th>
-                    <Th>Actions</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {rows.map((row) => (
-                    <tr key={row.id} data-focus-record={row.id} className={`hover:bg-[var(--color-surface-secondary)]/50 ${focusRowClass(focusedId, row.id)}`}>
-                      <Td className="font-mono text-xs font-bold">{row.reference}</Td>
-                      <Td>
-                        <p className="font-semibold">{row.contact_name}</p>
-                        <p className="text-xs text-[var(--color-text-secondary)]">{row.contact_phone}</p>
-                        <p className="text-xs text-[var(--color-text-secondary)]">{row.contact_email}</p>
-                      </Td>
-                      <Td>
-                        <p className="font-medium">{row.event_name || row.event_type || "Catering enquiry"}</p>
-                        <p className="text-xs capitalize text-[var(--color-text-secondary)]">{label(row.event_type)} · {row.fulfilment_method}</p>
-                      </Td>
-                      <Td className="text-xs">
-                        {row.event_date || "—"} · <strong className="tabular-nums">{row.guest_count ?? "—"}</strong> guests
-                      </Td>
-                      <Td className="text-xs capitalize">{row.request_type}</Td>
-                      <Td><StatusPill label={label(row.status)} tone={toneFor(row.status)} /></Td>
-                      <Td>
-                        <button type="button" onClick={() => void openDetail(row)} className="rounded-lg border border-[var(--color-border)] px-2.5 py-1 text-[11px] font-bold text-[var(--color-text)]">View</button>
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            </div>
-
-            <div className="space-y-3 md:hidden">
-              {rows.map((row) => (
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.id}
+        caption="Catering enquiries in this view"
+        loading={loading}
+        emptyLabel="No catering enquiries match the current view."
+        rowClassName={(row) => focusRowClass(focusedId, row.id)}
+        toolbar={
+          <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1 sm:flex-wrap">
+              {["all", ...STATUSES].map((value) => (
                 <button
+                  key={value}
                   type="button"
-                  key={row.id}
-                  onClick={() => void openDetail(row)}
-                  data-focus-record={row.id}
-                  className={`block w-full rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5 text-left space-y-2 ${focusRowClass(focusedId, row.id)}`}
+                  onClick={() => { setStatus(value); setPage(1); }}
+                  className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider ${
+                    status === value
+                      ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)]"
+                      : "border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-accent)]"
+                  }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-mono text-xs font-bold text-[var(--color-accent)]">{row.reference}</p>
-                      <p className="mt-0.5 font-display text-sm font-bold text-[var(--color-text)]">{row.contact_name}</p>
-                      <p className="text-xs text-[var(--color-text-secondary)]">{row.contact_phone}</p>
-                    </div>
-                    <StatusPill label={label(row.status)} tone={toneFor(row.status)} />
-                  </div>
-                  <p className="text-xs text-[var(--color-text-secondary)]">
-                    {row.event_name || row.event_type || "Catering enquiry"} · {row.event_date || "—"} · {row.guest_count ?? "—"} guests
-                  </p>
+                  {label(value)}
                 </button>
               ))}
             </div>
-
-            {meta && meta.last_page > 1 && (
-              <div className="mt-4 flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
-                <span>Page {meta.current_page} of {meta.last_page} · {meta.total} enquiries</span>
-                <div className="flex gap-2">
-                  <button type="button" disabled={meta.current_page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))} className={buttonSecondary}>Previous</button>
-                  <button type="button" disabled={meta.current_page >= meta.last_page} onClick={() => setPage((value) => value + 1)} className={buttonSecondary}>Next</button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-      </Panel>
+            <input
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              placeholder="Reference, guest, email"
+              className={`${inputClass} sm:w-56`}
+              aria-label="Search catering enquiries"
+            />
+          </div>
+        }
+        server={{
+          page,
+          pageCount: Math.max(1, meta?.last_page ?? 1),
+          total: meta?.total ?? rows.length,
+          pageSize,
+          sort: null,
+          onPage: setPage,
+          onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+          onSort: () => undefined,
+          busy: loading,
+        }}
+      />
 
       {selected && (
         <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-black/55 p-0 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-label={`Catering enquiry ${selected.reference}`}>
@@ -336,7 +343,9 @@ export default function AdminCateringPage() {
               </div>
               <div className="flex items-center gap-2">
                 <StatusPill label={label(selected.status)} tone={toneFor(selected.status)} />
-                <button type="button" onClick={() => setSelected(null)} className="rounded-lg border border-[var(--color-border)] px-2.5 py-1 text-xs font-bold">Close</button>
+                <Tooltip label="Close this catering enquiry">
+                  <button type="button" onClick={() => setSelected(null)} className="rounded-lg border border-[var(--color-border)] px-2.5 py-1 text-xs font-bold">Close</button>
+                </Tooltip>
               </div>
             </div>
 
@@ -345,7 +354,9 @@ export default function AdminCateringPage() {
                 <ServiceFinancialCard serviceStatus={label(selected.status)} financials={selected.financial_summary} />
                 <div className="flex flex-wrap gap-2">
                   {selected.invoice && <Link to={`/admin/commercial-documents?document=${selected.invoice.id}`} className={`${buttonSecondary} no-underline`}>Invoice {selected.invoice.document_number}</Link>}
-                  <button type="button" onClick={() => setShowPayments(true)} className={buttonSecondary}>Payment history</button>
+                  <Tooltip label="View the payments received on this enquiry">
+                    <button type="button" onClick={() => setShowPayments(true)} className={buttonSecondary}>Payment history</button>
+                  </Tooltip>
                 </div>
               </div>
             )}

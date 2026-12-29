@@ -6,6 +6,7 @@ import PageHeader from "@/components/public/PageHeader";
 import CopyButton from "@/components/ui/CopyButton";
 import { MotionPage } from "@/components/ui/MotionPrimitives";
 import { useCustomerDataset } from "@/app/providers/useCustomerDataset";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { formatCedis, getOrderStatusMeta } from "@/lib/hospitality";
 import { verificationGate } from "@/lib/verificationGate";
 import InvoicePaymentPanel from "@/components/customer/InvoicePaymentPanel";
@@ -93,6 +94,7 @@ function DocumentCard({ title, document }: { title: string; document: CateringDo
 
 export default function CustomerCateringDetailPage() {
   const { reference = "" } = useParams();
+  const restaurantName = useRestaurantName();
   const [record, setRecord] = useState<CateringRequestRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -320,7 +322,7 @@ export default function CustomerCateringDetailPage() {
                       className={`rounded-[var(--radius-md)] p-3.5 text-sm ${fromRestaurant ? "sd-inset" : "ml-6 bg-[color-mix(in_srgb,var(--color-accent)_10%,transparent)]"}`}
                     >
                       <p className="mb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                        {fromRestaurant ? "Special Delicacies" : "You"} · {dateLabel(message.created_at)}
+                        {fromRestaurant ? restaurantName : "You"} · {dateLabel(message.created_at)}
                       </p>
                       <p className="whitespace-pre-line text-[var(--color-text)]">{message.body}</p>
                     </li>
@@ -361,7 +363,7 @@ export default function CustomerCateringDetailPage() {
             <>
               {record.invoice.invoice_payment.fully_paid && (
                 <p role="status" className="rounded-[var(--radius-md)] border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-sm font-semibold text-emerald-700 dark:text-emerald-300">
-                  This invoice has been settled in full. Thank you for booking with Special Delicacies.
+                  This invoice has been settled in full. Thank you for booking with {restaurantName}.
                 </p>
               )}
               <InvoicePaymentPanel

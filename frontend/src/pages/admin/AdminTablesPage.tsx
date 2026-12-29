@@ -3,7 +3,10 @@ import { Link } from "react-router-dom";
 import { Copy, ExternalLink, Pencil, Plus, QrCode, Trash2, X } from "lucide-react";
 import api from "@/lib/api";
 import type { QrGenerateResult, RestaurantTable } from "@/types/api";
-import { EmptyState, PageHeader, Panel, StatusPill, TableShell, Td, Th, buttonDanger, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
+import { PageHeader, Panel, StatusPill, buttonDanger, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 
 type SeatingArea = { id: number; name: string; is_active?: boolean };
 
@@ -31,16 +34,22 @@ export default function AdminTablesPage() {
   const [deleting, setDeleting] = useState<RestaurantTable | null>(null);
   const [deleteError, setDeleteError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [qr, setQr] = useState<QrState | null>(null);
 
   const load = async () => {
-    const [tRes, aRes] = await Promise.all([
-      api.get<{ data: RestaurantTable[] }>("/admin/tables"),
-      api.get<{ data: SeatingArea[] }>("/admin/seating-areas").catch(() => ({ data: { data: [] as SeatingArea[] } })),
-    ]);
-    setTables(tRes.data.data || []);
-    setAreas(aRes.data.data || []);
+    setLoading(true);
+    try {
+      const [tRes, aRes] = await Promise.all([
+        api.get<{ data: RestaurantTable[] }>("/admin/tables"),
+        api.get<{ data: SeatingArea[] }>("/admin/seating-areas").catch(() => ({ data: { data: [] as SeatingArea[] } })),
+      ]);
+      setTables(tRes.data.data || []);
+      setAreas(aRes.data.data || []);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -168,6 +177,103 @@ export default function AdminTablesPage() {
   const areaName = (table: RestaurantTable) =>
     table.seating_area?.name || areas.find((area) => area.id === table.seating_area_id)?.name || "Unassigned";
 
+  // The whole table list arrives in one request, so the shared table sorts and
+  // pages it locally. Capacity and status stay visible on a phone.
+  const columns: DataTableColumn<RestaurantTable>[] = [
+    {
+      key: "table",
+      label: "Table",
+      cardTitle: true,
+      sortValue: (table) => table.table_number,
+      sortType: "reference",
+      render: (table) => (
+        <>
+          <p className="font-bold text-[var(--color-text)]">{table.table_number}</p>
+          {table.display_name && <p className="text-xs text-[var(--color-text-secondary)]">{table.display_name}</p>}
+        </>
+      ),
+    },
+    {
+      key: "area",
+      label: "Area",
+      sortValue: (table) => areaName(table),
+      sortType: "text",
+      render: (table) => areaName(table),
+    },
+    {
+      key: "capacity",
+      label: "Capacity",
+      sortValue: (table) => table.capacity,
+      sortType: "number",
+      render: (table) => <span className="tabular-nums">{table.capacity} seats</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (table) => (table.is_active ? "Active" : "Inactive"),
+      sortType: "status",
+      render: (table) => (
+        <StatusPill label={table.is_active ? "Active" : "Inactive"} tone={table.is_active ? "success" : "danger"} />
+      ),
+    },
+    {
+      key: "qr",
+      label: "QR Ordering",
+      render: (table) => (
+        <Tooltip label={table.has_active_qr ? `View the QR code for table ${table.table_number}` : `Set up a QR code for table ${table.table_number}`}>
+          <button
+            type="button"
+            onClick={() => void openQr(table)}
+            className={`${buttonSecondary} !min-h-[34px] !px-3 !text-xs`}
+            aria-label={table.has_active_qr ? `View the QR code for table ${table.table_number}` : `Set up a QR code for table ${table.table_number}`}
+          >
+            <QrCode className="h-3.5 w-3.5" /> {table.has_active_qr ? "View QR" : "Set up QR"}
+          </button>
+        </Tooltip>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (table) => (
+        <div className="flex flex-wrap justify-end gap-2">
+          <Tooltip label={`Edit table ${table.table_number}`}>
+            <button
+              type="button"
+              onClick={() => openEdit(table)}
+              className={`${buttonSecondary} !min-h-[34px] !px-3 !text-xs`}
+              aria-label={`Edit table ${table.table_number}`}
+            >
+              <Pencil className="h-3.5 w-3.5" /> Edit
+            </button>
+          </Tooltip>
+          <Tooltip label={`${table.is_active ? "Deactivate" : "Activate"} table ${table.table_number}`}>
+            <button
+              type="button"
+              onClick={() => void toggleActive(table)}
+              className={`${buttonSecondary} !min-h-[34px] !px-3 !text-xs`}
+              aria-label={`${table.is_active ? "Deactivate" : "Activate"} table ${table.table_number}`}
+            >
+              {table.is_active ? "Deactivate" : "Activate"}
+            </button>
+          </Tooltip>
+          <Tooltip label={`Delete table ${table.table_number}`}>
+            <button
+              type="button"
+              onClick={() => { setDeleting(table); setDeleteError(""); }}
+              className={`${buttonDanger} !min-h-[34px] !px-3 !text-xs`}
+              aria-label={`Delete table ${table.table_number}`}
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </button>
+          </Tooltip>
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -202,87 +308,15 @@ export default function AdminTablesPage() {
       </Panel>
 
       <Panel>
-        {tables.length === 0 ? (
-          <EmptyState message="No dining tables yet. Add the first table above." />
-        ) : (
-          <>
-            <div className="hidden md:block">
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>Table</Th>
-                    <Th>Area</Th>
-                    <Th>Capacity</Th>
-                    <Th>Status</Th>
-                    <Th>QR Ordering</Th>
-                    <Th>Actions</Th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {tables.map((table) => (
-                    <tr key={table.id} className="hover:bg-[var(--color-surface-secondary)]/50">
-                      <Td>
-                        <p className="font-bold text-[var(--color-text)]">{table.table_number}</p>
-                        {table.display_name && <p className="text-xs text-[var(--color-text-secondary)]">{table.display_name}</p>}
-                      </Td>
-                      <Td>{areaName(table)}</Td>
-                      <Td className="tabular-nums">{table.capacity} seats</Td>
-                      <Td>
-                        <StatusPill label={table.is_active ? "Active" : "Inactive"} tone={table.is_active ? "success" : "danger"} />
-                      </Td>
-                      <Td>
-                        <button type="button" onClick={() => void openQr(table)} className={`${buttonSecondary} !min-h-[34px] !px-3 !text-xs`}>
-                          <QrCode className="h-3.5 w-3.5" /> {table.has_active_qr ? "View QR" : "Set up QR"}
-                        </button>
-                      </Td>
-                      <Td>
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={() => openEdit(table)} className={`${buttonSecondary} !min-h-[34px] !px-3 !text-xs`}>
-                            <Pencil className="h-3.5 w-3.5" /> Edit
-                          </button>
-                          <button type="button" onClick={() => void toggleActive(table)} className={`${buttonSecondary} !min-h-[34px] !px-3 !text-xs`}>
-                            {table.is_active ? "Deactivate" : "Activate"}
-                          </button>
-                          <button type="button" onClick={() => { setDeleting(table); setDeleteError(""); }} className={`${buttonDanger} !min-h-[34px] !px-3 !text-xs`}>
-                            <Trash2 className="h-3.5 w-3.5" /> Delete
-                          </button>
-                        </div>
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableShell>
-            </div>
-
-            <div className="space-y-3 md:hidden">
-              {tables.map((table) => (
-                <div key={table.id} className="space-y-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <p className="font-display text-sm font-bold text-[var(--color-text)]">Table {table.table_number}</p>
-                      <p className="mt-0.5 text-xs text-[var(--color-text-secondary)]">{areaName(table)} · {table.capacity} seats</p>
-                    </div>
-                    <StatusPill label={table.is_active ? "Active" : "Inactive"} tone={table.is_active ? "success" : "danger"} />
-                  </div>
-                  <div className="flex flex-wrap gap-2 border-t border-[var(--color-border)] pt-2.5">
-                    <button type="button" onClick={() => void openQr(table)} className={`${buttonSecondary} !min-h-[36px] !px-3 !text-xs`}>
-                      <QrCode className="h-3.5 w-3.5" /> QR
-                    </button>
-                    <button type="button" onClick={() => openEdit(table)} className={`${buttonSecondary} !min-h-[36px] !px-3 !text-xs`}>
-                      <Pencil className="h-3.5 w-3.5" /> Edit
-                    </button>
-                    <button type="button" onClick={() => void toggleActive(table)} className={`${buttonSecondary} !min-h-[36px] !px-3 !text-xs`}>
-                      {table.is_active ? "Deactivate" : "Activate"}
-                    </button>
-                    <button type="button" onClick={() => { setDeleting(table); setDeleteError(""); }} className={`${buttonDanger} !min-h-[36px] !px-3 !text-xs`}>
-                      <Trash2 className="h-3.5 w-3.5" /> Delete
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+        <DataTable
+          columns={columns}
+          rows={tables}
+          rowKey={(table) => table.id}
+          caption="Dining tables"
+          loading={loading}
+          emptyLabel="No dining tables yet. Add the first table above."
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+        />
       </Panel>
 
       {editing && (
@@ -290,9 +324,11 @@ export default function AdminTablesPage() {
           <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xl sm:rounded-2xl">
             <div className="mb-4 flex items-start justify-between gap-3">
               <h2 id="edit-table-title" className="font-display text-lg font-extrabold text-[var(--color-text)]">Edit table {editing.table_number}</h2>
-              <button type="button" onClick={() => setEditing(null)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--color-border)] text-[var(--color-text)]">
-                <X className="h-4 w-4" />
-              </button>
+              <Tooltip label="Close this dialog">
+                <button type="button" onClick={() => setEditing(null)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--color-border)] text-[var(--color-text)]">
+                  <X className="h-4 w-4" />
+                </button>
+              </Tooltip>
             </div>
             <form onSubmit={saveEdit} className="space-y-3.5">
               <label className="block text-xs font-bold uppercase tracking-wider text-[var(--color-text-secondary)]">
@@ -357,9 +393,11 @@ export default function AdminTablesPage() {
                 <h2 id="table-qr-title" className="font-display text-lg font-extrabold text-[var(--color-text)]">Table {qr.table.table_number} QR</h2>
                 <p className="text-xs text-[var(--color-text-secondary)]">Guests scan this to open the dine-in ordering page for this table.</p>
               </div>
-              <button type="button" onClick={() => setQr(null)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--color-border)] text-[var(--color-text)]">
-                <X className="h-4 w-4" />
-              </button>
+              <Tooltip label="Close this dialog">
+                <button type="button" onClick={() => setQr(null)} aria-label="Close" className="grid h-9 w-9 place-items-center rounded-xl border border-[var(--color-border)] text-[var(--color-text)]">
+                  <X className="h-4 w-4" />
+                </button>
+              </Tooltip>
             </div>
 
             {qr.loading ? (

@@ -3,21 +3,18 @@ import { CheckCircle2, Loader2, RefreshCw, Search, Zap } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
-  LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   PolicyBanner,
   StatusPill,
-  TableShell,
   Tabs,
-  Td,
-  Th,
   apiMessage,
   buttonPrimary,
   buttonSecondary,
@@ -55,6 +52,7 @@ export default function AdminRecurringMealsPage() {
   const [occurrences, setOccurrences] = useState<OccurrenceRow[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
   const [from, setFrom] = useState(isoDate(0));
   const [to, setTo] = useState(isoDate(13));
@@ -69,6 +67,7 @@ export default function AdminRecurringMealsPage() {
   const [plans, setPlans] = useState<ContractPlan[]>([]);
   const [planMeta, setPlanMeta] = useState<PageMeta | null>(null);
   const [planPage, setPlanPage] = useState(1);
+  const [planPageSize, setPlanPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [planStatus, setPlanStatus] = useState("");
   const [generateTarget, setGenerateTarget] = useState<{ plan: ContractPlan; from: string; to: string } | null>(null);
 
@@ -82,7 +81,7 @@ export default function AdminRecurringMealsPage() {
         to: to || undefined,
         confirmation_status: confirmation || undefined,
         search: search || undefined,
-        per_page: 25,
+        per_page: pageSize,
       });
       setOccurrences(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
@@ -91,13 +90,13 @@ export default function AdminRecurringMealsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, from, to, confirmation, search]);
+  }, [page, pageSize, from, to, confirmation, search]);
 
   const loadPlans = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const response = await plansApi.list({ page: planPage, status: planStatus || undefined, search: search || undefined, per_page: 25 });
+      const response = await plansApi.list({ page: planPage, status: planStatus || undefined, search: search || undefined, per_page: planPageSize });
       setPlans(response.data.data ?? []);
       setPlanMeta(response.data.meta ?? null);
     } catch (caught) {
@@ -105,7 +104,7 @@ export default function AdminRecurringMealsPage() {
     } finally {
       setLoading(false);
     }
-  }, [planPage, planStatus, search]);
+  }, [planPage, planPageSize, planStatus, search]);
 
   useEffect(() => {
     if (tab === "occurrences") void loadOccurrences();
@@ -127,15 +126,225 @@ export default function AdminRecurringMealsPage() {
     }
   }
 
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
+
+  const handlePlanPageSizeChange = (size: PageSizeOption) => {
+    setPlanPageSize(size);
+    setPlanPage(1);
+  };
+
+  // Both registers are paginated by the API, which takes no sort parameter, so
+  // the shared tables keep the server pager and offer no sortable headers.
+  const occurrenceColumns: DataTableColumn<OccurrenceRow>[] = [
+    {
+      key: "service_date",
+      label: "Date",
+      cardTitle: true,
+      render: (occurrence) => (
+        <>
+          <div className="font-semibold text-[var(--color-text)]">{formatDate(occurrence.service_date)}</div>
+          <div className="text-xs text-[var(--color-text-secondary)]">{occurrence.reference}</div>
+        </>
+      ),
+    },
+    {
+      key: "contract",
+      label: "Contract / plan",
+      render: (occurrence) => (
+        <>
+          <div>{occurrence.contract?.reference ?? "—"}</div>
+          <div className="text-xs text-[var(--color-text-secondary)]">{occurrence.plan?.name ?? "—"}</div>
+        </>
+      ),
+    },
+    {
+      key: "meal",
+      label: "Meal",
+      render: (occurrence) => (
+        <>
+          {humanize(occurrence.meal_type)}
+          <div className="text-xs text-[var(--color-text-secondary)]">{occurrence.menu_name}</div>
+        </>
+      ),
+    },
+    {
+      key: "location",
+      label: "Location",
+      hideBelow: "lg",
+      render: (occurrence) => occurrence.location ?? "—",
+    },
+    {
+      key: "planned",
+      label: "Planned",
+      align: "right",
+      render: (occurrence) => <span className="tabular-nums">{occurrence.planned_quantity}</span>,
+    },
+    {
+      key: "confirmed",
+      label: "Confirmed",
+      align: "right",
+      render: (occurrence) => <span className="tabular-nums">{occurrence.confirmed_quantity ?? "—"}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (occurrence) => (
+        <>
+          <StatusPill
+            label={humanize(occurrence.confirmation_status)}
+            tone={occurrence.confirmation_status === "confirmed" ? "success" : "warning"}
+          />
+          <div className="mt-1">
+            <StatusPill label={humanize(occurrence.operational_status)} tone={statusTone(occurrence.operational_status)} />
+          </div>
+        </>
+      ),
+    },
+    {
+      key: "order",
+      label: "Order",
+      hideBelow: "md",
+      render: (occurrence) => occurrence.order?.order_number ?? "—",
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (occurrence) => (
+        <div className="flex flex-wrap gap-1">
+          {canConfirm && occurrence.order === null && !["cancelled", "missed"].includes(occurrence.operational_status) && (
+            <Tooltip label={`Confirm the quantity for ${occurrence.reference}`}>
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => setConfirmTarget({
+                  occurrence,
+                  quantity: String(occurrence.confirmed_quantity ?? occurrence.planned_quantity),
+                  reason: "",
+                  allowLate: false,
+                })}
+              >
+                <CheckCircle2 className="mr-1 h-4 w-4" /> Confirm
+              </button>
+            </Tooltip>
+          )}
+          {canGenerate && occurrence.confirmation_status === "confirmed" && occurrence.order === null && (
+            <Tooltip label={`Generate the fulfilment order for ${occurrence.reference}`}>
+              <button
+                type="button"
+                className={buttonSecondary}
+                disabled={busy === `order-${occurrence.id}`}
+                onClick={() => void act(`order-${occurrence.id}`, () => occurrencesApi.generateOrder(occurrence.id), "Order generated.")}
+              >
+                {busy === `order-${occurrence.id}` ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Zap className="mr-1 h-4 w-4" />}
+                Order
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  const planColumns: DataTableColumn<ContractPlan>[] = [
+    {
+      key: "plan",
+      label: "Plan",
+      cardTitle: true,
+      render: (plan) => (
+        <>
+          <div className="font-semibold text-[var(--color-text)]">{plan.name}</div>
+          <div className="text-xs text-[var(--color-text-secondary)]">
+            {plan.reference} · v{plan.version}
+          </div>
+        </>
+      ),
+    },
+    {
+      key: "contract",
+      label: "Contract",
+      render: (plan) => plan.contract?.reference ?? "—",
+    },
+    {
+      key: "meal",
+      label: "Meal",
+      render: (plan) => (
+        <>
+          {humanize(plan.meal_type)}
+          <div className="text-xs text-[var(--color-text-secondary)]">{plan.menu_name}</div>
+        </>
+      ),
+    },
+    {
+      key: "price",
+      label: "Price",
+      align: "right",
+      render: (plan) => <span className="tabular-nums">{Number(plan.unit_price).toFixed(2)}</span>,
+    },
+    {
+      key: "quantity",
+      label: "Quantity",
+      align: "right",
+      render: (plan) => <span className="tabular-nums">{plan.default_quantity}</span>,
+    },
+    {
+      key: "schedule",
+      label: "Schedule",
+      hideBelow: "md",
+      render: (plan) => humanize(plan.frequency),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (plan) => <StatusPill label={humanize(plan.status)} tone={statusTone(plan.status)} />,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (plan) => (
+        <div className="flex flex-wrap gap-1">
+          {canManage && plan.status === "draft" && (
+            <Tooltip label={`Activate ${plan.reference}`}>
+              <button type="button" className={buttonSecondary} onClick={() => void act(`activate-${plan.id}`, () => plansApi.activate(plan.id), "Plan activated.")}>Activate</button>
+            </Tooltip>
+          )}
+          {canManage && plan.status === "active" && (
+            <>
+              <Tooltip label={`Pause ${plan.reference}`}>
+                <button type="button" className={buttonSecondary} onClick={() => void act(`pause-${plan.id}`, () => plansApi.pause(plan.id), "Plan paused.")}>Pause</button>
+              </Tooltip>
+              {canGenerate && (
+                <Tooltip label={`Generate occurrences for ${plan.reference}`}>
+                  <button type="button" className={buttonSecondary} onClick={() => setGenerateTarget({ plan, from: isoDate(0), to: isoDate(13) })}>Generate</button>
+                </Tooltip>
+              )}
+            </>
+          )}
+          {canManage && plan.status === "paused" && (
+            <Tooltip label={`Resume ${plan.reference}`}>
+              <button type="button" className={buttonSecondary} onClick={() => void act(`resume-${plan.id}`, () => plansApi.resume(plan.id), "Plan resumed.")}>Resume</button>
+            </Tooltip>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-4">
       <PageHeader
         title="Recurring Meals"
         subtitle="Scheduled service occurrences, quantity confirmation and fulfilment order generation."
         actions={
-          <button type="button" className={buttonSecondary} onClick={() => (tab === "occurrences" ? void loadOccurrences() : void loadPlans())} disabled={loading}>
-            <RefreshCw className="mr-1 h-4 w-4" /> Refresh
-          </button>
+          <Tooltip label="Reload this recurring meals register">
+            <button type="button" className={buttonSecondary} onClick={() => (tab === "occurrences" ? void loadOccurrences() : void loadPlans())} disabled={loading}>
+              <RefreshCw className="mr-1 h-4 w-4" /> Refresh
+            </button>
+          </Tooltip>
         }
       />
 
@@ -198,77 +407,28 @@ export default function AdminRecurringMealsPage() {
           </Panel>
 
           {error && <ErrorBanner message={error} />}
-          {loading && <LoadingState label="Loading occurrences…" />}
 
-          {!loading && !error && (
+          {!error && (
             <Panel>
-              {occurrences.length === 0 ? (
-                <EmptyState message="No service occurrence in this window. Generate occurrences from an active plan." />
-              ) : (
-                <div className="overflow-x-auto">
-                  <TableShell>
-                    <thead>
-                      <tr>
-                        <Th>Date</Th><Th>Contract / plan</Th><Th>Meal</Th><Th>Location</Th>
-                        <Th>Planned</Th><Th>Confirmed</Th><Th>Status</Th><Th>Order</Th><Th>Actions</Th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {occurrences.map((occurrence) => (
-                        <tr key={occurrence.id}>
-                          <Td>
-                            <div className="font-semibold text-[var(--color-text)]">{formatDate(occurrence.service_date)}</div>
-                            <div className="text-xs text-[var(--color-text-secondary)]">{occurrence.reference}</div>
-                          </Td>
-                          <Td>
-                            <div>{occurrence.contract?.reference ?? "—"}</div>
-                            <div className="text-xs text-[var(--color-text-secondary)]">{occurrence.plan?.name ?? "—"}</div>
-                          </Td>
-                          <Td>{humanize(occurrence.meal_type)}<div className="text-xs text-[var(--color-text-secondary)]">{occurrence.menu_name}</div></Td>
-                          <Td>{occurrence.location ?? "—"}</Td>
-                          <Td>{occurrence.planned_quantity}</Td>
-                          <Td>{occurrence.confirmed_quantity ?? "—"}</Td>
-                          <Td>
-                            <StatusPill label={humanize(occurrence.confirmation_status)} tone={occurrence.confirmation_status === "confirmed" ? "success" : "warning"} />
-                            <div className="mt-1"><StatusPill label={humanize(occurrence.operational_status)} tone={statusTone(occurrence.operational_status)} /></div>
-                          </Td>
-                          <Td>{occurrence.order?.order_number ?? "—"}</Td>
-                          <Td>
-                            <div className="flex flex-wrap gap-1">
-                              {canConfirm && occurrence.order === null && !["cancelled", "missed"].includes(occurrence.operational_status) && (
-                                <button
-                                  type="button"
-                                  className={buttonSecondary}
-                                  onClick={() => setConfirmTarget({
-                                    occurrence,
-                                    quantity: String(occurrence.confirmed_quantity ?? occurrence.planned_quantity),
-                                    reason: "",
-                                    allowLate: false,
-                                  })}
-                                >
-                                  <CheckCircle2 className="mr-1 h-4 w-4" /> Confirm
-                                </button>
-                              )}
-                              {canGenerate && occurrence.confirmation_status === "confirmed" && occurrence.order === null && (
-                                <button
-                                  type="button"
-                                  className={buttonSecondary}
-                                  disabled={busy === `order-${occurrence.id}`}
-                                  onClick={() => void act(`order-${occurrence.id}`, () => occurrencesApi.generateOrder(occurrence.id), "Order generated.")}
-                                >
-                                  {busy === `order-${occurrence.id}` ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Zap className="mr-1 h-4 w-4" />}
-                                  Order
-                                </button>
-                              )}
-                            </div>
-                          </Td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </TableShell>
-                </div>
-              )}
-              <Pager meta={meta} onPage={setPage} />
+              <DataTable
+                columns={occurrenceColumns}
+                rows={occurrences}
+                rowKey={(occurrence) => occurrence.id}
+                caption="Scheduled service occurrences"
+                loading={loading}
+                emptyLabel="No service occurrence in this window. Generate occurrences from an active plan."
+                server={{
+                  page,
+                  pageCount: meta?.last_page ?? 1,
+                  total: meta?.total ?? 0,
+                  pageSize,
+                  sort: null,
+                  onPage: setPage,
+                  onPageSizeChange: handlePageSizeChange,
+                  onSort: () => undefined,
+                  busy: loading,
+                }}
+              />
             </Panel>
           )}
         </>
@@ -293,56 +453,28 @@ export default function AdminRecurringMealsPage() {
           </Panel>
 
           {error && <ErrorBanner message={error} />}
-          {loading && <LoadingState label="Loading plans…" />}
 
-          {!loading && !error && (
+          {!error && (
             <Panel>
-              {plans.length === 0 ? (
-                <EmptyState message="No recurring plan matches these filters. Plans are created inside a contract." />
-              ) : (
-                <div className="overflow-x-auto">
-                  <TableShell>
-                    <thead>
-                      <tr><Th>Plan</Th><Th>Contract</Th><Th>Meal</Th><Th>Price</Th><Th>Quantity</Th><Th>Schedule</Th><Th>Status</Th><Th>Actions</Th></tr>
-                    </thead>
-                    <tbody>
-                      {plans.map((plan) => (
-                        <tr key={plan.id}>
-                          <Td>
-                            <div className="font-semibold text-[var(--color-text)]">{plan.name}</div>
-                            <div className="text-xs text-[var(--color-text-secondary)]">{plan.reference} · v{plan.version}</div>
-                          </Td>
-                          <Td>{plan.contract?.reference ?? "—"}</Td>
-                          <Td>{humanize(plan.meal_type)}<div className="text-xs text-[var(--color-text-secondary)]">{plan.menu_name}</div></Td>
-                          <Td>{Number(plan.unit_price).toFixed(2)}</Td>
-                          <Td>{plan.default_quantity}</Td>
-                          <Td>{humanize(plan.frequency)}</Td>
-                          <Td><StatusPill label={humanize(plan.status)} tone={statusTone(plan.status)} /></Td>
-                          <Td>
-                            <div className="flex flex-wrap gap-1">
-                              {canManage && plan.status === "draft" && (
-                                <button type="button" className={buttonSecondary} onClick={() => void act(`activate-${plan.id}`, () => plansApi.activate(plan.id), "Plan activated.")}>Activate</button>
-                              )}
-                              {canManage && plan.status === "active" && (
-                                <>
-                                  <button type="button" className={buttonSecondary} onClick={() => void act(`pause-${plan.id}`, () => plansApi.pause(plan.id), "Plan paused.")}>Pause</button>
-                                  {canGenerate && (
-                                    <button type="button" className={buttonSecondary} onClick={() => setGenerateTarget({ plan, from: isoDate(0), to: isoDate(13) })}>Generate</button>
-                                  )}
-                                </>
-                              )}
-                              {canManage && plan.status === "paused" && (
-                                <button type="button" className={buttonSecondary} onClick={() => void act(`resume-${plan.id}`, () => plansApi.resume(plan.id), "Plan resumed.")}>Resume</button>
-                              )}
-                            </div>
-                          </Td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </TableShell>
-                </div>
-              )}
-              <Pager meta={planMeta} onPage={setPlanPage} />
+              <DataTable
+                columns={planColumns}
+                rows={plans}
+                rowKey={(plan) => plan.id}
+                caption="Recurring plans"
+                loading={loading}
+                emptyLabel="No recurring plan matches these filters. Plans are created inside a contract."
+                server={{
+                  page: planPage,
+                  pageCount: planMeta?.last_page ?? 1,
+                  total: planMeta?.total ?? 0,
+                  pageSize: planPageSize,
+                  sort: null,
+                  onPage: setPlanPage,
+                  onPageSizeChange: handlePlanPageSizeChange,
+                  onSort: () => undefined,
+                  busy: loading,
+                }}
+              />
             </Panel>
           )}
         </>

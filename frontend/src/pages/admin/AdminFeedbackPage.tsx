@@ -3,6 +3,8 @@ import { AlertCircle, Loader2, MessageSquareHeart, RefreshCw } from "lucide-reac
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { can, CRM_PERMISSIONS, FEEDBACK_STATUS_LABELS, formatCrmDateTime } from "@/lib/crm";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import type { FeedbackRow } from "@/types/crm";
 
 interface FeedbackResponse {
@@ -19,6 +21,7 @@ interface FeedbackResponse {
  * published: there is no public review surface anywhere in the application.
  */
 export default function AdminFeedbackPage() {
+  const restaurantName = useRestaurantName();
   const { user } = useAuth();
   const permissions = user?.permissions ?? [];
   const roles = user?.roles ?? [];
@@ -37,8 +40,8 @@ export default function AdminFeedbackPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    document.title = "Customer feedback | Special Delicacies Admin";
-  }, []);
+    document.title = `Customer feedback | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const load = useCallback(async () => {
     if (!canView) return;
@@ -114,9 +117,11 @@ export default function AdminFeedbackPage() {
             <option key={key} value={key}>{label} ({counts[key] ?? 0})</option>
           ))}
         </select>
-        <button type="button" onClick={() => void load()} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text)]" aria-label="Refresh feedback">
-          <RefreshCw size={16} />
-        </button>
+        <Tooltip label="Refresh the feedback list">
+          <button type="button" onClick={() => void load()} className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[var(--color-text-secondary)] hover:text-[var(--color-text)]" aria-label="Refresh feedback">
+            <RefreshCw size={16} />
+          </button>
+        </Tooltip>
         <span className="text-xs text-[var(--color-text-secondary)]">{meta.total} record(s) · internal only</span>
       </div>
 
@@ -170,7 +175,9 @@ export default function AdminFeedbackPage() {
                   <div className="flex flex-wrap gap-2">
                     <button type="button" disabled={busy} onClick={() => void moderate(row, "approved")} className="btn-accent px-3 py-1.5 text-xs font-semibold disabled:opacity-40">Approve internally</button>
                     <button type="button" disabled={busy} onClick={() => void moderate(row, "rejected")} className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-40">Reject</button>
-                    <button type="button" disabled={busy} onClick={() => void moderate(row, "hidden")} className="rounded-lg border border-[var(--color-danger)] px-3 py-1.5 text-xs font-semibold text-[var(--color-danger)] disabled:opacity-40">Hide</button>
+                    <Tooltip label="Hide this feedback from the list">
+                      <button type="button" disabled={busy} onClick={() => void moderate(row, "hidden")} className="rounded-lg border border-[var(--color-danger)] px-3 py-1.5 text-xs font-semibold text-[var(--color-danger)] disabled:opacity-40">Hide</button>
+                    </Tooltip>
                   </div>
                 </div>
               )}

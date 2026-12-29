@@ -12,10 +12,12 @@ import PasswordInput from "@/components/ui/PasswordInput";
 import type { TwoFactorChallenge } from "@/lib/twoFactor";
 import { MotionPage, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { assetUrl } from "@/lib/assetUrl";
 
 export default function CustomerLoginPage() {
   const { content } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
   const brandLogo = assetUrl(content.restaurant_logo);
   const reduce = useReducedMotion();
   const navigate = useNavigate();
@@ -84,7 +86,7 @@ export default function CustomerLoginPage() {
     <AuthShell
       backTo="/"
       backLabel="Back to home"
-      brandName={content.restaurant_name || "Special Delicacies"}
+      brandName={restaurantName}
       brandLogo={content.restaurant_logo}
     >
       <MotionPage className="sd-container grid min-h-[calc(100vh-64px)] place-items-center py-10 sm:py-14">
@@ -102,7 +104,7 @@ export default function CustomerLoginPage() {
                   <Utensils size={16} aria-hidden="true" />
                 </span>
               )}
-              <span className="sd-eyebrow text-[var(--color-on-primary)] opacity-80">{content.restaurant_name}</span>
+              <span className="sd-eyebrow text-[var(--color-on-primary)] opacity-80">{restaurantName}</span>
             </span>
             <div>
               <h2 className="sd-headline-lg">Your table, your orders, your history — all in one place.</h2>

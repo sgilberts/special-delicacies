@@ -4,20 +4,17 @@ import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
-  LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   PolicyBanner,
   StatusPill,
-  TableShell,
-  Td,
-  Th,
   apiMessage,
   buttonPrimary,
   buttonSecondary,
@@ -43,6 +40,7 @@ export default function AdminCostCentresPage() {
   const [rows, setRows] = useState<CostCentre[]>([]);
   const [meta, setMeta] = useState<FinanceMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -58,7 +56,7 @@ export default function AdminCostCentresPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await financeApi.costCentres.list({ page, search: search || undefined, active: activeFilter || undefined, per_page: 25 });
+      const response = await financeApi.costCentres.list({ page, search: search || undefined, active: activeFilter || undefined, per_page: pageSize });
       setRows(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
     } catch (caught) {
@@ -66,7 +64,7 @@ export default function AdminCostCentresPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, activeFilter]);
+  }, [page, search, activeFilter, pageSize]);
 
   useEffect(() => {
     void load();
@@ -112,6 +110,72 @@ export default function AdminCostCentresPage() {
     }
   }
 
+  // The API paginates the register and takes no sort parameter, so no header
+  // claims a sort the endpoint cannot honour.
+  const columns: DataTableColumn<CostCentre>[] = [
+    {
+      key: "code",
+      label: "Code",
+      render: (centre) => <span className="font-mono text-xs">{centre.code}</span>,
+    },
+    {
+      key: "name",
+      label: "Name",
+      cardTitle: true,
+      render: (centre) => centre.name,
+    },
+    {
+      key: "description",
+      label: "Description",
+      hideBelow: "md",
+      render: (centre) => centre.description ?? "—",
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (centre) => (
+        <StatusPill label={centre.is_active ? "Active" : "Inactive"} tone={centre.is_active ? "success" : "neutral"} />
+      ),
+    },
+    {
+      key: "updated",
+      label: "Updated",
+      hideBelow: "sm",
+      render: (centre) => formatDate(centre.updated_at),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (centre) =>
+        canManage ? (
+          <div className="flex justify-end gap-2">
+            <Tooltip label={`Edit ${centre.name}`}>
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => { setEditing(centre); setForm({ code: centre.code, name: centre.name, description: centre.description ?? "" }); setFormError(""); setShowForm(true); }}
+                aria-label={`Edit ${centre.name}`}
+              >
+                <Pencil className="h-4 w-4" />
+              </button>
+            </Tooltip>
+            <Tooltip label={`${centre.is_active ? "Deactivate" : "Activate"} ${centre.name}`}>
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => void toggleActive(centre)}
+                aria-label={`${centre.is_active ? "Deactivate" : "Activate"} ${centre.name}`}
+              >
+                <Power className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          </div>
+        ) : null,
+    },
+  ];
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -142,71 +206,48 @@ export default function AdminCostCentresPage() {
       />
 
       <Panel>
-        <div className="mb-3 flex flex-col gap-2 sm:flex-row">
-          <input
-            className={inputClass}
-            placeholder="Search code, name or description"
-            value={search}
-            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-            aria-label="Search cost centres"
-          />
-          <select
-            className={inputClass}
-            value={activeFilter}
-            onChange={(event) => { setActiveFilter(event.target.value); setPage(1); }}
-            aria-label="Filter by status"
-          >
-            <option value="">All statuses</option>
-            <option value="true">Active</option>
-            <option value="false">Inactive</option>
-          </select>
-        </div>
-
-        {error && <ErrorBanner message={error} />}
-
-        {loading && rows.length === 0 ? (
-          <LoadingState label="Loading cost centres…" />
-        ) : rows.length === 0 ? (
-          <EmptyState message="No cost centres defined yet." />
-        ) : (
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Code</Th>
-                <Th>Name</Th>
-                <Th className="hidden md:table-cell">Description</Th>
-                <Th>Status</Th>
-                <Th className="hidden sm:table-cell">Updated</Th>
-                <Th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((centre) => (
-                <tr key={centre.id}>
-                  <Td><span className="font-mono text-xs">{centre.code}</span></Td>
-                  <Td>{centre.name}</Td>
-                  <Td className="hidden md:table-cell">{centre.description ?? "—"}</Td>
-                  <Td><StatusPill label={centre.is_active ? "Active" : "Inactive"} tone={centre.is_active ? "success" : "neutral"} /></Td>
-                  <Td className="hidden sm:table-cell">{formatDate(centre.updated_at)}</Td>
-                  <Td>
-                    {canManage && (
-                      <div className="flex justify-end gap-2">
-                        <button type="button" className={buttonSecondary} onClick={() => { setEditing(centre); setForm({ code: centre.code, name: centre.name, description: centre.description ?? "" }); setFormError(""); setShowForm(true); }} aria-label={`Edit ${centre.name}`}>
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button type="button" className={buttonSecondary} onClick={() => void toggleActive(centre)} aria-label={`${centre.is_active ? "Deactivate" : "Activate"} ${centre.name}`}>
-                          <Power className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
-        )}
-
-        <Pager meta={meta} onPage={setPage} />
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(centre) => centre.id}
+          caption="Cost centres"
+          loading={loading}
+          error={error}
+          emptyLabel="No cost centres defined yet."
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+          toolbar={
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                className={inputClass}
+                placeholder="Search code, name or description"
+                value={search}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+                aria-label="Search cost centres"
+              />
+              <select
+                className={inputClass}
+                value={activeFilter}
+                onChange={(event) => { setActiveFilter(event.target.value); setPage(1); }}
+                aria-label="Filter by status"
+              >
+                <option value="">All statuses</option>
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
+              </select>
+            </div>
+          }
+          server={{
+            page,
+            pageCount: meta?.last_page ?? 1,
+            total: meta?.total ?? rows.length,
+            pageSize,
+            sort: null,
+            onPage: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+            onSort: () => undefined,
+            busy: loading,
+          }}
+        />
       </Panel>
 
       {showForm && (

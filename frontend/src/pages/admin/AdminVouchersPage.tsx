@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Loader2, Plus, Receipt, RefreshCw, Ticket, X } from "lucide-react";
+import { AlertCircle, Plus, Receipt, RefreshCw, Ticket, X } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { can, CRM_PERMISSIONS, formatCrmDateTime, formatMoney } from "@/lib/crm";
 import type { VoucherRedemptionRow, VoucherRow } from "@/types/crm";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 
 interface VoucherResponse {
   data: VoucherRow[];
@@ -31,6 +35,7 @@ const EMPTY_FORM = {
  * this screen presents no "discounted total" anywhere.
  */
 export default function AdminVouchersPage() {
+  const restaurantName = useRestaurantName();
   const { user } = useAuth();
   const permissions = user?.permissions ?? [];
   const roles = user?.roles ?? [];
@@ -39,6 +44,8 @@ export default function AdminVouchersPage() {
 
   const [rows, setRows] = useState<VoucherRow[]>([]);
   const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [policy, setPolicy] = useState<{ apply_to_order_total: boolean; message: string } | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
@@ -52,15 +59,17 @@ export default function AdminVouchersPage() {
   const [redemptions, setRedemptions] = useState<VoucherRedemptionRow[]>([]);
 
   useEffect(() => {
-    document.title = "Vouchers | Special Delicacies Admin";
-  }, []);
+    document.title = `Vouchers | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const load = useCallback(async () => {
     if (!canView) return;
     setState("loading");
     setError("");
     try {
-      const response = await api.get<VoucherResponse>("/admin/vouchers", { params: { per_page: 50 } });
+      const response = await api.get<VoucherResponse>("/admin/vouchers", {
+        params: { page, per_page: pageSize },
+      });
       setRows(response.data.data);
       setMeta(response.data.meta);
       setPolicy(response.data.policy);
@@ -70,7 +79,7 @@ export default function AdminVouchersPage() {
       setState("error");
       setError(failure.response?.status === 403 ? "You do not have permission to view vouchers." : "Vouchers could not be loaded.");
     }
-  }, [canView]);
+  }, [canView, page, pageSize]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -144,6 +153,91 @@ export default function AdminVouchersPage() {
     }
   };
 
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
+
+  // The API paginates the register, so no header claims a sort it cannot do.
+  const columns: DataTableColumn<VoucherRow>[] = [
+    {
+      key: "code",
+      label: "Voucher",
+      cardTitle: true,
+      render: (voucher) => (
+        <>
+          <p className="font-mono text-sm font-semibold text-[var(--color-text)]">{voucher.code}</p>
+          <p className="text-xs text-[var(--color-text-secondary)]">{voucher.name}</p>
+        </>
+      ),
+    },
+    {
+      key: "value",
+      label: "Value",
+      render: (voucher) => (
+        <span className="text-xs text-[var(--color-text)]">{formatMoney(voucher.currency, voucher.discount_value)} fixed</span>
+      ),
+    },
+    {
+      key: "limits",
+      label: "Limits",
+      hideBelow: "md",
+      render: (voucher) => (
+        <span className="text-xs text-[var(--color-text-secondary)]">
+          {voucher.usage_limit_total ?? "—"} total · {voucher.usage_limit_per_customer ?? "—"} per customer
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (voucher) => (
+        <span className="text-xs font-semibold text-[var(--color-text)]">{voucher.is_active ? "Active" : "Inactive"}</span>
+      ),
+    },
+    {
+      key: "used",
+      label: "Used",
+      render: (voucher) => (
+        <span className="text-xs text-[var(--color-text-secondary)]">
+          {voucher.redeemed_count} / {voucher.issued_count} issued
+        </span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (voucher) => (
+        <div className="flex justify-end gap-1">
+          <Tooltip label="View the recorded redemptions for this voucher">
+            <button
+              type="button"
+              onClick={() => void openRedemptions(voucher)}
+              className="rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-text)]"
+              aria-label={`View the recorded redemptions for voucher ${voucher.code}`}
+            >
+              Redemptions
+            </button>
+          </Tooltip>
+          {canManage && (
+            <Tooltip label="Issue this voucher to a customer">
+              <button
+                type="button"
+                onClick={() => setIssueFor(voucher)}
+                className="rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-text)]"
+                aria-label={`Issue voucher ${voucher.code} to a customer`}
+              >
+                Issue
+              </button>
+            </Tooltip>
+          )}
+        </div>
+      ),
+    },
+  ];
+
   if (!canView) {
     return (
       <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
@@ -211,67 +305,44 @@ export default function AdminVouchersPage() {
         </section>
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-        {state === "loading" ? (
-          <p role="status" className="flex items-center justify-center gap-2 p-12 text-sm text-[var(--color-text-secondary)]"><Loader2 size={18} className="animate-spin" /> Loading vouchers…</p>
-        ) : rows.length === 0 ? (
-          <div className="p-12 text-center">
-            <Ticket size={28} className="mx-auto text-[var(--color-text-secondary)] opacity-50" />
-            <p className="mt-2 font-semibold text-[var(--color-text)]">No vouchers yet</p>
-            <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Create a voucher and issue it to a named customer.</p>
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(voucher) => voucher.id}
+        caption={`${restaurantName} voucher register`}
+        loading={state === "loading"}
+        emptyLabel={`No ${restaurantName} vouchers yet. Create a voucher and issue it to a named customer.`}
+        server={{
+          page,
+          pageCount: meta.last_page,
+          total: meta.total,
+          pageSize,
+          sort: null,
+          onPage: setPage,
+          onPageSizeChange: handlePageSizeChange,
+          onSort: () => undefined,
+          busy: state === "loading",
+        }}
+        footer={
+          <div className="flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
+            <p>{meta.total} voucher(s) · totals are never discounted by a voucher</p>
+            <Tooltip label="Refresh the voucher register">
+              <button type="button" onClick={() => void load()} aria-label="Refresh the voucher register" className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]">
+                <RefreshCw size={14} />
+              </button>
+            </Tooltip>
           </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-[var(--color-border)] bg-[var(--color-background)]/50 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                  <th scope="col" className="px-4 py-3">Voucher</th>
-                  <th scope="col" className="px-4 py-3">Value</th>
-                  <th scope="col" className="px-4 py-3">Limits</th>
-                  <th scope="col" className="px-4 py-3">Status</th>
-                  <th scope="col" className="px-4 py-3">Used</th>
-                  <th scope="col" className="px-4 py-3" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {rows.map((voucher) => (
-                  <tr key={voucher.id}>
-                    <td className="px-4 py-3">
-                      <p className="font-mono text-sm font-semibold text-[var(--color-text)]">{voucher.code}</p>
-                      <p className="text-xs text-[var(--color-text-secondary)]">{voucher.name}</p>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-[var(--color-text)]">{formatMoney(voucher.currency, voucher.discount_value)} fixed</td>
-                    <td className="px-4 py-3 text-xs text-[var(--color-text-secondary)]">
-                      {voucher.usage_limit_total ?? "—"} total · {voucher.usage_limit_per_customer ?? "—"} per customer
-                    </td>
-                    <td className="px-4 py-3 text-xs font-semibold text-[var(--color-text)]">{voucher.is_active ? "Active" : "Inactive"}</td>
-                    <td className="px-4 py-3 text-xs text-[var(--color-text-secondary)]">{voucher.redeemed_count} / {voucher.issued_count} issued</td>
-                    <td className="px-4 py-3">
-                      <div className="flex justify-end gap-1">
-                        <button type="button" onClick={() => void openRedemptions(voucher)} className="rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-text)]">Redemptions</button>
-                        {canManage && (
-                          <button type="button" onClick={() => setIssueFor(voucher)} className="rounded-lg border border-[var(--color-border)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--color-text)]">Issue</button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <div className="flex items-center justify-between border-t border-[var(--color-border)] px-4 py-2 text-xs text-[var(--color-text-secondary)]">
-          <p>{meta.total} voucher(s) · totals are never discounted by a voucher</p>
-          <button type="button" onClick={() => void load()} aria-label="Refresh vouchers" className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]"><RefreshCw size={14} /></button>
-        </div>
-      </div>
+        }
+      />
 
       {issueFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div role="dialog" aria-modal="true" aria-labelledby="issue-title" className="w-full max-w-md rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
             <div className="flex items-start justify-between">
               <h2 id="issue-title" className="text-base font-bold text-[var(--color-text)]">Issue {issueFor.code}</h2>
-              <button type="button" onClick={() => setIssueFor(null)} aria-label="Close" className="text-[var(--color-text-secondary)]"><X size={18} /></button>
+              <Tooltip label="Close the issue voucher dialog">
+                <button type="button" onClick={() => setIssueFor(null)} aria-label="Close the issue voucher dialog" className="text-[var(--color-text-secondary)]"><X size={18} /></button>
+              </Tooltip>
             </div>
             <label htmlFor="issue-customer" className="mt-3 block text-xs font-semibold text-[var(--color-text-secondary)]">Customer ID</label>
             <input id="issue-customer" type="number" min={1} value={customerId} onChange={(event) => setCustomerId(event.target.value)} className="mt-1 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] px-3 py-2 text-sm text-[var(--color-text)]" />
@@ -292,7 +363,9 @@ export default function AdminVouchersPage() {
                 <h2 id="redemptions-title" className="flex items-center gap-2 text-base font-bold text-[var(--color-text)]"><Receipt size={16} /> {redemptionsFor.code} redemptions</h2>
                 <p className="mt-1 text-xs text-[var(--color-text-secondary)]">Recorded redemptions only. No order total or gateway amount was changed.</p>
               </div>
-              <button type="button" onClick={() => setRedemptionsFor(null)} aria-label="Close redemptions" className="text-[var(--color-text-secondary)]"><X size={18} /></button>
+              <Tooltip label="Close the redemption list">
+                <button type="button" onClick={() => setRedemptionsFor(null)} aria-label="Close the redemption list" className="text-[var(--color-text-secondary)]"><X size={18} /></button>
+              </Tooltip>
             </div>
             <div className="max-h-[60vh] overflow-y-auto p-5">
               {redemptions.length === 0 ? (

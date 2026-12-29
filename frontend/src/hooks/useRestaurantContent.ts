@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import api from "@/lib/api";
 import { applyFavicon, assetUrl, versionedAssetUrl } from "@/lib/assetUrl";
+import echo from "@/lib/echo";
 import {
   faviconSource,
   readCachedBranding,
@@ -85,6 +86,22 @@ export function useRestaurantContent() {
     };
     window.addEventListener("restaurant-content-updated", handler);
     return () => window.removeEventListener("restaurant-content-updated", handler);
+  }, []);
+
+  // A rename saved in another browser session reaches this one over the public
+  // `restaurant.branding` channel. Only the announcement travels; the page
+  // re-reads `/content` so every consumer gets the same validated payload.
+  useEffect(() => {
+    // With no broadcaster configured this is the no-op client, so the polling
+    // path (and the local save event) still keeps the page current.
+    const channel = echo.channel("restaurant.branding");
+    channel.listen(".branding.updated", () => {
+      cachedContent = null;
+      setReloadKey((key) => key + 1);
+    });
+    return () => {
+      channel.stopListening(".branding.updated");
+    };
   }, []);
 
   useEffect(() => {

@@ -14,19 +14,17 @@ import {
   type StockLocation,
   type StockUnit,
 } from "@/lib/inventory";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
-  LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
-  TableShell,
   Tabs,
-  Td,
-  Th,
   buttonPrimary,
   buttonSecondary,
   inputClass,
@@ -72,6 +70,7 @@ export default function AdminStockItemsPage() {
   const [items, setItems] = useState<StockItemSummary[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -115,7 +114,7 @@ export default function AdminStockItemsPage() {
       const response = await api.get<Paged<StockItemSummary>>("/admin/inventory/items", {
         params: {
           page,
-          per_page: 25,
+          per_page: pageSize,
           ...(search ? { search } : {}),
           ...(categoryFilter ? { category_id: categoryFilter } : {}),
           ...(statusFilter ? { status: statusFilter } : {}),
@@ -128,7 +127,7 @@ export default function AdminStockItemsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, search, categoryFilter, statusFilter]);
+  }, [page, pageSize, search, categoryFilter, statusFilter]);
 
   useEffect(() => {
     void loadCatalogue();
@@ -137,6 +136,11 @@ export default function AdminStockItemsPage() {
   useEffect(() => {
     void loadItems();
   }, [loadItems]);
+
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
 
   const openCreate = () => {
     setItemForm({ ...emptyItemForm, stock_category_id: categories[0] ? String(categories[0].id) : "", base_unit_id: units[0] ? String(units[0].id) : "" });
@@ -263,6 +267,207 @@ export default function AdminStockItemsPage() {
 
   const activeCategories = useMemo(() => categories.filter((category) => category.is_active), [categories]);
 
+  // The items list is paginated by the API, so no header claims a sort it cannot do.
+  const itemColumns: DataTableColumn<StockItemSummary>[] = [
+    {
+      key: "sku",
+      label: "SKU",
+      hideBelow: "md",
+      render: (item) => <span className="font-mono text-xs">{item.sku}</span>,
+    },
+    {
+      key: "item",
+      label: "Item",
+      cardTitle: true,
+      render: (item) => <span className="font-semibold">{item.name}</span>,
+    },
+    {
+      key: "category",
+      label: "Category",
+      hideBelow: "md",
+      render: (item) => item.category ?? "—",
+    },
+    {
+      key: "base_unit",
+      label: "Base unit",
+      hideBelow: "lg",
+      render: (item) => item.base_unit ?? "—",
+    },
+    {
+      key: "minimum",
+      label: "Minimum",
+      align: "right",
+      render: (item) => <span className="tabular-nums">{formatQuantity(item.minimum_stock_quantity)}</span>,
+    },
+    {
+      key: "tracking",
+      label: "Tracking",
+      hideBelow: "md",
+      render: (item) => (
+        <span className="text-xs text-[var(--color-text-secondary)]">
+          {[item.tracks_batches ? "Batches" : null, item.tracks_expiry ? "Expiry" : null].filter(Boolean).join(" · ") || "—"}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (item) => <StatusPill label={item.is_active ? "Active" : "Inactive"} tone={item.is_active ? "success" : "neutral"} />,
+    },
+    {
+      key: "actions",
+      label: "",
+      align: "right",
+      cardActions: true,
+      render: (item) =>
+        canManage ? (
+          <div className="flex justify-end gap-1">
+            <Tooltip label={`Edit ${item.name}`}>
+              <button type="button" className={buttonSecondary} onClick={() => openEdit(item)} aria-label={`Edit ${item.name}`}>
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+            <Tooltip label={item.is_active ? `Deactivate ${item.name}` : `Activate ${item.name}`}>
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => void toggleItem(item)}
+                aria-label={item.is_active ? `Deactivate ${item.name}` : `Activate ${item.name}`}
+              >
+                <Power className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+          </div>
+        ) : null,
+    },
+  ];
+
+  // The catalogue lists arrive in one request each, so the shared table sorts and pages them.
+  const categoryColumns: DataTableColumn<StockCategory>[] = [
+    {
+      key: "name",
+      label: "Name",
+      cardTitle: true,
+      sortValue: (category) => category.name,
+      sortType: "text",
+      render: (category) => (
+        <>
+          <span className="font-semibold">{category.name}</span>
+          {category.description && <span className="block text-xs text-[var(--color-text-secondary)]">{category.description}</span>}
+        </>
+      ),
+    },
+    {
+      key: "items_count",
+      label: "Items",
+      align: "right",
+      sortValue: (category) => category.items_count,
+      sortType: "number",
+      render: (category) => <span className="tabular-nums">{category.items_count}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (category) => (category.is_active ? "Active" : "Inactive"),
+      sortType: "status",
+      render: (category) => <StatusPill label={category.is_active ? "Active" : "Inactive"} tone={category.is_active ? "success" : "neutral"} />,
+    },
+    {
+      key: "actions",
+      label: "",
+      align: "right",
+      cardActions: true,
+      render: (category) =>
+        canManage ? (
+          <Tooltip label={`Edit ${category.name}`}>
+            <button
+              type="button"
+              className={buttonSecondary}
+              aria-label={`Edit ${category.name}`}
+              onClick={() => {
+                setCategoryForm({ name: category.name, description: category.description ?? "", is_active: category.is_active });
+                setFormError("");
+                setCategoryModal({ open: true, category });
+              }}
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
+        ) : null,
+    },
+  ];
+
+  const locationColumns: DataTableColumn<StockLocation>[] = [
+    {
+      key: "code",
+      label: "Code",
+      hideBelow: "md",
+      sortValue: (location) => location.code,
+      sortType: "reference",
+      render: (location) => <span className="font-mono text-xs">{location.code}</span>,
+    },
+    {
+      key: "location",
+      label: "Location",
+      cardTitle: true,
+      sortValue: (location) => location.name,
+      sortType: "text",
+      render: (location) => <span className="font-semibold">{location.name}</span>,
+    },
+    {
+      key: "balances",
+      label: "Balances",
+      align: "right",
+      sortValue: (location) => location.balances_count,
+      sortType: "number",
+      render: (location) => <span className="tabular-nums">{location.balances_count}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      sortValue: (location) => (location.is_active ? "Active" : "Inactive"),
+      sortType: "status",
+      render: (location) => <StatusPill label={location.is_active ? "Active" : "Inactive"} tone={location.is_active ? "success" : "neutral"} />,
+    },
+    {
+      key: "actions",
+      label: "",
+      align: "right",
+      cardActions: true,
+      render: (location) =>
+        canManageLocations ? (
+          <div className="flex justify-end gap-1">
+            <Tooltip label={`Edit ${location.name}`}>
+              <button
+                type="button"
+                className={buttonSecondary}
+                aria-label={`Edit ${location.name}`}
+                onClick={() => {
+                  setLocationForm({ code: location.code, name: location.name, description: location.description ?? "", is_active: location.is_active });
+                  setFormError("");
+                  setLocationModal({ open: true, location });
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
+            {location.is_active && (
+              <Tooltip label={`Deactivate ${location.name}`}>
+                <button
+                  type="button"
+                  className={buttonSecondary}
+                  onClick={() => void deactivateLocation(location)}
+                  aria-label={`Deactivate ${location.name}`}
+                >
+                  <Power className="h-3.5 w-3.5" />
+                </button>
+              </Tooltip>
+            )}
+          </div>
+        ) : null,
+    },
+  ];
+
   return (
     <div>
       <PageHeader
@@ -270,9 +475,11 @@ export default function AdminStockItemsPage() {
         subtitle="The controlled stock catalogue, its categories, units and locations."
         actions={
           <>
-            <button type="button" className={buttonSecondary} onClick={() => void loadItems()} disabled={loading}>
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
-            </button>
+            <Tooltip label="Reload the stock items">
+              <button type="button" className={buttonSecondary} onClick={() => void loadItems()} disabled={loading} aria-label="Refresh stock items">
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
+              </button>
+            </Tooltip>
             {tab === "items" && canManage && (
               <button type="button" className={buttonPrimary} onClick={openCreate}>
                 <Plus className="h-4 w-4" /> New item
@@ -295,97 +502,66 @@ export default function AdminStockItemsPage() {
 
       {tab === "items" ? (
         <Panel>
-          <div className="mb-4 grid gap-2 sm:grid-cols-3">
-            <input
-              className={inputClass}
-              placeholder="Search name or SKU"
-              value={search}
-              onChange={(event) => {
-                setPage(1);
-                setSearch(event.target.value);
-              }}
-            />
-            <select
-              className={inputClass}
-              value={categoryFilter}
-              onChange={(event) => {
-                setPage(1);
-                setCategoryFilter(event.target.value);
-              }}
-            >
-              <option value="">All categories</option>
-              {categories.map((category) => (
-                <option key={category.id} value={category.id}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-            <select
-              className={inputClass}
-              value={statusFilter}
-              onChange={(event) => {
-                setPage(1);
-                setStatusFilter(event.target.value);
-              }}
-            >
-              <option value="">All statuses</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
-            </select>
-          </div>
-
-          {loading ? (
-            <LoadingState />
-          ) : items.length === 0 ? (
-            <p className="py-8 text-center text-sm text-[var(--color-text-secondary)]">No stock item matches these filters.</p>
-          ) : (
-            <>
-              <TableShell>
-                <thead>
-                  <tr>
-                    <Th>SKU</Th>
-                    <Th>Item</Th>
-                    <Th>Category</Th>
-                    <Th>Base unit</Th>
-                    <Th className="text-right">Minimum</Th>
-                    <Th>Tracking</Th>
-                    <Th>Status</Th>
-                    <Th />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {items.map((item) => (
-                    <tr key={item.id}>
-                      <Td className="font-mono text-xs">{item.sku}</Td>
-                      <Td className="font-semibold">{item.name}</Td>
-                      <Td>{item.category ?? "—"}</Td>
-                      <Td>{item.base_unit ?? "—"}</Td>
-                      <Td className="text-right">{formatQuantity(item.minimum_stock_quantity)}</Td>
-                      <Td className="text-xs text-[var(--color-text-secondary)]">
-                        {[item.tracks_batches ? "Batches" : null, item.tracks_expiry ? "Expiry" : null].filter(Boolean).join(" · ") || "—"}
-                      </Td>
-                      <Td>
-                        <StatusPill label={item.is_active ? "Active" : "Inactive"} tone={item.is_active ? "success" : "neutral"} />
-                      </Td>
-                      <Td>
-                        {canManage && (
-                          <div className="flex justify-end gap-1">
-                            <button type="button" className={buttonSecondary} onClick={() => openEdit(item)} title="Edit item">
-                              <Pencil className="h-3.5 w-3.5" />
-                            </button>
-                            <button type="button" className={buttonSecondary} onClick={() => void toggleItem(item)} title="Toggle status">
-                              <Power className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        )}
-                      </Td>
-                    </tr>
+          <DataTable
+            columns={itemColumns}
+            rows={items}
+            rowKey={(item) => item.id}
+            caption="Stock items"
+            loading={loading}
+            emptyLabel="No stock item matches these filters."
+            defaultPageSize={DEFAULT_PAGE_SIZE}
+            toolbar={
+              <div className="grid w-full gap-2 sm:grid-cols-3">
+                <input
+                  className={inputClass}
+                  placeholder="Search name or SKU"
+                  value={search}
+                  onChange={(event) => {
+                    setPage(1);
+                    setSearch(event.target.value);
+                  }}
+                />
+                <select
+                  className={inputClass}
+                  value={categoryFilter}
+                  onChange={(event) => {
+                    setPage(1);
+                    setCategoryFilter(event.target.value);
+                  }}
+                >
+                  <option value="">All categories</option>
+                  {categories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
                   ))}
-                </tbody>
-              </TableShell>
-              <Pager meta={meta} onPage={setPage} />
-            </>
-          )}
+                </select>
+                <select
+                  className={inputClass}
+                  value={statusFilter}
+                  onChange={(event) => {
+                    setPage(1);
+                    setStatusFilter(event.target.value);
+                  }}
+                >
+                  <option value="">All statuses</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </select>
+              </div>
+            }
+            server={{
+              page,
+              pageCount: meta?.last_page ?? 1,
+              total: meta?.total ?? items.length,
+              pageSize,
+              sort: null,
+              onPage: setPage,
+              onPageSizeChange: handlePageSizeChange,
+              onSort: () => undefined,
+              busy: loading,
+            }}
+          />
         </Panel>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
@@ -393,122 +569,60 @@ export default function AdminStockItemsPage() {
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-[var(--color-text)]">Stock categories</h2>
               {canManage && (
-                <button
-                  type="button"
-                  className={buttonSecondary}
-                  onClick={() => {
-                    setCategoryForm({ name: "", description: "", is_active: true });
-                    setFormError("");
-                    setCategoryModal({ open: true, category: null });
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" /> New
-                </button>
+                <Tooltip label="Create a stock category">
+                  <button
+                    type="button"
+                    className={buttonSecondary}
+                    aria-label="Create a stock category"
+                    onClick={() => {
+                      setCategoryForm({ name: "", description: "", is_active: true });
+                      setFormError("");
+                      setCategoryModal({ open: true, category: null });
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" /> New
+                  </button>
+                </Tooltip>
               )}
             </div>
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Name</Th>
-                  <Th className="text-right">Items</Th>
-                  <Th>Status</Th>
-                  <Th />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {categories.map((category) => (
-                  <tr key={category.id}>
-                    <Td>
-                      <span className="font-semibold">{category.name}</span>
-                      {category.description && <span className="block text-xs text-[var(--color-text-secondary)]">{category.description}</span>}
-                    </Td>
-                    <Td className="text-right">{category.items_count}</Td>
-                    <Td>
-                      <StatusPill label={category.is_active ? "Active" : "Inactive"} tone={category.is_active ? "success" : "neutral"} />
-                    </Td>
-                    <Td>
-                      {canManage && (
-                        <button
-                          type="button"
-                          className={buttonSecondary}
-                          onClick={() => {
-                            setCategoryForm({ name: category.name, description: category.description ?? "", is_active: category.is_active });
-                            setFormError("");
-                            setCategoryModal({ open: true, category });
-                          }}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableShell>
+            <DataTable
+              columns={categoryColumns}
+              rows={categories}
+              rowKey={(category) => category.id}
+              caption="Stock categories"
+              emptyLabel="No stock category recorded."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
 
           <Panel>
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold text-[var(--color-text)]">Stock locations</h2>
               {canManageLocations && (
-                <button
-                  type="button"
-                  className={buttonSecondary}
-                  onClick={() => {
-                    setLocationForm({ code: "", name: "", description: "", is_active: true });
-                    setFormError("");
-                    setLocationModal({ open: true, location: null });
-                  }}
-                >
-                  <Plus className="h-3.5 w-3.5" /> New
-                </button>
+                <Tooltip label="Create a stock location">
+                  <button
+                    type="button"
+                    className={buttonSecondary}
+                    aria-label="Create a stock location"
+                    onClick={() => {
+                      setLocationForm({ code: "", name: "", description: "", is_active: true });
+                      setFormError("");
+                      setLocationModal({ open: true, location: null });
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" /> New
+                  </button>
+                </Tooltip>
               )}
             </div>
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Code</Th>
-                  <Th>Location</Th>
-                  <Th className="text-right">Balances</Th>
-                  <Th>Status</Th>
-                  <Th />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {locations.map((location) => (
-                  <tr key={location.id}>
-                    <Td className="font-mono text-xs">{location.code}</Td>
-                    <Td className="font-semibold">{location.name}</Td>
-                    <Td className="text-right">{location.balances_count}</Td>
-                    <Td>
-                      <StatusPill label={location.is_active ? "Active" : "Inactive"} tone={location.is_active ? "success" : "neutral"} />
-                    </Td>
-                    <Td>
-                      {canManageLocations && (
-                        <div className="flex justify-end gap-1">
-                          <button
-                            type="button"
-                            className={buttonSecondary}
-                            onClick={() => {
-                              setLocationForm({ code: location.code, name: location.name, description: location.description ?? "", is_active: location.is_active });
-                              setFormError("");
-                              setLocationModal({ open: true, location });
-                            }}
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          {location.is_active && (
-                            <button type="button" className={buttonSecondary} onClick={() => void deactivateLocation(location)} title="Deactivate">
-                              <Power className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </Td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableShell>
+            <DataTable
+              columns={locationColumns}
+              rows={locations}
+              rowKey={(location) => location.id}
+              caption="Stock locations"
+              emptyLabel="No stock location recorded."
+              defaultPageSize={DEFAULT_PAGE_SIZE}
+            />
           </Panel>
         </div>
       )}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { Link } from "react-router-dom";
 import { AlertTriangle, ChefHat, MapPin, RefreshCw, Search, Send, Sparkles, Wifi, WifiOff } from "lucide-react";
 import { PageHeader, Panel, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import CulinaryRecipeCard from "@/components/intelligence/culinary/CulinaryRecipeCard";
 import {
   askCulinary,
@@ -37,6 +38,7 @@ function ModeBadge({ mode }: { mode: "online" | "offline" }) {
 }
 
 export default function AdminCulinaryIntelligencePage() {
+  const restaurantName = useRestaurantName();
   const [context, setContext] = useState<CulinaryContext | null>(null);
   const [contextError, setContextError] = useState<string | null>(null);
   const [loadingContext, setLoadingContext] = useState(true);
@@ -62,8 +64,8 @@ export default function AdminCulinaryIntelligencePage() {
   const questionRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    document.title = "AI Culinary Intelligence | Special Delicacies Admin";
-  }, []);
+    document.title = `AI Culinary Intelligence | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const loadContext = useCallback(async () => {
     setLoadingContext(true);

@@ -5,7 +5,10 @@ import { useProfileRealtime } from "@/hooks/useProfileRealtime";
 import CrmCustomerPanel from "@/components/admin/crm/CrmCustomerPanel";
 import SegmentStrip from "@/components/admin/crm/SegmentStrip";
 import type { CrmCategory, CrmCustomerRow, CrmSegment } from "@/types/crm";
-import { PageHeader, Panel, TableShell, Td, Th, buttonSecondary } from "@/components/inventory/InventoryUi";
+import { PageHeader, Panel, buttonSecondary } from "@/components/inventory/InventoryUi";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 
 export default function AdminCrmPage() {
   const { user } = useAuth();
@@ -16,16 +19,22 @@ export default function AdminCrmPage() {
   const [segments, setSegments] = useState<CrmSegment[]>([]);
   const [customers, setCustomers] = useState<CrmCustomerRow[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    const [catRes, segRes, custRes] = await Promise.all([
-      api.get<{ data: CrmCategory[] }>("/admin/crm/categories"),
-      api.get<{ data: CrmSegment[] }>("/admin/crm/segments"),
-      api.get<{ data: CrmCustomerRow[] }>("/admin/crm/customers"),
-    ]);
-    setCategories(catRes.data.data || []);
-    setSegments(segRes.data.data || []);
-    setCustomers(custRes.data.data || []);
+    setLoading(true);
+    try {
+      const [catRes, segRes, custRes] = await Promise.all([
+        api.get<{ data: CrmCategory[] }>("/admin/crm/categories"),
+        api.get<{ data: CrmSegment[] }>("/admin/crm/segments"),
+        api.get<{ data: CrmCustomerRow[] }>("/admin/crm/customers"),
+      ]);
+      setCategories(catRes.data.data || []);
+      setSegments(segRes.data.data || []);
+      setCustomers(custRes.data.data || []);
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -34,68 +43,89 @@ export default function AdminCrmPage() {
 
   useProfileRealtime("customers", () => { void load(); });
 
+  const categoryLabel = (customer: CrmCustomerRow) =>
+    customer.categories.map((slug) => categories.find((cat) => cat.slug === slug)?.name ?? slug).join(", ") || "Standard";
+
+  // The whole customer list arrives in one request, so the shared table sorts
+  // and pages the loaded rows locally.
+  const columns: DataTableColumn<CrmCustomerRow>[] = [
+    {
+      key: "customer",
+      label: "Customer",
+      cardTitle: true,
+      sortValue: (customer) => customer.name,
+      sortType: "text",
+      render: (customer) => (
+        <>
+          <p className="font-semibold">{customer.name}</p>
+          <p className="font-mono text-xs text-[var(--color-text-secondary)]">{customer.reference}</p>
+        </>
+      ),
+    },
+    {
+      key: "contact",
+      label: "Contact",
+      sortValue: (customer) => customer.phone,
+      sortType: "text",
+      render: (customer) => (
+        <>
+          <p>{customer.phone}</p>
+          <p className="text-xs text-[var(--color-text-secondary)]">{customer.email || "—"}</p>
+        </>
+      ),
+    },
+    {
+      key: "tags",
+      label: "Tags",
+      sortValue: categoryLabel,
+      sortType: "text",
+      render: (customer) => <span className="text-xs">{categoryLabel(customer)}</span>,
+    },
+    {
+      key: "points",
+      label: "Points",
+      align: "right",
+      sortValue: (customer) => customer.points_balance,
+      sortType: "number",
+      render: (customer) => (
+        <span className="tabular-nums font-bold text-[var(--color-accent)]">{customer.points_balance ?? "—"}</span>
+      ),
+    },
+    {
+      key: "actions",
+      label: "Action",
+      align: "right",
+      cardActions: true,
+      render: (customer) => (
+        <Tooltip label={`Open the CRM profile for ${customer.name}`}>
+          <button
+            type="button"
+            onClick={() => setSelectedId(customer.id)}
+            className={buttonSecondary}
+            aria-label={`Open the CRM profile for ${customer.name}`}
+          >
+            Open Profile
+          </button>
+        </Tooltip>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-6">
       <PageHeader title="CRM & Segments" subtitle="Guest segments, loyalty activity, relationship notes, and interaction timelines." />
       <SegmentStrip segments={segments} />
 
       <Panel>
-        <div className="hidden md:block">
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Customer</Th>
-                <Th>Contact</Th>
-                <Th>Tags</Th>
-                <Th>Points</Th>
-                <Th>Action</Th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)]">
-              {customers.map((c) => (
-                <tr key={c.id} className="hover:bg-[var(--color-surface-secondary)]/50">
-                  <Td>
-                    <p className="font-semibold">{c.name}</p>
-                    <p className="font-mono text-xs text-[var(--color-text-secondary)]">{c.reference}</p>
-                  </Td>
-                  <Td>
-                    <p>{c.phone}</p>
-                    <p className="text-xs text-[var(--color-text-secondary)]">{c.email || "—"}</p>
-                  </Td>
-                  <Td className="text-xs">{c.categories.map((slug) => categories.find((cat) => cat.slug === slug)?.name ?? slug).join(", ") || "Standard"}</Td>
-                  <Td className="tabular-nums font-bold text-[var(--color-accent)]">{c.points_balance ?? "—"}</Td>
-                  <Td>
-                    <button type="button" onClick={() => setSelectedId(c.id)} className={buttonSecondary}>
-                      Open Profile
-                    </button>
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
-        </div>
-
-        <div className="space-y-2.5 md:hidden">
-          {customers.map((c) => (
-            <div key={c.id} className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-secondary)]/55 p-3.5 space-y-2.5">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-display text-sm font-bold text-[var(--color-text)]">{c.name}</p>
-                  <p className="font-mono text-[11px] text-[var(--color-text-secondary)]">{c.reference} · {c.phone}</p>
-                </div>
-                <span className="rounded-full bg-[var(--accent-bg)] px-2.5 py-0.5 text-xs font-bold tabular-nums text-[var(--color-accent)]">
-                  {c.points_balance ?? "—"} pts
-                </span>
-              </div>
-              <div className="flex items-center justify-between border-t border-[var(--color-border)] pt-2">
-                <span className="text-xs text-[var(--color-text-secondary)]">{c.categories.map((slug) => categories.find((cat) => cat.slug === slug)?.name ?? slug).join(", ") || "Standard"}</span>
-                <button type="button" onClick={() => setSelectedId(c.id)} className={`${buttonSecondary} !min-h-[38px] !px-3 !text-xs`}>
-                  Open Profile
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+        <DataTable
+          columns={columns}
+          rows={customers}
+          rowKey={(customer) => customer.id}
+          caption="CRM customers"
+          loading={loading}
+          emptyLabel="No customers yet."
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+        />
       </Panel>
 
       {selectedId !== null && (

@@ -4,20 +4,17 @@ import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
-  LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
-  TableShell,
   Tabs,
-  Td,
-  Th,
   apiMessage,
   buttonPrimary,
   buttonSecondary,
@@ -49,6 +46,7 @@ export default function AdminFinancialCategoriesPage() {
   const [rows, setRows] = useState<FinancialCategory[]>([]);
   const [meta, setMeta] = useState<FinanceMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -66,7 +64,7 @@ export default function AdminFinancialCategoriesPage() {
     setLoading(true);
     setError("");
     try {
-      const response = await financeApi.categories.list({ type, page, search: search || undefined, active: activeFilter || undefined, per_page: 25 });
+      const response = await financeApi.categories.list({ type, page, search: search || undefined, active: activeFilter || undefined, per_page: pageSize });
       setRows(response.data.data ?? []);
       setMeta(response.data.meta ?? null);
     } catch (caught) {
@@ -74,7 +72,7 @@ export default function AdminFinancialCategoriesPage() {
     } finally {
       setLoading(false);
     }
-  }, [type, page, search, activeFilter]);
+  }, [type, page, search, activeFilter, pageSize]);
 
   useEffect(() => {
     void load();
@@ -136,6 +134,67 @@ export default function AdminFinancialCategoriesPage() {
     }
   }
 
+  // The API paginates the register and takes no sort parameter, so no header
+  // claims a sort the endpoint cannot honour.
+  const columns: DataTableColumn<FinancialCategory>[] = [
+    {
+      key: "code",
+      label: "Code",
+      render: (category) => <span className="font-mono text-xs">{category.code}</span>,
+    },
+    {
+      key: "name",
+      label: "Name",
+      cardTitle: true,
+      render: (category) => category.name,
+    },
+    {
+      key: "description",
+      label: "Description",
+      hideBelow: "md",
+      render: (category) => category.description ?? "—",
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (category) => (
+        <StatusPill label={category.is_active ? "Active" : "Inactive"} tone={category.is_active ? "success" : "neutral"} />
+      ),
+    },
+    {
+      key: "updated",
+      label: "Updated",
+      hideBelow: "sm",
+      render: (category) => formatDate(category.updated_at),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      cardActions: true,
+      render: (category) =>
+        canManage ? (
+          <div className="flex justify-end gap-2">
+            <Tooltip label={`Edit ${category.name}`}>
+              <button type="button" className={buttonSecondary} onClick={() => openEdit(category)} aria-label={`Edit ${category.name}`}>
+                <Pencil className="h-4 w-4" />
+              </button>
+            </Tooltip>
+            <Tooltip label={`${category.is_active ? "Deactivate" : "Activate"} ${category.name}`}>
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => void toggleActive(category)}
+                aria-label={`${category.is_active ? "Deactivate" : "Activate"} ${category.name}`}
+              >
+                <Power className="h-4 w-4" />
+              </button>
+            </Tooltip>
+          </div>
+        ) : null,
+    },
+  ];
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -168,78 +227,54 @@ export default function AdminFinancialCategoriesPage() {
       />
 
       <Panel>
-        <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-          <input
-            className={inputClass}
-            placeholder="Search code, name or description"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-            aria-label="Search categories"
-          />
-          <select
-            className={inputClass}
-            value={activeFilter}
-            onChange={(event) => {
-              setActiveFilter(event.target.value);
-              setPage(1);
-            }}
-            aria-label="Filter by status"
-          >
-            <option value="">All statuses</option>
-            <option value="true">Active</option>
-            <option value="false">Inactive</option>
-          </select>
-        </div>
-
-        {error && <ErrorBanner message={error} />}
-        {loading && rows.length === 0 ? (
-          <LoadingState label="Loading categories…" />
-        ) : rows.length === 0 ? (
-          <EmptyState message={`No ${type} categories yet. ${canManage ? "Create the first one to start classifying financial activity." : ""}`} />
-        ) : (
-          <TableShell>
-            <thead>
-              <tr>
-                <Th>Code</Th>
-                <Th>Name</Th>
-                <Th className="hidden md:table-cell">Description</Th>
-                <Th>Status</Th>
-                <Th className="hidden sm:table-cell">Updated</Th>
-                <Th />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((category) => (
-                <tr key={category.id}>
-                  <Td><span className="font-mono text-xs">{category.code}</span></Td>
-                  <Td>{category.name}</Td>
-                  <Td className="hidden md:table-cell">{category.description ?? "—"}</Td>
-                  <Td>
-                    <StatusPill label={category.is_active ? "Active" : "Inactive"} tone={category.is_active ? "success" : "neutral"} />
-                  </Td>
-                  <Td className="hidden sm:table-cell">{formatDate(category.updated_at)}</Td>
-                  <Td>
-                    {canManage && (
-                      <div className="flex justify-end gap-2">
-                        <button type="button" className={buttonSecondary} onClick={() => openEdit(category)} aria-label={`Edit ${category.name}`}>
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button type="button" className={buttonSecondary} onClick={() => void toggleActive(category)} aria-label={`${category.is_active ? "Deactivate" : "Activate"} ${category.name}`}>
-                          <Power className="h-4 w-4" />
-                        </button>
-                      </div>
-                    )}
-                  </Td>
-                </tr>
-              ))}
-            </tbody>
-          </TableShell>
-        )}
-
-        <Pager meta={meta} onPage={setPage} />
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(category) => category.id}
+          caption={`${type === "income" ? "Income" : "Expense"} categories`}
+          loading={loading}
+          error={error}
+          emptyLabel={`No ${type} categories yet. ${canManage ? "Create the first one to start classifying financial activity." : ""}`}
+          defaultPageSize={DEFAULT_PAGE_SIZE}
+          toolbar={
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                className={inputClass}
+                placeholder="Search code, name or description"
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
+                aria-label="Search categories"
+              />
+              <select
+                className={inputClass}
+                value={activeFilter}
+                onChange={(event) => {
+                  setActiveFilter(event.target.value);
+                  setPage(1);
+                }}
+                aria-label="Filter by status"
+              >
+                <option value="">All statuses</option>
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
+              </select>
+            </div>
+          }
+          server={{
+            page,
+            pageCount: meta?.last_page ?? 1,
+            total: meta?.total ?? rows.length,
+            pageSize,
+            sort: null,
+            onPage: setPage,
+            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
+            onSort: () => undefined,
+            busy: loading,
+          }}
+        />
       </Panel>
 
       <Panel>

@@ -3,10 +3,12 @@ import { Award, Flame, HeartHandshake, Users } from "lucide-react";
 import SectionHeading from "@/components/public/SectionHeading";
 import { MotionCard } from "@/components/ui/MotionPrimitives";
 import { useRestaurantContent } from "@/hooks/useRestaurantContent";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 import { getSpiceTileAccent } from "@/lib/hospitality";
 
 export default function AboutPage() {
   const { content } = useRestaurantContent();
+  const restaurantName = useRestaurantName();
 
   const pillars = [
     { icon: Flame, title: "Charcoal Craft", body: "Slow-simmered tomato reductions, live ember grilling, and freshly ground local spices." },
@@ -21,7 +23,7 @@ export default function AboutPage() {
         <div className="lg:col-span-6 space-y-6">
           <SectionHeading
             eyebrow="Our Story"
-            title={`About ${content.restaurant_name}`}
+            title={`About ${restaurantName}`}
             subtitle={content.about_story}
           />
           <div className="flex flex-wrap gap-3">
@@ -31,7 +33,7 @@ export default function AboutPage() {
         </div>
         <div className="lg:col-span-6 relative">
           <div className="overflow-hidden rounded-3xl border border-[var(--color-border)] shadow-[var(--shadow)] aspect-[16/10]">
-            <img src="/images/hero-dining.jpg" alt="Special Delicacies dining room" className="h-full w-full object-cover" />
+            <img src="/images/hero-dining.jpg" alt={`${restaurantName} dining room`} className="h-full w-full object-cover" />
           </div>
           <div className="hidden sm:block absolute -bottom-6 -left-6 w-52 overflow-hidden rounded-2xl border-2 border-[var(--color-surface)] shadow-xl aspect-[4/3]">
             <img src="/images/hero-jollof.jpg" alt="Signature charcoal kitchen dish" className="h-full w-full object-cover" />

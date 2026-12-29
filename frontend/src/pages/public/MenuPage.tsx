@@ -192,7 +192,8 @@ export default function MenuPage() {
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {/* Four columns from laptop width up, two on a tablet, one on a phone. */}
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 xl:gap-6">
               {(cat.available_items ?? []).map((item) => {
                 const imgSrc = resolveDishImage(item.image_url, item.menu_category_id, item.slug);
                 const qty = qtyByItemId.get(item.id) ?? 0;

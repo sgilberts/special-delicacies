@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import PageHeader from "@/components/public/PageHeader";
 import LoginDevicesPanel from "@/components/account/LoginDevicesPanel";
 import { MotionPage } from "@/components/ui/MotionPrimitives";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 /**
  * The customer's own login devices, sessions, history and alerts.
@@ -11,9 +12,11 @@ import { MotionPage } from "@/components/ui/MotionPrimitives";
  * no identifier in the URL or a request body can widen it to another account.
  */
 export default function CustomerSecurityPage() {
+  const restaurantName = useRestaurantName();
+
   useEffect(() => {
-    document.title = "Login & Security | Special Delicacies";
-  }, []);
+    document.title = `Login & Security | ${restaurantName}`;
+  }, [restaurantName]);
 
   return (
     <div>

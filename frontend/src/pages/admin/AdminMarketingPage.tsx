@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
-import { AlertCircle, Loader2, Mail, Megaphone, Send, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, Megaphone, Send, ShieldCheck } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { CAMPAIGN_STATUS_LABELS, can, CRM_PERMISSIONS, formatCrmDateTime } from "@/lib/crm";
 import type { CampaignRow, ConsentRow } from "@/types/crm";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { useRestaurantName } from "@/hooks/useRestaurantName";
 
 type Tab = "consent" | "campaigns";
 
@@ -29,6 +32,7 @@ interface CampaignResponse {
  * the backend refuses every send, so this screen can only draft and approve.
  */
 export default function AdminMarketingPage() {
+  const restaurantName = useRestaurantName();
   const { user } = useAuth();
   const permissions = user?.permissions ?? [];
   const roles = user?.roles ?? [];
@@ -52,8 +56,8 @@ export default function AdminMarketingPage() {
   const [campaignForm, setCampaignForm] = useState({ subject: "", body: "" });
 
   useEffect(() => {
-    document.title = "Marketing | Special Delicacies Admin";
-  }, []);
+    document.title = `Marketing | ${restaurantName} Admin`;
+  }, [restaurantName]);
 
   const loadConsent = useCallback(async () => {
     if (!canView) return;
@@ -138,6 +142,47 @@ export default function AdminMarketingPage() {
     }
   };
 
+  // The consent register arrives in full, so the shared table sorts and pages it.
+  const consentColumns = useMemo<DataTableColumn<ConsentRow>[]>(() => {
+    const customerColumn: DataTableColumn<ConsentRow> = {
+      key: "customer",
+      label: "Customer",
+      cardTitle: true,
+      sortValue: (row) => row.customer.name,
+      sortType: "text",
+      render: (row) => (
+        <>
+          <p className="font-semibold text-[var(--color-text)]">{row.customer.name}</p>
+          <p className="text-xs text-[var(--color-text-secondary)]">{row.customer.email ?? row.customer.phone}</p>
+        </>
+      ),
+    };
+
+    const channelColumns: DataTableColumn<ConsentRow>[] = channels.map((channel) => ({
+      key: `channel-${channel}`,
+      label: channel.charAt(0).toUpperCase() + channel.slice(1),
+      sortValue: (row) => row.channels[channel]?.state ?? null,
+      sortType: "status",
+      render: (row) => {
+        const entry = row.channels[channel];
+        return (
+          <>
+            <p className="text-xs font-semibold text-[var(--color-text)]">
+              {entry ? (entry.state === "granted" ? "Granted" : "Withdrawn") : "No consent"}
+            </p>
+            {entry && (
+              <p className="text-xs text-[var(--color-text-secondary)]">
+                {entry.source} · {formatCrmDateTime(entry.recorded_at)}
+              </p>
+            )}
+          </>
+        );
+      },
+    }));
+
+    return [customerColumn, ...channelColumns];
+  }, [channels]);
+
   if (!canView) {
     return (
       <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
@@ -154,8 +199,8 @@ export default function AdminMarketingPage() {
           <Megaphone size={20} className="text-[var(--brand-copper)]" /> Marketing
         </h1>
         <p className="mt-1 max-w-3xl text-sm text-[var(--color-text-secondary)]">
-          Marketing consent is recorded separately from order and delivery notifications. Receiving a transactional message is never treated as
-          consent, and withdrawing marketing consent never stops transactional messages.
+          {restaurantName} marketing consent is recorded separately from order and delivery notifications. Receiving a transactional message is never
+          treated as consent, and withdrawing marketing consent never stops transactional messages.
         </p>
       </header>
 
@@ -189,54 +234,27 @@ export default function AdminMarketingPage() {
                   <option value="withdrawn">Withdrawn</option>
                 </select>
               </label>
-              <button type="button" disabled={busy || consentForm.customer_id === ""} onClick={() => void recordConsent()} className="btn-accent inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold disabled:opacity-40">
-                <ShieldCheck size={14} /> Record consent
-              </button>
+              <Tooltip label="Record a marketing consent decision for this customer">
+                <button type="button" disabled={busy || consentForm.customer_id === ""} onClick={() => void recordConsent()} className="btn-accent inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold disabled:opacity-40" aria-label="Record a marketing consent decision for this customer">
+                  <ShieldCheck size={14} /> Record consent
+                </button>
+              </Tooltip>
             </div>
           )}
 
-          <div className="overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-            {state === "loading" ? (
-              <p role="status" className="flex items-center justify-center gap-2 p-10 text-sm text-[var(--color-text-secondary)]"><Loader2 size={18} className="animate-spin" /> Loading consent…</p>
-            ) : consentRows.length === 0 ? (
-              <div className="p-10 text-center">
-                <Mail size={26} className="mx-auto text-[var(--color-text-secondary)] opacity-50" />
-                <p className="mt-2 font-semibold text-[var(--color-text)]">No marketing consent recorded</p>
-                <p className="mt-1 text-xs text-[var(--color-text-secondary)]">No consent event means no consent. Nobody can be marketed to yet.</p>
-              </div>
-            ) : (
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b border-[var(--color-border)] bg-[var(--color-background)]/50 text-xs font-semibold uppercase tracking-wider text-[var(--color-text-secondary)]">
-                    <th scope="col" className="px-4 py-3">Customer</th>
-                    {channels.map((channel) => <th key={channel} scope="col" className="px-4 py-3 capitalize">{channel}</th>)}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--color-border)]">
-                  {consentRows.map((row) => (
-                    <tr key={row.customer.id}>
-                      <td className="px-4 py-3">
-                        <p className="font-semibold text-[var(--color-text)]">{row.customer.name}</p>
-                        <p className="text-xs text-[var(--color-text-secondary)]">{row.customer.email ?? row.customer.phone}</p>
-                      </td>
-                      {channels.map((channel) => {
-                        const entry = row.channels[channel];
-                        return (
-                          <td key={channel} className="px-4 py-3 text-xs">
-                            <p className="font-semibold text-[var(--color-text)]">{entry ? (entry.state === "granted" ? "Granted" : "Withdrawn") : "No consent"}</p>
-                            {entry && <p className="text-[var(--color-text-secondary)]">{entry.source} · {formatCrmDateTime(entry.recorded_at)}</p>}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <p className="border-t border-[var(--color-border)] px-4 py-2 text-[11px] text-[var(--color-text-secondary)]">
-              {consentMeta.total} customer(s) with a recorded consent event.
-            </p>
-          </div>
+          <DataTable
+            columns={consentColumns}
+            rows={consentRows}
+            rowKey={(row) => row.customer.id}
+            caption={`${restaurantName} marketing consent register`}
+            loading={state === "loading"}
+            emptyLabel={`No ${restaurantName} marketing consent recorded. No consent event means no consent, so nobody can be marketed to yet.`}
+            footer={
+              <p className="text-[11px] text-[var(--color-text-secondary)]">
+                {consentMeta.total} customer(s) with a recorded consent event.
+              </p>
+            }
+          />
         </section>
       )}
 
@@ -277,10 +295,14 @@ export default function AdminMarketingPage() {
                     <p className="text-sm text-[var(--color-text)]">{campaign.body}</p>
                     <div className="flex flex-wrap gap-2">
                       {canCampaigns && campaign.status === "draft" && (
-                        <button type="button" disabled={busy} onClick={() => void act(campaign.id, "submit")} className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-40">Submit for approval</button>
+                        <Tooltip label="Submit this campaign for approval">
+                          <button type="button" disabled={busy} onClick={() => void act(campaign.id, "submit")} className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-40" aria-label="Submit this campaign for approval">Submit for approval</button>
+                        </Tooltip>
                       )}
                       {canSend && campaign.status === "awaiting_approval" && (
-                        <button type="button" disabled={busy} onClick={() => void act(campaign.id, "approve")} className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-40">Approve</button>
+                        <Tooltip label="Approve this campaign">
+                          <button type="button" disabled={busy} onClick={() => void act(campaign.id, "approve")} className="rounded-lg border border-[var(--color-border)] px-3 py-1.5 text-xs font-semibold text-[var(--color-text)] disabled:opacity-40" aria-label="Approve this campaign">Approve</button>
+                        </Tooltip>
                       )}
                       {canSend && (
                         <button

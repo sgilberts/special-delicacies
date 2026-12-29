@@ -4,6 +4,9 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
+import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
   PURCHASE_ORDER_STATUSES,
   apiMessage,
@@ -23,13 +26,10 @@ import {
   type SupplierRow,
 } from "@/lib/inventory";
 import {
-  EmptyState,
   ErrorBanner,
   Field,
-  LoadingState,
   Modal,
   PageHeader,
-  Pager,
   Panel,
   StatusPill,
   TableShell,
@@ -77,6 +77,7 @@ export default function AdminPurchaseOrdersPage() {
   const [rows, setRows] = useState<PurchaseOrderRow[]>([]);
   const [meta, setMeta] = useState<PageMeta | null>(null);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [statusFilter, setStatusFilter] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -110,7 +111,7 @@ export default function AdminPurchaseOrdersPage() {
       const response = await api.get<Paged<PurchaseOrderRow>>("/admin/purchase-orders", {
         params: {
           page,
-          per_page: 25,
+          per_page: pageSize,
           ...(statusFilter ? { status: statusFilter } : {}),
           ...(supplierFilter ? { supplier_id: supplierFilter } : {}),
           ...(search ? { search } : {}),
@@ -123,7 +124,7 @@ export default function AdminPurchaseOrdersPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, supplierFilter, search]);
+  }, [page, pageSize, statusFilter, supplierFilter, search]);
 
   useEffect(() => {
     void load();
@@ -280,6 +281,66 @@ export default function AdminPurchaseOrdersPage() {
     }
   };
 
+  const handlePageSizeChange = (size: PageSizeOption) => {
+    setPageSize(size);
+    setPage(1);
+  };
+
+  // The API owns paging for this register and accepts no sort parameter, so the
+  // shared table keeps the server pager and offers no sortable headers.
+  const columns: DataTableColumn<PurchaseOrderRow>[] = [
+    {
+      key: "reference",
+      label: "Reference",
+      cardTitle: true,
+      render: (row) => <span className="font-mono text-xs">{row.reference}</span>,
+    },
+    {
+      key: "supplier",
+      label: "Supplier",
+      render: (row) => <span className="font-semibold">{row.supplier ?? "—"}</span>,
+    },
+    {
+      key: "status",
+      label: "Status",
+      render: (row) => <StatusPill label={row.status_label ?? humanize(row.status)} tone={statusTone(row.status)} />,
+    },
+    {
+      key: "total",
+      label: "Total",
+      align: "right",
+      render: (row) => <span className="tabular-nums">{formatMoney(row.total_amount, row.currency)}</span>,
+    },
+    {
+      key: "received",
+      label: "Received",
+      align: "right",
+      render: (row) => (
+        <span className="tabular-nums text-xs">
+          {formatQuantity(row.received_quantity)} / {formatQuantity(row.ordered_quantity)}
+        </span>
+      ),
+    },
+    {
+      key: "expected",
+      label: "Expected",
+      hideBelow: "md",
+      render: (row) => <span className="text-xs">{formatDate(row.expected_delivery_date)}</span>,
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (row) => (
+        <Tooltip label={`Open purchase order ${row.reference}`}>
+          <button type="button" className={buttonSecondary} onClick={() => void openDetail(row.id)}>
+            Open
+          </button>
+        </Tooltip>
+      ),
+    },
+  ];
+
   return (
     <div>
       <PageHeader
@@ -287,9 +348,11 @@ export default function AdminPurchaseOrdersPage() {
         subtitle="An approved order cannot be edited. Receiving records only the accepted quantity into stock."
         actions={
           <>
-            <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
-            </button>
+            <Tooltip label="Reload the purchase order register">
+              <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
+                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
+              </button>
+            </Tooltip>
             {canManage && (
               <button type="button" className={buttonPrimary} onClick={() => setCreateOpen(true)}>
                 <Plus className="h-4 w-4" /> New order
@@ -302,91 +365,71 @@ export default function AdminPurchaseOrdersPage() {
       <ErrorBanner message={error} />
 
       <Panel>
-        <div className="mb-4 grid gap-2 sm:grid-cols-3">
-          <input
-            className={inputClass}
-            placeholder="Search reference"
-            value={search}
-            onChange={(event) => {
-              setPage(1);
-              setSearch(event.target.value);
-            }}
-          />
-          <select
-            className={inputClass}
-            value={statusFilter}
-            onChange={(event) => {
-              setPage(1);
-              setStatusFilter(event.target.value);
-            }}
-          >
-            <option value="">All statuses</option>
-            {PURCHASE_ORDER_STATUSES.map((status) => (
-              <option key={status} value={status}>
-                {humanize(status)}
-              </option>
-            ))}
-          </select>
-          <select
-            className={inputClass}
-            value={supplierFilter}
-            onChange={(event) => {
-              setPage(1);
-              setSupplierFilter(event.target.value);
-            }}
-          >
-            <option value="">All suppliers</option>
-            {suppliers.map((supplier) => (
-              <option key={supplier.id} value={supplier.id}>
-                {supplier.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {loading ? (
-          <LoadingState />
-        ) : rows.length === 0 ? (
-          <EmptyState message="No purchase order matches these filters." />
-        ) : (
-          <>
-            <TableShell>
-              <thead>
-                <tr>
-                  <Th>Reference</Th>
-                  <Th>Supplier</Th>
-                  <Th>Status</Th>
-                  <Th className="text-right">Total</Th>
-                  <Th className="text-right">Received</Th>
-                  <Th>Expected</Th>
-                  <Th />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <Td className="font-mono text-xs">{row.reference}</Td>
-                    <Td className="font-semibold">{row.supplier ?? "—"}</Td>
-                    <Td>
-                      <StatusPill label={row.status_label ?? humanize(row.status)} tone={statusTone(row.status)} />
-                    </Td>
-                    <Td className="text-right">{formatMoney(row.total_amount, row.currency)}</Td>
-                    <Td className="text-right text-xs">
-                      {formatQuantity(row.received_quantity)} / {formatQuantity(row.ordered_quantity)}
-                    </Td>
-                    <Td className="text-xs">{formatDate(row.expected_delivery_date)}</Td>
-                    <Td>
-                      <button type="button" className={buttonSecondary} onClick={() => void openDetail(row.id)}>
-                        Open
-                      </button>
-                    </Td>
-                  </tr>
+        <DataTable
+          columns={columns}
+          rows={rows}
+          rowKey={(row) => row.id}
+          caption="Purchase orders"
+          loading={loading}
+          emptyLabel="No purchase order matches these filters."
+          toolbar={
+            <div className="grid w-full gap-2 sm:grid-cols-3">
+              <input
+                className={inputClass}
+                placeholder="Search reference"
+                value={search}
+                onChange={(event) => {
+                  setPage(1);
+                  setSearch(event.target.value);
+                }}
+                aria-label="Search purchase orders by reference"
+              />
+              <select
+                className={inputClass}
+                value={statusFilter}
+                onChange={(event) => {
+                  setPage(1);
+                  setStatusFilter(event.target.value);
+                }}
+                aria-label="Filter by purchase order status"
+              >
+                <option value="">All statuses</option>
+                {PURCHASE_ORDER_STATUSES.map((status) => (
+                  <option key={status} value={status}>
+                    {humanize(status)}
+                  </option>
                 ))}
-              </tbody>
-            </TableShell>
-            <Pager meta={meta} onPage={setPage} />
-          </>
-        )}
+              </select>
+              <select
+                className={inputClass}
+                value={supplierFilter}
+                onChange={(event) => {
+                  setPage(1);
+                  setSupplierFilter(event.target.value);
+                }}
+                aria-label="Filter by supplier"
+              >
+                <option value="">All suppliers</option>
+                {suppliers.map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>
+                    {supplier.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          }
+          server={{
+            page,
+            pageCount: meta?.last_page ?? 1,
+            total: meta?.total ?? 0,
+            pageSize,
+            sort: null,
+            onPage: setPage,
+            onPageSizeChange: handlePageSizeChange,
+            onSort: () => undefined,
+            busy: loading,
+          }}
+        />
       </Panel>
 
       {createOpen && (

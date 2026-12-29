@@ -3,6 +3,8 @@ import api from "@/lib/api";
 import echo from "@/lib/echo";
 import { useAuth } from "@/app/providers/useAuth";
 import StaffDepositPanel from "@/components/admin/StaffDepositPanel";
+import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
+import Tooltip from "@/components/ui/Tooltip";
 import { globalLoadErrorVisible, httpStatusOf, sectionFailureState, showsEmptyState, type SectionLoadState } from "@/lib/sectionLoad";
 
 type Receipt = { id: number; reference: string; payer: { type: string; id: number; name: string }; amount: string; currency: string; intent: "deposit" | "advance" | null; reason: string | null; unallocated_amount: string; verified_at: string; received_at: string };
@@ -144,6 +146,116 @@ export default function AdminCustomerCreditPage() {
   const invoice = invoices.find(item => item.id === selectedInvoice);
   const controlClass = "mt-1 min-h-11 w-full rounded-lg border bg-[var(--color-input-background)] px-3 text-sm";
 
+  // Each section loads its whole collection in one request, so both shared
+  // tables sort and page the loaded rows in the browser; the API calls, their
+  // per_page values and the per-section access states are unchanged.
+  const receiptsError = sectionStates.receipts === "forbidden"
+    ? "You do not have permission to view this section."
+    : sectionStates.receipts === "error" ? "This section could not be loaded." : "";
+  const ledgerError = sectionStates.ledger === "forbidden"
+    ? "You do not have permission to view this section."
+    : sectionStates.ledger === "error" ? "This section could not be loaded." : "";
+
+  const receiptColumns: DataTableColumn<Receipt>[] = [
+    {
+      key: "receipt",
+      label: "Receipt",
+      cardTitle: true,
+      sortValue: (item) => item.reference,
+      sortType: "reference",
+      render: (item) => <>
+        <span className="font-semibold">{item.reference}</span>
+        <small className="block font-normal text-[var(--color-text-secondary)]">{item.currency} {item.amount}</small>
+      </>,
+    },
+    {
+      key: "payer",
+      label: "Payer",
+      sortValue: (item) => item.payer.name,
+      sortType: "text",
+      render: (item) => <>
+        {item.payer.name}
+        <small className="block text-[var(--color-text-secondary)]">{item.payer.type}</small>
+      </>,
+    },
+    {
+      key: "intent",
+      label: "Intent",
+      sortValue: (item) => (item.intent ? `${item.intent}: ${item.reason}` : "Not classified"),
+      sortType: "text",
+      render: (item) => (item.intent ? `${item.intent}: ${item.reason}` : "Not classified"),
+    },
+    {
+      key: "available",
+      label: "Available",
+      align: "right",
+      sortValue: (item) => item.unallocated_amount,
+      sortType: "currency",
+      render: (item) => <span className="font-semibold">{item.currency} {item.unallocated_amount}</span>,
+    },
+    {
+      key: "verified",
+      label: "Verified",
+      sortValue: (item) => item.verified_at,
+      sortType: "date",
+      render: (item) => new Date(item.verified_at).toLocaleString(),
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      cardActions: true,
+      render: (item) => (canManageDeposits ? <Tooltip label="Select this receipt to classify or designate credit">
+        <button type="button" onClick={() => { setSelectedReceipt(item.id); setDesignationAmount(item.unallocated_amount); }} className="min-h-9 rounded-lg border px-3 font-semibold" style={{ borderColor: "var(--color-border)" }}>Select</button>
+      </Tooltip> : null),
+    },
+  ];
+
+  const ledgerColumns: DataTableColumn<LedgerEntry>[] = [
+    {
+      key: "date",
+      label: "Date",
+      sortValue: (entry) => entry.created_at,
+      sortType: "date",
+      render: (entry) => new Date(entry.created_at).toLocaleString(),
+    },
+    {
+      key: "operation",
+      label: "Operation",
+      sortValue: (entry) => ledgerOperationLabel(entry.type),
+      sortType: "text",
+      render: (entry) => `${ledgerOperationLabel(entry.type)} · ${entry.currency} ${entry.amount}`,
+    },
+    {
+      key: "reference",
+      label: "Reference",
+      sortValue: (entry) => entry.source_reference ?? entry.invoice_number ?? entry.reference,
+      sortType: "reference",
+      render: (entry) => entry.source_reference ?? entry.invoice_number ?? entry.reference,
+    },
+    {
+      key: "reason",
+      label: "Reason",
+      sortValue: (entry) => entry.reason,
+      sortType: "text",
+      render: (entry) => entry.reason,
+    },
+    {
+      key: "actor",
+      label: "Actor",
+      sortValue: (entry) => entry.actor,
+      sortType: "text",
+      render: (entry) => entry.actor,
+    },
+    {
+      key: "balance",
+      label: "Balance after",
+      align: "right",
+      sortValue: (entry) => entry.credit_balance_after,
+      sortType: "currency",
+      render: (entry) => <span className="font-semibold">{entry.currency} {entry.credit_balance_after}</span>,
+    },
+  ];
+
   return <div className="mx-auto max-w-7xl space-y-6">
     <header><p className="text-xs font-bold uppercase tracking-[.18em] text-[var(--color-accent)]">Stage 4B · Finance</p><h1 className="mt-1 text-2xl font-black">Deposits and customer credit</h1><p className="mt-1 text-sm text-[var(--color-text-secondary)]">Only verified, unallocated invoice receipts are eligible. Every designation and application is recorded in the credit ledger.</p></header>
     {message && <p role="status" className="rounded-xl bg-[var(--color-success)]/10 p-3 text-sm">{message}</p>}
@@ -153,10 +265,20 @@ export default function AdminCustomerCreditPage() {
 
     {canViewDeposits && <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}>
       <h2 className="text-lg font-bold">Eligible unallocated receipts</h2>
-      <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="text-[var(--color-text-secondary)]"><tr><th className="p-2">Receipt</th><th className="p-2">Payer</th><th className="p-2">Intent</th><th className="p-2">Available</th><th className="p-2">Verified</th><th className="p-2"></th></tr></thead><tbody>
-        {receipts.map(item => <tr key={item.id} className="border-t" style={{ borderColor: "var(--color-border)" }}><td className="p-2 font-semibold">{item.reference}<small className="block font-normal text-[var(--color-text-secondary)]">{item.currency} {item.amount}</small></td><td className="p-2">{item.payer.name}<small className="block text-[var(--color-text-secondary)]">{item.payer.type}</small></td><td className="p-2">{item.intent ? `${item.intent}: ${item.reason}` : "Not classified"}</td><td className="p-2 font-semibold">{item.currency} {item.unallocated_amount}</td><td className="p-2">{new Date(item.verified_at).toLocaleString()}</td><td className="p-2">{canManageDeposits && <button type="button" onClick={() => { setSelectedReceipt(item.id); setDesignationAmount(item.unallocated_amount); }} className="min-h-9 rounded-lg border px-3 font-semibold" style={{ borderColor: "var(--color-border)" }}>Select</button>}</td></tr>)}
-        {(sectionStates.receipts !== "ready" || receipts.length === 0) && <tr><td colSpan={6} className="p-4 text-center"><SectionNotice state={sectionStates.receipts} empty="No eligible unallocated receipts." onRetry={retry} /></td></tr>}
-      </tbody></table></div>
+      <div className="mt-3">
+        <DataTable
+          columns={receiptColumns}
+          rows={receipts}
+          rowKey={(item) => item.id}
+          caption="Eligible unallocated receipts"
+          loading={sectionStates.receipts === "loading"}
+          error={receiptsError}
+          emptyLabel="No eligible unallocated receipts."
+          footer={sectionStates.receipts === "error" ? <p className="text-sm text-[var(--color-text-secondary)]">
+            <Tooltip label="Retry loading eligible receipts"><button type="button" onClick={retry} className="underline">Retry</button></Tooltip>
+          </p> : undefined}
+        />
+      </div>
     </section>}
 
     {receipt && canManageDeposits && <section className="grid gap-5 rounded-2xl border bg-[var(--color-surface)] p-5 lg:grid-cols-2" style={{ borderColor: "var(--color-border)" }}>
@@ -171,6 +293,17 @@ export default function AdminCustomerCreditPage() {
       {canManageCredit && <div className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}><h2 className="text-lg font-bold">Apply credit to an issued invoice</h2><div className="mt-3 space-y-3">{sectionStates.invoices !== "ready" && <SectionNotice state={sectionStates.invoices} empty="No issued invoices with an outstanding balance." onRetry={retry} />}<label className="block text-sm font-semibold">Invoice<select value={selectedInvoice ?? ""} onChange={e => setSelectedInvoice(Number(e.target.value) || null)} className={controlClass}><option value="">Choose invoice</option>{invoices.map(item => <option key={item.id} value={item.id}>{item.document_number} · {item.payer.name} · {item.currency} {item.payment_summary.outstanding_balance} outstanding</option>)}</select></label><label className="block text-sm font-semibold">Amount ({invoice?.currency ?? "currency"})<input type="number" inputMode="decimal" min="0.01" max={invoice?.payment_summary.outstanding_balance} step="0.01" value={applicationAmount} onChange={e => setApplicationAmount(e.target.value)} className={controlClass} /></label><label className="block text-sm font-semibold">Reason<input value={applicationReason} onChange={e => setApplicationReason(e.target.value)} className={controlClass} maxLength={1000} /></label><button type="button" disabled={busy || !invoice || Number(applicationAmount) <= 0 || applicationReason.trim().length < 3} onClick={() => invoice && void mutate("/admin/customer-credit/applications", { commercial_document_id: invoice.id, amount: applicationAmount, operation_reference: newReference("credit-application"), reason: applicationReason }, `Apply ${invoice.currency} ${applicationAmount} from ${invoice.payer.name}'s credit to invoice ${invoice.document_number}?`)} className="min-h-10 rounded-lg bg-[var(--color-accent)] px-4 font-semibold text-white disabled:opacity-50">Confirm application</button></div></div>}
     </section>}
 
-    {canViewCredit && <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}><h2 className="text-lg font-bold">Credit ledger history</h2><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[700px] text-left text-sm"><thead className="text-[var(--color-text-secondary)]"><tr><th className="p-2">Date</th><th className="p-2">Operation</th><th className="p-2">Reference</th><th className="p-2">Reason</th><th className="p-2">Actor</th><th className="p-2">Balance after</th></tr></thead><tbody>{ledger.map(entry => <tr key={entry.id} className="border-t" style={{ borderColor: "var(--color-border)" }}><td className="p-2">{new Date(entry.created_at).toLocaleString()}</td><td className="p-2">{ledgerOperationLabel(entry.type)} · {entry.currency} {entry.amount}</td><td className="p-2">{entry.source_reference ?? entry.invoice_number ?? entry.reference}</td><td className="p-2">{entry.reason}</td><td className="p-2">{entry.actor}</td><td className="p-2 font-semibold">{entry.currency} {entry.credit_balance_after}</td></tr>)}{(sectionStates.ledger !== "ready" || ledger.length === 0) && <tr><td colSpan={6} className="p-4 text-center"><SectionNotice state={sectionStates.ledger} empty="No ledger entries." onRetry={retry} /></td></tr>}</tbody></table></div></section>}
+    {canViewCredit && <section className="rounded-2xl border bg-[var(--color-surface)] p-5" style={{ borderColor: "var(--color-border)" }}><h2 className="text-lg font-bold">Credit ledger history</h2><div className="mt-3"><DataTable
+        columns={ledgerColumns}
+        rows={ledger}
+        rowKey={(entry) => entry.id}
+        caption="Credit ledger history"
+        loading={sectionStates.ledger === "loading"}
+        error={ledgerError}
+        emptyLabel="No ledger entries."
+        footer={sectionStates.ledger === "error" ? <p className="text-sm text-[var(--color-text-secondary)]">
+          <Tooltip label="Retry loading the credit ledger"><button type="button" onClick={retry} className="underline">Retry</button></Tooltip>
+        </p> : undefined}
+      /></div></section>}
   </div>;
 }
