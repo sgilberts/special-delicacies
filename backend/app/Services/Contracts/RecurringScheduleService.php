@@ -223,6 +223,7 @@ class RecurringScheduleService
             'planned' => 'planned_quantity',
             'confirmed' => 'confirmed_quantity',
             'status' => 'confirmation_status',
+            'generation' => 'operational_status',
         ])) {
             $query->orderBy('service_date')->orderBy('id');
         }

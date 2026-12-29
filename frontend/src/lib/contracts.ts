@@ -119,7 +119,7 @@ export interface ContractDetail {
   locations: { id: number; label: string; address: string | null; contact_name: string | null; contact_phone: string | null; delivery_zone: string | null; is_primary: boolean; is_active: boolean }[];
   duration: { start_date: string | null; end_date: string | null; open_ended: boolean; auto_renew: boolean; renewal_notice_days: number | null };
   plans: ContractPlan[];
-  occurrences: ContractOccurrence[];
+  /** Occurrences are read page by page from the occurrence register instead. */
   next_scheduled_service: string | null;
   billing: {
     frequency: string;

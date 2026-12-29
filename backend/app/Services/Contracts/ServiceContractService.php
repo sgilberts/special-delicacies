@@ -444,14 +444,10 @@ class ServiceContractService
             'events' => fn ($query) => $query->with('user:id,name')->orderByDesc('id')->limit(50),
         ]);
 
-        $occurrences = $contract->occurrences()
-            ->with(['location:id,label', 'order:id,order_number,status,payment_status,total'])
-            ->orderBy('service_date')
-            ->limit(60)
-            ->get();
-
-        $nextOccurrence = $occurrences->first(fn (RecurringServiceOccurrence $occurrence) => $occurrence->service_date?->gte(today()));
-
+        // Service occurrences are read from the paged occurrence register
+        // (`/admin/recurring-occurrences?contract_id=…`), so no fixed slice of
+        // them is embedded here: a contract with a long schedule keeps every
+        // occurrence reachable.
         return [
             'contract' => $this->presentRow($contract),
             'organisation' => [
@@ -488,8 +484,7 @@ class ServiceContractService
                 'renewal_notice_days' => $contract->renewal_notice_days,
             ],
             'plans' => $contract->plans->map(fn ($plan): array => $this->presentPlan($plan))->values(),
-            'occurrences' => $occurrences->map(fn (RecurringServiceOccurrence $occurrence): array => $this->presentOccurrence($occurrence))->values(),
-            'next_scheduled_service' => $nextOccurrence?->service_date?->toDateString(),
+            'next_scheduled_service' => $this->nextServiceDate($contract),
             'billing' => [
                 'frequency' => $contract->billing_frequency,
                 'price_basis' => $contract->price_basis,
@@ -858,29 +853,6 @@ class ServiceContractService
             'end_date' => $plan->end_date?->toDateString(),
             'status' => $plan->status,
             'version' => $plan->version,
-        ];
-    }
-
-    /** @return array<string, mixed> */
-    private function presentOccurrence(RecurringServiceOccurrence $occurrence): array
-    {
-        return [
-            'id' => $occurrence->id,
-            'reference' => $occurrence->reference,
-            'service_date' => $occurrence->service_date?->toDateString(),
-            'meal_type' => $occurrence->meal_type,
-            'menu_name' => $occurrence->menu_name,
-            'location' => $occurrence->location?->label,
-            'planned_quantity' => $occurrence->planned_quantity,
-            'confirmed_quantity' => $occurrence->confirmed_quantity,
-            'confirmation_status' => $occurrence->confirmation_status,
-            'operational_status' => $occurrence->operational_status,
-            'unit_price' => $occurrence->unit_price,
-            'order' => $occurrence->order ? [
-                'id' => $occurrence->order->id,
-                'order_number' => $occurrence->order->order_number,
-                'status' => $occurrence->order->status,
-            ] : null,
         ];
     }
 

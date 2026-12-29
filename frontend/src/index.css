@@ -1299,6 +1299,17 @@ h1, h2, h3, h4, .font-display {
   .sd-bottom-nav[data-admin] { display: none; }
 }
 
+/* The storefront's inline navigation is the only flexible item in the desktop
+   header. If a long restaurant name or a wider locale ever exceeds the row, the
+   links scroll inside their own track instead of pushing the bag, account and
+   Order Now controls out of the header. */
+.sd-header-nav {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.sd-header-nav::-webkit-scrollbar { display: none; }
+
 /* Headings on dark hero/console surfaces: the global heading colour rule
    must not win over the surface's own ink. */
 .sd-on-dark { color: #ffffff; }

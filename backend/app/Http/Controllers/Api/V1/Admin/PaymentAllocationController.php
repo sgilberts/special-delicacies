@@ -33,10 +33,33 @@ class PaymentAllocationController extends Controller
 
     public function payment(Request $request, int $paymentId): JsonResponse
     {
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:100'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
         $payment = PaymentTransaction::query()->with(['customer:id,name,email', 'organisation:id,name,reference'])->findOrFail($paymentId);
         abort_unless($payment->payment_purpose === 'invoice' && $payment->order_id === null, 404);
+
+        // The receipt's operation history is a paged register: every recorded
+        // operation stays reachable, not only the most recent page of them.
         $operations = PaymentAllocationOperation::query()->with(['allocations.commercialDocument', 'allocations.reversal.actor:id,name', 'actor:id,name'])
-            ->where('payment_transaction_id', $payment->id)->orderByDesc('allocated_at')->paginate(50);
+            ->where('payment_transaction_id', $payment->id)
+            ->when(filled($validated['search'] ?? null), function (Builder $query) use ($validated): void {
+                $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], (string) $validated['search']).'%';
+                $query->where(fn (Builder $search) => $search
+                    ->where('operation_reference', 'like', $term)
+                    ->orWhere('actor_name_snapshot', 'like', $term));
+            });
+
+        $this->applySort($operations, $request, [
+            'operation' => 'operation_reference',
+            'allocated' => 'allocated_at',
+            'actor' => 'actor_name_snapshot',
+        ], 'allocated_at');
+
+        $page = $operations->paginate($this->listingPageSize($request, 10));
+
         return response()->json(['success' => true, 'data' => [
             'id' => $payment->id,
             'transaction_reference' => $payment->transaction_reference,
@@ -54,7 +77,7 @@ class PaymentAllocationController extends Controller
             'payer' => $payment->organisation
                 ? ['type' => 'organisation', 'id' => $payment->organisation->id, 'name' => $payment->organisation->name]
                 : ($payment->customer ? ['type' => 'customer', 'id' => $payment->customer->id, 'name' => $payment->customer->name] : null),
-            'allocations' => $operations->getCollection()->map(fn ($operation) => [
+            'allocations' => $page->getCollection()->map(fn ($operation) => [
                 'operation_reference' => $operation->operation_reference,
                 'allocated_at' => $operation->allocated_at,
                 'allocated_by' => $operation->actor_name_snapshot ?: $operation->actor?->name,
@@ -67,7 +90,7 @@ class PaymentAllocationController extends Controller
                     'reversal' => $allocation->reversal ? ['reason' => $allocation->reversal->reason, 'operation_reference' => $allocation->reversal->operation_reference, 'reversed_by' => $allocation->reversal->actor_name_snapshot ?: $allocation->reversal->actor?->name, 'reversed_at' => $allocation->reversal->reversed_at] : null,
                 ])->values(),
             ])->values(),
-        ], 'meta' => $this->pageMeta($operations)]);
+        ], 'meta' => $this->pageMeta($page)]);
     }
 
     public function invoices(Request $request, int $paymentId): JsonResponse

@@ -19,7 +19,7 @@ export default function OrderBagButton({ itemCount, onClick, withLabel = false }
       aria-label={itemCount > 0 ? `Open order bag, ${itemCount} ${itemCount === 1 ? "item" : "items"}` : "Open order bag"}
       aria-haspopup="dialog"
       className={`relative inline-flex min-h-10 items-center justify-center rounded-full border transition-colors hover:border-[var(--color-accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${
-        withLabel ? "gap-2 px-3.5 text-sm font-semibold" : "w-10"
+        withLabel ? "gap-2 px-2.5 2xl:px-3.5 text-sm font-semibold" : "w-10"
       }`}
       style={{
         color: "var(--color-text)",
@@ -29,7 +29,7 @@ export default function OrderBagButton({ itemCount, onClick, withLabel = false }
       }}
     >
       <ShoppingBag size={18} strokeWidth={2} aria-hidden="true" />
-      {withLabel && <span>Bag</span>}
+      {withLabel && <span className="hidden 2xl:inline">Bag</span>}
       {itemCount > 0 && (
         <span
           aria-hidden="true"

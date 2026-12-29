@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Play, RefreshCw } from "lucide-react";
+import { Loader2, Play, RefreshCw, Search } from "lucide-react";
 import {
   EmptyState,
   ErrorBanner,
@@ -19,7 +19,9 @@ import {
 } from "@/components/finance/FinanceUi";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { contractsApi, plansApi, type ContractDetail, type ContractOccurrence, type ContractPlan } from "@/lib/contracts";
+import { contractsApi, occurrencesApi, plansApi, type ContractDetail, type ContractOccurrence, type ContractPlan } from "@/lib/contracts";
+import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import type { PaginationMeta } from "@/types/api";
 
 const WEEKDAYS = [
   { value: 1, label: "Mon" },
@@ -31,10 +33,11 @@ const WEEKDAYS = [
   { value: 7, label: "Sun" },
 ];
 
-// The contract detail response carries every plan and the first 60 occurrences
-// by date, without pagination, so both tables sort and page in the browser.
+// The occurrence register is paged by the API, so a contract with a long
+// schedule keeps every occurrence reachable. Each sort key is one the endpoint
+// whitelists; the columns without one stay unsortable.
 const occurrenceColumns: DataTableColumn<ContractOccurrence>[] = [
-  { key: "date", label: "Date", cardTitle: true, sortValue: (occurrence) => occurrence.service_date, sortType: "date", render: (occurrence) => formatDate(occurrence.service_date) },
+  { key: "service_date", label: "Date", cardTitle: true, sortValue: (occurrence) => occurrence.service_date, sortType: "date", render: (occurrence) => formatDate(occurrence.service_date) },
   {
     key: "meal",
     label: "Meal",
@@ -42,7 +45,7 @@ const occurrenceColumns: DataTableColumn<ContractOccurrence>[] = [
     sortType: "text",
     render: (occurrence) => <>{humanize(occurrence.meal_type)}<div className="text-xs text-[var(--color-text-secondary)]">{occurrence.menu_name}</div></>,
   },
-  { key: "location", label: "Location", hideBelow: "md", sortValue: (occurrence) => occurrence.location, sortType: "text", render: (occurrence) => occurrence.location ?? "—" },
+  { key: "location", label: "Location", hideBelow: "md", render: (occurrence) => occurrence.location ?? "—" },
   { key: "planned", label: "Planned", align: "right", sortValue: (occurrence) => occurrence.planned_quantity, sortType: "number", render: (occurrence) => occurrence.planned_quantity },
   { key: "confirmed", label: "Confirmed", align: "right", sortValue: (occurrence) => occurrence.confirmed_quantity, sortType: "number", render: (occurrence) => occurrence.confirmed_quantity ?? "—" },
   {
@@ -52,7 +55,7 @@ const occurrenceColumns: DataTableColumn<ContractOccurrence>[] = [
     sortType: "status",
     render: (occurrence) => <StatusPill label={humanize(occurrence.operational_status)} tone={statusTone(occurrence.operational_status)} />,
   },
-  { key: "order", label: "Order", hideBelow: "md", sortValue: (occurrence) => occurrence.order?.order_number, sortType: "reference", render: (occurrence) => occurrence.order?.order_number ?? "—" },
+  { key: "order", label: "Order", hideBelow: "md", render: (occurrence) => occurrence.order?.order_number ?? "—" },
 ];
 
 const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack", "other"];
@@ -123,6 +126,16 @@ export default function ContractDetailModal({
   const [planForm, setPlanForm] = useState<PlanFormState | null>(null);
   const [planError, setPlanError] = useState("");
   const [window_, setWindow] = useState({ from: isoDate(0), to: isoDate(13) });
+  // The occurrence register is read page by page from the API.
+  const [occurrences, setOccurrences] = useState<ContractOccurrence[]>([]);
+  const [occurrenceMeta, setOccurrenceMeta] = useState<PaginationMeta | null>(null);
+  const [occurrencePage, setOccurrencePage] = useState(1);
+  const [occurrencePageSize, setOccurrencePageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [occurrenceSort, setOccurrenceSort] = useState<SortState>(null);
+  const [occurrenceSearch, setOccurrenceSearch] = useState("");
+  const [occurrenceLoading, setOccurrenceLoading] = useState(true);
+  const [occurrenceError, setOccurrenceError] = useState("");
+  const [occurrenceReloadKey, setOccurrenceReloadKey] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -141,12 +154,46 @@ export default function ContractDetailModal({
     void load();
   }, [load]);
 
+  // Every generated, confirmed or cancelled occurrence must show up here, so the
+  // register reloads whenever the contract changes.
+  const reloadOccurrences = useCallback(() => setOccurrenceReloadKey((key) => key + 1), []);
+
+  useEffect(() => {
+    let active = true;
+    setOccurrenceLoading(true);
+    setOccurrenceError("");
+    occurrencesApi
+      .list({
+        contract_id: contractId,
+        page: occurrencePage,
+        per_page: occurrencePageSize,
+        ...(occurrenceSearch.trim() ? { search: occurrenceSearch.trim() } : {}),
+        ...serverSortParams(occurrenceSort),
+      })
+      .then((response) => {
+        if (!active) return;
+        const payload = response.data as { data?: ContractOccurrence[]; meta?: PaginationMeta };
+        setOccurrences(payload.data ?? []);
+        setOccurrenceMeta(payload.meta ?? null);
+      })
+      .catch(() => {
+        if (active) setOccurrenceError("The service occurrences could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setOccurrenceLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [contractId, occurrencePage, occurrencePageSize, occurrenceSort, occurrenceSearch, occurrenceReloadKey]);
+
   async function run(action: string, call: () => Promise<unknown>) {
     setBusy(action);
     setError("");
     try {
       await call();
       await load();
+      reloadOccurrences();
       onChanged();
     } catch (caught) {
       setError(apiMessage(caught, "That action could not be completed."));
@@ -191,6 +238,7 @@ export default function ContractDetailModal({
     try {
       await plansApi.generate(plan.id, { from: window_.from, to: window_.to });
       await load();
+      reloadOccurrences();
       onChanged();
     } catch (caught) {
       setError(apiMessage(caught, "Occurrences could not be generated."));
@@ -505,10 +553,35 @@ export default function ContractDetailModal({
             <div className="mt-2">
               <DataTable
                 columns={occurrenceColumns}
-                rows={detail.occurrences}
+                rows={occurrences}
                 rowKey={(occurrence) => occurrence.id}
                 caption="Recurring service occurrences"
-                emptyLabel="No occurrence has been generated yet."
+                emptyLabel={occurrenceSearch.trim() ? "No occurrence matches this search." : "No occurrence has been generated yet."}
+                error={occurrenceError}
+                loading={occurrenceLoading}
+                toolbar={
+                  <label className="relative block">
+                    <span className="sr-only">Search service occurrences</span>
+                    <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" />
+                    <input
+                      value={occurrenceSearch}
+                      onChange={(event) => { setOccurrenceSearch(event.target.value); setOccurrencePage(1); }}
+                      placeholder="Reference, meal or menu"
+                      className="min-h-[38px] w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] py-1.5 pl-8 pr-3 text-xs font-semibold text-[var(--color-text)] sm:w-56"
+                    />
+                  </label>
+                }
+                server={{
+                  page: occurrencePage,
+                  pageCount: Math.max(1, occurrenceMeta?.last_page ?? 1),
+                  total: occurrenceMeta?.total ?? occurrences.length,
+                  pageSize: occurrencePageSize,
+                  sort: occurrenceSort,
+                  onPage: setOccurrencePage,
+                  onPageSizeChange: (size) => { setOccurrencePageSize(size); setOccurrencePage(1); },
+                  onSort: (next) => { setOccurrenceSort(next); setOccurrencePage(1); },
+                  busy: occurrenceLoading,
+                }}
               />
             </div>
           </Panel>

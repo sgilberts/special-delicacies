@@ -263,6 +263,59 @@ class OperationsListingSortTest extends TestCase
         ]);
     }
 
+    /**
+     * A contract's schedule used to be sliced at 60 occurrences inside the
+     * contract payload. The register pages every one of them, and the contract
+     * detail no longer carries a truncated copy.
+     */
+    public function test_recurring_occurrence_register_pages_beyond_sixty_records(): void
+    {
+        $contract = $this->contract($this->organisation(), 'CTR-PAGED');
+        $plan = $this->plan($contract, 'PLN-PAGED');
+        foreach (range(1, 65) as $index) {
+            RecurringServiceOccurrence::create([
+                'reference' => sprintf('OCC-P%03d', $index),
+                'occurrence_key' => sprintf('occ-paged-%03d', $index),
+                'service_contract_id' => $contract->id,
+                'recurring_service_plan_id' => $plan->id,
+                'organisation_id' => $contract->organisation_id,
+                'service_date' => today()->addDays($index)->toDateString(),
+                'meal_type' => 'lunch',
+                'menu_name' => 'Jollof Rice',
+                'planned_quantity' => 10,
+                'unit_price' => '25.00',
+                'confirmation_status' => 'pending',
+            ]);
+        }
+
+        $first = $this->getJson("/api/v1/admin/recurring-occurrences?contract_id={$contract->id}&per_page=10")->assertOk();
+        $first->assertJsonPath('meta.total', 65)
+            ->assertJsonPath('meta.per_page', 10)
+            ->assertJsonPath('meta.last_page', 7);
+        $this->assertCount(10, $first->json('data'));
+
+        // The 61st–65th occurrences are on the seventh page, past the old 60-row slice.
+        $seventh = $this->getJson("/api/v1/admin/recurring-occurrences?contract_id={$contract->id}&per_page=10&page=7")->assertOk();
+        $seventh->assertJsonPath('meta.current_page', 7)->assertJsonPath('meta.total', 65);
+        $this->assertSame('OCC-P065', $seventh->json('data.4.reference'));
+
+        foreach ([5, 10, 20, 25, 50, 100] as $size) {
+            $this->getJson("/api/v1/admin/recurring-occurrences?contract_id={$contract->id}&per_page={$size}")
+                ->assertOk()
+                ->assertJsonPath('meta.per_page', $size)
+                ->assertJsonPath('meta.total', 65);
+        }
+
+        // Sorting by the generation state is offered and stays inside the page.
+        $this->getJson("/api/v1/admin/recurring-occurrences?contract_id={$contract->id}&sort=generation&direction=asc&per_page=10")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 65);
+
+        $detail = $this->getJson("/api/v1/admin/contracts/{$contract->id}")->assertOk();
+        $this->assertArrayNotHasKey('occurrences', $detail->json('data'));
+        $this->assertNotNull($detail->json('data.next_scheduled_service'));
+    }
+
     public function test_voucher_register_sorts(): void
     {
         foreach ([

@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\Organisation;
 use App\Models\OrganisationMembership;
 use App\Models\PaymentAllocation;
+use App\Models\PaymentAllocationOperation;
 use App\Models\PaymentTransaction;
 use App\Models\Permission;
 use App\Models\Role;
@@ -277,6 +278,70 @@ class PaymentAllocationTest extends TestCase
             'allocations' => [['commercial_document_id' => $invoice->id, 'amount' => '20.00']],
         ])->assertConflict()->assertJsonPath('success', false);
         $this->assertSame(1, \App\Models\PaymentAllocationOperation::where('operation_reference', $reference)->count());
+    }
+
+    /**
+     * The receipt's allocation history used to stop at the first 50 operations.
+     * Every page size the shared table offers must reach the rest of them, with
+     * the true total reported.
+     */
+    public function test_receipt_allocation_history_pages_beyond_fifty_operations(): void
+    {
+        Sanctum::actingAs($this->financeUser);
+        $invoice = $this->invoice('1000.00', 'INV-HISTORY-1');
+        $payment = $this->invoicePayment('1000.00', 'PAY-HISTORY-1');
+
+        foreach (range(1, 55) as $index) {
+            $operation = PaymentAllocationOperation::create([
+                'payment_transaction_id' => $payment->id,
+                'operation_reference' => sprintf('history-operation-%04d', $index),
+                'allocated_by' => $this->financeUser->id,
+                'actor_user_id_snapshot' => $this->financeUser->id,
+                'actor_name_snapshot' => $this->financeUser->name,
+                'payment_unallocated_before' => '1000.00',
+                'payment_unallocated_after' => '999.00',
+                'allocated_at' => now()->subMinutes(55 - $index),
+            ]);
+            PaymentAllocation::create([
+                'payment_allocation_operation_id' => $operation->id,
+                'commercial_document_id' => $invoice->id,
+                'amount' => '1.00',
+                'currency' => 'GHS',
+                'invoice_balance_before' => '1000.00',
+                'invoice_balance_after' => '999.00',
+                'allocated_at' => now()->subMinutes(55 - $index),
+            ]);
+        }
+
+        $first = $this->getJson("/api/v1/admin/financials/payment-allocations/payments/{$payment->id}")->assertOk();
+        $first->assertJsonPath('meta.total', 55)
+            ->assertJsonPath('meta.per_page', 10)
+            ->assertJsonPath('meta.last_page', 6);
+        $this->assertCount(10, $first->json('data.allocations'));
+
+        // Operations 51–55 sit on the sixth page, past the old 50-row cut-off.
+        $sixth = $this->getJson("/api/v1/admin/financials/payment-allocations/payments/{$payment->id}?page=6")->assertOk();
+        $sixth->assertJsonPath('meta.current_page', 6)->assertJsonPath('meta.total', 55);
+        $this->assertSame(
+            ['history-operation-0005', 'history-operation-0004', 'history-operation-0003', 'history-operation-0002', 'history-operation-0001'],
+            array_column($sixth->json('data.allocations'), 'operation_reference'),
+        );
+
+        // Every page size the shared table offers is accepted and keeps the total.
+        foreach ([5, 10, 20, 25, 50, 100] as $size) {
+            $this->getJson("/api/v1/admin/financials/payment-allocations/payments/{$payment->id}?per_page={$size}")
+                ->assertOk()
+                ->assertJsonPath('meta.per_page', $size)
+                ->assertJsonPath('meta.total', 55);
+        }
+
+        // Sorting and filtering are server-side too, and never lose operations.
+        $sorted = $this->getJson("/api/v1/admin/financials/payment-allocations/payments/{$payment->id}?sort=operation&direction=asc&per_page=10")->assertOk();
+        $this->assertSame('history-operation-0001', $sorted->json('data.allocations.0.operation_reference'));
+
+        $filtered = $this->getJson("/api/v1/admin/financials/payment-allocations/payments/{$payment->id}?search=history-operation-0055")->assertOk();
+        $filtered->assertJsonPath('meta.total', 1);
+        $this->assertSame('history-operation-0055', $filtered->json('data.allocations.0.operation_reference'));
     }
 
     public function test_only_the_operation_reference_unique_constraint_is_classified_as_idempotency_conflict(): void

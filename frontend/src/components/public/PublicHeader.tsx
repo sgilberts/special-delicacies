@@ -61,7 +61,7 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
   }, []);
 
   const navLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `relative text-sm font-semibold transition-all px-3 py-2 rounded-full whitespace-nowrap ${
+    `relative text-sm font-semibold transition-all px-2.5 2xl:px-3 py-2 rounded-full whitespace-nowrap ${
       isActive
         ? "text-[var(--color-accent)] bg-[var(--accent-bg)] font-bold"
         : "text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)]"
@@ -80,8 +80,10 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
         aria-hidden="true"
       />
       <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10">
-        {/* Compact Native App Header (< lg) */}
-        <div className="flex items-center justify-between h-[58px] lg:hidden">
+        {/* Compact Native App Header (< xl): the inline navigation needs the
+            full xl width once the signed-in bag and account controls are shown,
+            so tablets and small laptops use the drawer instead of a clipped bar. */}
+        <div className="flex items-center justify-between h-[58px] xl:hidden">
           <Link
             to="/"
             className="flex items-center gap-2.5 min-w-0 no-underline"
@@ -154,8 +156,8 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
           </div>
         </div>
 
-        {/* Desktop Header (lg+) */}
-        <div className="hidden lg:flex items-center justify-between h-[72px] gap-6">
+        {/* Desktop Header (xl+) */}
+        <div className="hidden xl:flex items-center justify-between h-[72px] gap-6">
           <Link
             to="/"
             className="flex items-center gap-3 leading-none no-underline flex-shrink-0 group"
@@ -191,7 +193,7 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
             </span>
           </Link>
 
-          <nav className="flex items-center gap-1 flex-1 justify-center">
+          <nav className="sd-header-nav flex items-center gap-1 flex-1 justify-center min-w-0">
             {publicNavLinks.map(({ to, label, end }) => (
               <NavLink key={to} to={to} end={end} className={navLinkClass}>
                 {label}
@@ -209,7 +211,7 @@ export default function PublicHeader({ onOpenNav, onOpenBag }: PublicHeaderProps
               aria-label="Customer account"
             >
               <CustomerAvatar src={customer?.profile_photo_url} name={customer?.name} size="xs" className="border-0" />
-              <span>Account</span>
+              <span className="hidden 2xl:inline">Account</span>
             </Link>
             <Link to="/delivery" className="btn-accent !min-h-10 !px-4 !py-2 !text-xs">
               <ShoppingBag size={15} />
