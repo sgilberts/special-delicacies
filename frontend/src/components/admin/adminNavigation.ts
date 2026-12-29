@@ -48,9 +48,11 @@ import {
   AlertTriangle,
   Sparkles,
   ShieldCheck,
+  Rocket,
 } from "lucide-react";
 import type { AuthUser } from "@/types/api";
 import { getStaffSecurityVisibility, hasAnyPermission } from "@/lib/permissionAccess";
+import { deploymentAvailable } from "@/lib/deploymentVisibility";
 
 export interface NavItem {
   label: string;
@@ -73,7 +75,10 @@ export interface NavSection {
  * Account-level destinations (My Profile, Restaurant Settings, Reverb Monitor,
  * Log out) live in the header profile menu, not here.
  */
-export function getNavSections(user: AuthUser | null | undefined): NavSection[] {
+export function getNavSections(
+  user: AuthUser | null | undefined,
+  options: { deploymentEnabled?: boolean } = {},
+): NavSection[] {
   const isSuperAdmin = user?.roles?.includes("super-admin") ?? false;
   const userPermissions = user?.permissions ?? [];
   const allowed = (permissions: string[]) => hasAnyPermission(userPermissions, permissions, user?.roles);
@@ -382,6 +387,11 @@ export function getNavSections(user: AuthUser | null | undefined): NavSection[] 
     "security.devices.view",
   ])) {
     systemItems.push({ label: "Security Monitoring", to: "/admin/security", icon: ShieldCheck });
+  }
+  // Deployment management is only listed while an administrator has the
+  // feature switched on; the page and its API enforce the same state.
+  if (deploymentAvailable(options.deploymentEnabled, user?.roles)) {
+    systemItems.push({ label: "Deployment", to: "/admin/deployment", icon: Rocket });
   }
   if (systemItems.length > 0) sections.push({ heading: "System Administration", items: systemItems });
 

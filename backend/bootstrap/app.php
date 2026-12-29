@@ -30,6 +30,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'permission' => EnsureUserHasPermission::class,
             'role' => EnsureUserHasRole::class,
+            // Deployment management is a feature an administrator can switch
+            // off; while off its pages and API answer 404.
+            'deployment.enabled' => \App\Http\Middleware\EnsureDeploymentManagementEnabled::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

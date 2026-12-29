@@ -2,16 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Models\RestaurantSetting;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\DeploymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /**
- * Deployment control panel coverage: the plain `php artisan migrate` action and
- * the editable backend hosting URLs (APP_URL, CORS and Sanctum domains).
+ * Deployment control panel coverage: the migration modes and the editable
+ * backend hosting URLs (APP_URL, CORS and Sanctum domains).
+ *
+ * The panel is only reachable while an administrator has Deployment Management
+ * switched on, so the suite enables it for the duration of each test.
  */
 class DeploymentControlTest extends TestCase
 {
@@ -32,6 +37,8 @@ class DeploymentControlTest extends TestCase
 
         $this->staff = User::factory()->create(['is_active' => true]);
         $this->staff->roles()->attach(Role::where('slug', 'admin')->firstOrFail());
+
+        RestaurantSetting::setValue(DeploymentService::SETTING_ENABLED, 'true', 'deployment');
 
         // Point the writable .env at a throwaway directory so the suite never
         // touches the real backend environment file.
@@ -63,37 +70,43 @@ class DeploymentControlTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_plain_migrate_action_runs_without_the_force_flag(): void
+    public function test_normal_migration_mode_runs_pending_migrations(): void
     {
         Sanctum::actingAs($this->superAdmin);
 
-        $response = $this->postJson('/api/v1/admin/deployment-actions/migrate-plain', [
+        $response = $this->postJson('/api/v1/admin/deployment/migrate', [
+            'mode' => 'normal',
             'confirmation' => 'RUN MIGRATIONS',
         ])->assertOk();
 
-        $this->assertSame('php artisan migrate', $response->json('data.command'));
+        $this->assertSame('normal', $response->json('data.mode'));
         $this->assertTrue($response->json('success'));
+        $this->assertIsArray($response->json('data.remaining'));
     }
 
-    public function test_plain_migrate_is_refused_in_production_with_a_clear_message(): void
+    public function test_normal_mode_supplies_the_production_confirmation_flag(): void
     {
+        // Laravel refuses to migrate in production without --force, and an HTTP
+        // request cannot answer the prompt, so the server supplies the flag.
         $this->app['env'] = 'production';
         Sanctum::actingAs($this->superAdmin);
 
-        $response = $this->postJson('/api/v1/admin/deployment-actions/migrate-plain', [
+        $response = $this->postJson('/api/v1/admin/deployment/migrate', [
+            'mode' => 'normal',
             'confirmation' => 'RUN MIGRATIONS',
-        ])->assertStatus(422);
+        ])->assertOk();
 
-        $this->assertStringContainsString('--force', $response->json('message'));
+        $this->assertTrue($response->json('data.forced'));
     }
 
-    public function test_forced_migrate_action_is_still_available(): void
+    public function test_force_migration_mode_is_available(): void
     {
         Sanctum::actingAs($this->superAdmin);
 
-        $this->postJson('/api/v1/admin/deployment-actions/migrate', [
+        $this->postJson('/api/v1/admin/deployment/migrate', [
+            'mode' => 'force',
             'confirmation' => 'RUN MIGRATIONS',
-        ])->assertOk();
+        ])->assertOk()->assertJsonPath('data.mode', 'force');
     }
 
     public function test_non_super_admin_cannot_read_or_write_hosting_urls(): void
@@ -106,6 +119,16 @@ class DeploymentControlTest extends TestCase
             'cors_allowed_origins' => 'https://new-front.test',
             'sanctum_stateful_domains' => 'new-front.test',
         ])->assertForbidden();
+    }
+
+    public function test_disabling_deployment_hides_the_hosting_urls(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+        $this->getJson('/api/v1/admin/deployment-settings')->assertOk();
+
+        RestaurantSetting::setValue(DeploymentService::SETTING_ENABLED, 'false', 'deployment');
+
+        $this->getJson('/api/v1/admin/deployment-settings')->assertNotFound();
     }
 
     public function test_super_admin_reads_the_current_hosting_urls(): void

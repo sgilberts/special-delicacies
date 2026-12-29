@@ -104,7 +104,7 @@ class ServiceOverviewService
             ->orderByRaw('CASE WHEN scheduled_on >= ? THEN scheduled_on END', [$today])
             ->orderByDesc('scheduled_on')
             ->orderByDesc('record_id')
-            ->paginate(max(1, min((int) ($filters['per_page'] ?? 10), 50)))
+            ->paginate(max(1, min((int) ($filters['per_page'] ?? 10), 100)))
             ->through(fn (object $row) => $this->present($row, $user));
     }
 

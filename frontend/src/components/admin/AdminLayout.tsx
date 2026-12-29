@@ -27,6 +27,7 @@ import AppearanceCustomizer from "./AppearanceCustomizer";
 import FullscreenToggle from "./FullscreenToggle";
 import { headerControlClass } from "./headerControlStyles";
 import { getNavSections } from "./adminNavigation";
+import api from "@/lib/api";
 
 const COLLAPSE_KEY = "sd_admin_sidebar_collapsed";
 
@@ -35,6 +36,31 @@ export default function AdminLayout() {
   const { content } = useRestaurantContent();
   const restaurantName = useRestaurantName();
   const location = useLocation();
+
+  const isSuperAdmin = user?.roles?.includes("super-admin") ?? false;
+  // Deployment management is opt-in: the link exists only while an
+  // administrator has the feature switched on. The page and its API enforce
+  // the same state, so hiding the link is presentation, never authorisation.
+  const [deploymentEnabled, setDeploymentEnabled] = useState(false);
+  useEffect(() => {
+    if (!isSuperAdmin) {
+      setDeploymentEnabled(false);
+      return;
+    }
+    let current = true;
+    const read = () => {
+      api.get<{ data: { enabled: boolean } }>("/admin/deployment-management")
+        .then((response) => { if (current) setDeploymentEnabled(Boolean(response.data.data.enabled)); })
+        .catch(() => { if (current) setDeploymentEnabled(false); });
+    };
+    read();
+    const onUpdate = () => read();
+    window.addEventListener("deployment-management-updated", onUpdate);
+    return () => {
+      current = false;
+      window.removeEventListener("deployment-management-updated", onUpdate);
+    };
+  }, [isSuperAdmin]);
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {
     try {
@@ -66,9 +92,9 @@ export default function AdminLayout() {
   // so their first visit to each one does not wait for a download. Only the
   // destinations already in their navigation are considered.
   useEffect(() => {
-    const permitted = getNavSections(user).flatMap((section) => section.items.map((item) => item.to));
+    const permitted = getNavSections(user, { deploymentEnabled }).flatMap((section) => section.items.map((item) => item.to));
     preloadAuthorisedRoutes(["/admin", ...permitted], 14);
-  }, [user]);
+  }, [user, deploymentEnabled]);
 
   useEffect(() => {
     const onResize = () => {
@@ -79,7 +105,7 @@ export default function AdminLayout() {
   }, []);
 
   const sidebarWidth = collapsed ? 72 : 264;
-  const sections = getNavSections(user);
+  const sections = getNavSections(user, { deploymentEnabled });
 
   // Top mobile primary tabs derived cleanly from permitted links
   const allPermittedLinks = sections.flatMap((section) => section.items);
@@ -103,6 +129,7 @@ export default function AdminLayout() {
           onNavClick={() => {}}
           user={user}
           content={content}
+          deploymentEnabled={deploymentEnabled}
         />
       </aside>
 
@@ -344,6 +371,7 @@ interface SidebarContentProps {
   onNavClick: () => void;
   user: AuthUser | null | undefined;
   content: PublicContentResponse;
+  deploymentEnabled: boolean;
 }
 
 const GROUPS_KEY = "sd_admin_sidebar_collapsed_groups";
@@ -358,7 +386,7 @@ function readCollapsedGroups(): string[] {
   }
 }
 
-function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContentProps) {
+function SidebarContent({ collapsed, onNavClick, user, content, deploymentEnabled }: SidebarContentProps) {
   const location = useLocation();
   const restaurantName = useRestaurantName();
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>(readCollapsedGroups);
@@ -377,7 +405,7 @@ function SidebarContent({ collapsed, onNavClick, user, content }: SidebarContent
     });
   }, []);
 
-  const sections = getNavSections(user);
+  const sections = getNavSections(user, { deploymentEnabled });
 
   return (
     <div className="flex flex-col h-full overflow-hidden">

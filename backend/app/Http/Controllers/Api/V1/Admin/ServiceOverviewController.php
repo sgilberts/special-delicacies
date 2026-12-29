@@ -48,7 +48,9 @@ class ServiceOverviewController extends Controller
             'outstanding' => ['nullable', 'boolean'],
             'search' => ['nullable', 'string', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
+            // Matches the shared table's page-size options and the reservations
+            // endpoint, so choosing 100 rows never turns into a 422.
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $page = $this->services->listing($request->user(), $kind, $filters);
 

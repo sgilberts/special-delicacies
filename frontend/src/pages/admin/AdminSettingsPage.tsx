@@ -13,6 +13,7 @@ import api, { cachedGet, invalidateCachedGets } from "@/lib/api";
 import type { ApiResponse } from "@/types/api";
 import { applyFavicon, assetUrl } from "@/lib/assetUrl";
 import BrandingAppearancePanel from "@/components/admin/BrandingAppearancePanel";
+import DeploymentManagementPanel from "@/components/admin/DeploymentManagementPanel";
 import PaymentGatewayManagement from "@/components/admin/PaymentGatewayManagement";
 import CommunicationSettingsManagement from "@/components/admin/CommunicationSettingsManagement";
 import Tooltip from "@/components/ui/Tooltip";
@@ -431,6 +432,7 @@ export default function AdminSettingsPage() {
           </div>
         </form>
       )}
+      {!loading && <DeploymentManagementPanel />}
       {!loading && <BrandingAppearancePanel />}
       {!loading && <PaymentGatewayManagement />}
       {!loading && <CommunicationSettingsManagement />}
