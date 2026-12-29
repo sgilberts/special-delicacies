@@ -114,6 +114,8 @@ use App\Http\Controllers\Api\V1\Admin\RefundController;
 use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
 use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
 use App\Http\Controllers\Api\V1\Admin\DeploymentActionController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentManagementController;
 use App\Http\Controllers\Api\V1\Admin\DeploymentSettingsController;
 use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringController;
 use App\Http\Controllers\Api\V1\Admin\CorporateOrganisationController as AdminCorporateOrganisationController;
@@ -499,16 +501,38 @@ Route::prefix('v1')->group(function () {
     // have not completed authenticator enrollment are restricted to the
     // enrollment, session and sign-out endpoints until they do.
     Route::middleware(['auth:sanctum', EnsureStaffAccount::class, \App\Http\Middleware\EnsureStaffTwoFactorEnrolled::class])->group(function () {
+        // Maintenance actions that are not migrations or seeders. Migrations and
+        // approved seeders live on the deployment controller below so that only
+        // one path can change the schema.
         Route::post('/admin/deployment-actions/{action}', [DeploymentActionController::class, 'run'])
-            ->where('action', 'optimize-clear|storage-link|migrate|migrate-plain|seed')
-            ->middleware('throttle:deployment-actions');
+            ->where('action', 'optimize-clear|storage-link')
+            ->middleware(['role:super-admin', 'deployment.enabled', 'throttle:deployment-actions']);
+
+        // Deployment management. Every route answers 404 while an administrator
+        // has the feature switched off, so a direct URL never reveals it.
+        Route::middleware(['role:super-admin', 'deployment.enabled'])
+            ->prefix('admin/deployment')
+            ->group(function () {
+                Route::get('/status', [DeploymentController::class, 'status'])->middleware('throttle:60,1');
+                Route::post('/migrate', [DeploymentController::class, 'migrate'])->middleware('throttle:deployment-actions');
+                Route::post('/seed', [DeploymentController::class, 'seed'])->middleware('throttle:deployment-actions');
+                Route::get('/operations', [DeploymentController::class, 'operations'])->middleware('throttle:60,1');
+            });
 
         // Backend hosting URLs (APP_URL, CORS and Sanctum domains) shown on the
         // deployment control panel.
         Route::get('/admin/deployment-settings', [DeploymentSettingsController::class, 'show'])
-            ->middleware('throttle:deployment-settings');
+            ->middleware(['role:super-admin', 'deployment.enabled', 'throttle:deployment-settings']);
         Route::put('/admin/deployment-settings', [DeploymentSettingsController::class, 'update'])
-            ->middleware('throttle:deployment-settings');
+            ->middleware(['role:super-admin', 'deployment.enabled', 'throttle:deployment-settings']);
+
+        // The Deployment Management visibility switch. Registered outside the
+        // "deployment.enabled" middleware on purpose: switching the feature off
+        // must never remove the administrator's ability to switch it back on.
+        Route::get('/admin/deployment-management', [DeploymentManagementController::class, 'show'])
+            ->middleware(['role:super-admin', 'throttle:deployment-settings']);
+        Route::put('/admin/deployment-management', [DeploymentManagementController::class, 'update'])
+            ->middleware(['role:super-admin', 'throttle:deployment-settings']);
 
         Route::post('/auth/verification/email/request', [AccountVerificationController::class, 'requestStaffEmail'])->middleware('throttle:5,1');
         Route::post('/auth/verification/email/verify', [AccountVerificationController::class, 'verifyStaffEmail'])->middleware('throttle:10,1');
