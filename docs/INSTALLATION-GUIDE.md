@@ -77,6 +77,19 @@ Verify migration status:
 php artisan migrate:status
 ```
 
+On a server, use the deployment installer instead of running the two commands by hand. It
+checks the connection, applies pending migrations, runs only the approved seeders and
+records deployment completion, and it is safe to re-run:
+
+```powershell
+php artisan deploy:install --status   # read-only report, works before any table exists
+php artisan deploy:install            # initial installation (add --with-accounts for the starter accounts)
+```
+
+See [DEPLOYMENT-INSTALLATION-AND-MANAGEMENT.md](DEPLOYMENT-INSTALLATION-AND-MANAGEMENT.md)
+for force-mode semantics, the approved seeder allowlist, access enforcement and recovery
+after an interrupted installation.
+
 ### 5.3 Seed Foundational Data
 Seed the four approved roles, granular permissions, and initial restaurant settings:
 

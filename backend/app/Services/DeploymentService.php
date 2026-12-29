@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 use Throwable;
 
@@ -175,7 +176,13 @@ class DeploymentService
         ];
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Report the deployment state. Status is the first thing an operator runs
+     * on a brand-new database, where the application's own tables do not exist
+     * yet, so every read here tolerates a schema that has not been migrated.
+     *
+     * @return array<string, mixed>
+     */
     public function status(?User $actor = null): array
     {
         $database = $this->database();
@@ -183,22 +190,61 @@ class DeploymentService
             ? $this->migrations()
             : ['pending' => [], 'pending_count' => 0, 'applied_count' => 0, 'repository' => false];
 
+        $settingsReady = $database['connected'] && Schema::hasTable('restaurant_settings');
+        $operationsReady = $database['connected'] && Schema::hasTable('deployment_operations');
+
+        $initialized = $settingsReady && $this->initialized();
+        $managementEnabled = $settingsReady && $this->managementEnabled();
+
         return [
-            'initialized' => $this->initialized(),
-            'initialized_at' => RestaurantSetting::getValue(self::SETTING_INITIALIZED),
-            'last_install_at' => RestaurantSetting::getValue(self::SETTING_LAST_INSTALL),
-            'management_enabled' => $this->managementEnabled(),
+            'initialized' => $initialized,
+            'initialized_at' => $settingsReady ? RestaurantSetting::getValue(self::SETTING_INITIALIZED) : null,
+            'last_install_at' => $settingsReady ? RestaurantSetting::getValue(self::SETTING_LAST_INSTALL) : null,
+            'management_enabled' => $managementEnabled,
             'environment' => app()->environment(),
             'database' => $database,
             'migrations' => $migrations,
-            'seeders' => $this->seeders(),
-            'operations' => $this->operations(10),
-            'busy' => Cache::get(self::LOCK_KEY.':busy') === true,
+            // Bootstrap (first installation from the console) is still needed
+            // until a completed installation is recorded.
+            'bootstrap_available' => ! $initialized,
+            'seeders' => $operationsReady ? $this->seeders() : $this->seedersWithoutHistory(),
+            'operations' => $operationsReady ? $this->operations(10) : [],
+            'busy' => $this->busy(),
             'capabilities' => [
                 'migrate' => $database['connected'] && $migrations['pending_count'] > 0,
                 'seed' => $database['connected'],
             ],
         ];
+    }
+
+    /**
+     * Whether a deployment operation is running. The lock flag lives in the
+     * configured cache store, whose table only exists after migrations.
+     */
+    private function busy(): bool
+    {
+        try {
+            return Cache::get(self::LOCK_KEY.':busy') === true;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * The approved seeder list before the operations table exists.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function seedersWithoutHistory(): array
+    {
+        return array_values(array_map(fn (string $key, array $seeder): array => [
+            'key' => $key,
+            'label' => $seeder['label'],
+            'group' => $seeder['group'],
+            'description' => $seeder['description'],
+            'last_status' => null,
+            'last_run_at' => null,
+        ], array_keys(self::SEEDERS), self::SEEDERS));
     }
 
     /** @return list<array<string, mixed>> */
@@ -403,12 +449,15 @@ class DeploymentService
      */
     private function runLocked(string $action, ?User $actor, callable $operation)
     {
-        $lock = Cache::lock(self::LOCK_KEY, 300);
-        if (! $lock->get()) {
-            throw new DeploymentBusyException('Another deployment operation is already running. Wait for it to finish.');
+        $lock = $this->acquireLock();
+
+        try {
+            Cache::put(self::LOCK_KEY.':busy', true, 300);
+        } catch (Throwable) {
+            // The cache table only exists after migrations; the lock itself is
+            // what guarantees exclusivity, this flag is informational.
         }
 
-        Cache::put(self::LOCK_KEY.':busy', true, 300);
         $startedAt = now();
 
         try {
@@ -432,37 +481,86 @@ class DeploymentService
 
             throw $exception;
         } finally {
-            Cache::forget(self::LOCK_KEY.':busy');
+            try {
+                Cache::forget(self::LOCK_KEY.':busy');
+            } catch (Throwable) {
+                // See above: the flag is informational only.
+            }
             $lock->release();
         }
     }
 
+    /**
+     * Take the deployment lock.
+     *
+     * The configured cache store is usually the database, whose lock table is
+     * created by the very migrations the first installation has to run. When
+     * that store cannot provide a lock, the file store provides the same
+     * exclusivity for the bootstrap run instead of silently running unlocked.
+     */
+    private function acquireLock(): \Illuminate\Contracts\Cache\Lock
+    {
+        try {
+            $lock = Cache::lock(self::LOCK_KEY, 300);
+            $acquired = $lock->get();
+        } catch (Throwable) {
+            $lock = Cache::store('file')->lock(self::LOCK_KEY, 300);
+            $acquired = $lock->get();
+        }
+
+        if (! $acquired) {
+            throw new DeploymentBusyException('Another deployment operation is already running. Wait for it to finish.');
+        }
+
+        return $lock;
+    }
+
+    /**
+     * Record the operation. The record is best effort: on a database that is
+     * unreachable or not yet migrated there is nowhere to write it, and that
+     * must never replace the real result with a second exception.
+     */
     private function record(string $action, string $status, ?User $actor, string $summary, string $output = '', ?\DateTimeInterface $startedAt = null): void
     {
-        DeploymentOperation::create([
-            'action' => $action,
-            'status' => $status,
-            'actor_type' => $actor ? DeploymentOperation::ACTOR_USER : DeploymentOperation::ACTOR_SYSTEM,
-            'actor_id' => $actor?->getKey(),
-            'actor_label' => $actor?->email,
-            'environment' => app()->environment(),
-            'summary' => mb_substr($summary, 0, 1000),
-            'output' => mb_substr($output, 0, 12000),
-            'started_at' => $startedAt ?? now(),
-            'finished_at' => now(),
-        ]);
+        try {
+            DeploymentOperation::create([
+                'action' => $action,
+                'status' => $status,
+                'actor_type' => $actor ? DeploymentOperation::ACTOR_USER : DeploymentOperation::ACTOR_SYSTEM,
+                'actor_id' => $actor?->getKey(),
+                'actor_label' => $actor?->email,
+                'environment' => app()->environment(),
+                'summary' => mb_substr($summary, 0, 1000),
+                'output' => mb_substr($output, 0, 12000),
+                'started_at' => $startedAt ?? now(),
+                'finished_at' => now(),
+            ]);
+        } catch (Throwable $exception) {
+            Log::warning('Deployment operation could not be recorded.', [
+                'action' => $action,
+                'status' => $status,
+                'exception' => $exception::class,
+            ]);
+        }
     }
 
     private function audit(string $action, ?User $actor, bool $success, string $summary): void
     {
-        app(AuditService::class)->log(
-            $actor,
-            'deployment.'.$action,
-            $summary,
-            null,
-            null,
-            ['success' => $success, 'environment' => app()->environment()],
-        );
+        try {
+            app(AuditService::class)->log(
+                $actor,
+                'deployment.'.$action,
+                $summary,
+                null,
+                null,
+                ['success' => $success, 'environment' => app()->environment()],
+            );
+        } catch (Throwable $exception) {
+            Log::warning('Deployment audit entry could not be recorded.', [
+                'action' => $action,
+                'exception' => $exception::class,
+            ]);
+        }
     }
 
     /** Strip anything that could carry a credential out of captured output. */

@@ -27,7 +27,10 @@ class RestaurantSettingSeeder extends Seeder
         ];
 
         foreach ($settings as $setting) {
-            RestaurantSetting::updateOrCreate(
+            // Create missing defaults only. An administrator may have changed a
+            // value (restaurant name, opening hours, currency), and a deployment
+            // retry or a restart must never put the old default back.
+            RestaurantSetting::firstOrCreate(
                 ['key' => $setting['key']],
                 ['value' => $setting['value'], 'group' => $setting['group']]
             );

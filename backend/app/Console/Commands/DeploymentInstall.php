@@ -76,6 +76,7 @@ class DeploymentInstall extends Command
             ['Database reachable', $status['database']['connected'] ? 'yes' : 'no'],
             ['Deployment initialised', $status['initialized'] ? 'yes ('.$status['initialized_at'].')' : 'no'],
             ['Deployment management', $status['management_enabled'] ? 'enabled' : 'disabled'],
+            ['Bootstrap available', $status['bootstrap_available'] ? 'yes' : 'no (already installed)'],
             ['Migrations applied', (string) $status['migrations']['applied_count']],
             ['Migrations pending', (string) $status['migrations']['pending_count']],
         ]);
