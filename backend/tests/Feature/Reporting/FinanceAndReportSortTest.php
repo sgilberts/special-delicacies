@@ -8,6 +8,7 @@ use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -191,7 +192,7 @@ class FinanceAndReportSortTest extends TestCase
     }
 
     /** @param  array<string, string|int>  $query */
-    private function list(string $path, array $query): \Illuminate\Testing\TestResponse
+    private function list(string $path, array $query): TestResponse
     {
         $query += $this->isReport($path) ? self::PERIOD : [];
 

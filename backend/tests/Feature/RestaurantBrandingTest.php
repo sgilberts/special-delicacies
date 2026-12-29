@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Contracts\SmsOtpDelivery;
 use App\Events\RestaurantBrandingUpdated;
 use App\Mail\AccountOtpMail;
 use App\Mail\AccountSecurityMail;
