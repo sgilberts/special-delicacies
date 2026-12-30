@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Loader2, RefreshCw } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import { useCollection } from "@/hooks/useCollection";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
   Definitions,
   ErrorBanner,
@@ -28,7 +28,7 @@ import {
   inputClass,
   statusTone,
 } from "@/components/finance/FinanceUi";
-import { financeApi, type FinanceMeta, type ReceivableDetail, type ReceivableInvoice, type ReceivablesSummary } from "@/lib/finance";
+import { financeApi, type ReceivableDetail, type ReceivableInvoice, type ReceivablesSummary } from "@/lib/finance";
 
 const STATUS_OPTIONS = [
   { value: "open", label: "Open (outstanding)" },
@@ -45,44 +45,61 @@ export default function AdminReceivablesPage() {
   const canExport = hasAnyPermission(permissions, ["financials.reports.export"], user?.roles);
 
   const [summary, setSummary] = useState<ReceivablesSummary | null>(null);
-  const [rows, setRows] = useState<ReceivableInvoice[]>([]);
-  const [meta, setMeta] = useState<FinanceMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState("");
   const [status, setStatus] = useState("open");
   const [search, setSearch] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
   const [detail, setDetail] = useState<ReceivableDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
+  // Every outstanding invoice is read once into the browser cache. The payment
+  // state, search and issue-date range are then applied in the browser, so no
+  // filter change sends another list request.
+  const { rows: invoices, loading, error, refresh } = useCollection<ReceivableInvoice>("/admin/financials/receivables");
+
   const filters = { status, search: search || undefined, from: from || undefined, to: to || undefined };
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  const loadSummary = useCallback(async () => {
+    setSummaryLoading(true);
+    setSummaryError("");
     try {
-      const [summaryResponse, listResponse] = await Promise.all([
-        financeApi.receivables.summary({}),
-        financeApi.receivables.list({ ...filters, page, per_page: pageSize }),
-      ]);
-      setSummary(summaryResponse.data.data ?? null);
-      setRows(listResponse.data.data ?? []);
-      setMeta(listResponse.data.meta ?? null);
+      const response = await financeApi.receivables.summary({});
+      setSummary(response.data.data ?? null);
     } catch (caught) {
-      setError(apiMessage(caught, "Receivables could not be loaded."));
+      setSummaryError(apiMessage(caught, "The receivables summary could not be loaded."));
     } finally {
-      setLoading(false);
+      setSummaryLoading(false);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, status, search, from, to]);
+  }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadSummary();
+  }, [loadSummary]);
+
+  const reload = () => {
+    void refresh();
+    void loadSummary();
+  };
+
+  const visibleInvoices = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return invoices.filter((invoice) => {
+      // The register only holds invoices with an outstanding balance; the
+      // payment state narrows that set exactly as the API's status filter does.
+      if (status === "overdue" && !((invoice.days_overdue ?? 0) > 0)) return false;
+      if (status === "partially_paid" && invoice.payment_state !== "partially_paid") return false;
+      if (status === "unpaid" && invoice.payment_state !== "unpaid") return false;
+      if (from && (!invoice.issue_date || invoice.issue_date < from)) return false;
+      if (to && (!invoice.issue_date || invoice.issue_date > to)) return false;
+      if (term && ![invoice.document_number, invoice.payer].some((value) => (value ?? "").toLowerCase().includes(term))) {
+        return false;
+      }
+      return true;
+    });
+  }, [invoices, status, search, from, to]);
 
   async function openDetail(id: number) {
     setDetailLoading(true);
@@ -96,36 +113,37 @@ export default function AdminReceivablesPage() {
     }
   }
 
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
-  };
-
-  // The receivables endpoint paginates on the server and takes no sort
-  // parameter, so the shared table keeps the server pager and no sortable
-  // headers. Every balance stays visible on phones; only the dates are hidden.
+  // Every balance stays visible on phones; only the dates are hidden.
   const columns: DataTableColumn<ReceivableInvoice>[] = [
     {
       key: "invoice",
       label: "Invoice",
       cardTitle: true,
+      sortValue: (invoice) => invoice.document_number,
+      sortType: "reference",
       render: (invoice) => <span className="font-mono text-xs">{invoice.document_number}</span>,
     },
     {
       key: "payer",
       label: "Payer",
+      sortValue: (invoice) => invoice.payer,
+      sortType: "text",
       render: (invoice) => invoice.payer ?? "—",
     },
     {
       key: "issued",
       label: "Issued",
       hideBelow: "md",
+      sortValue: (invoice) => invoice.issue_date ?? null,
+      sortType: "date",
       render: (invoice) => formatDate(invoice.issue_date),
     },
     {
       key: "due",
       label: "Due",
       hideBelow: "md",
+      sortValue: (invoice) => invoice.due_date ?? null,
+      sortType: "date",
       render: (invoice) => (
         <>
           {formatDate(invoice.due_date)}
@@ -139,24 +157,32 @@ export default function AdminReceivablesPage() {
       key: "total",
       label: "Total",
       align: "right",
+      sortValue: (invoice) => invoice.invoice_total,
+      sortType: "currency",
       render: (invoice) => <span className="tabular-nums">{formatMoney(invoice.invoice_total, invoice.currency)}</span>,
     },
     {
       key: "allocated",
       label: "Allocated",
       align: "right",
+      sortValue: (invoice) => invoice.allocated_amount,
+      sortType: "currency",
       render: (invoice) => <span className="tabular-nums">{formatMoney(invoice.allocated_amount, invoice.currency)}</span>,
     },
     {
       key: "credit",
       label: "Credit",
       align: "right",
+      sortValue: (invoice) => invoice.credit_applied_amount,
+      sortType: "currency",
       render: (invoice) => <span className="tabular-nums">{formatMoney(invoice.credit_applied_amount, invoice.currency)}</span>,
     },
     {
       key: "outstanding",
       label: "Outstanding",
       align: "right",
+      sortValue: (invoice) => invoice.outstanding_balance,
+      sortType: "currency",
       render: (invoice) => (
         <span className="font-semibold tabular-nums">{formatMoney(invoice.outstanding_balance, invoice.currency)}</span>
       ),
@@ -164,6 +190,8 @@ export default function AdminReceivablesPage() {
     {
       key: "state",
       label: "State",
+      sortValue: (invoice) => invoice.payment_state,
+      sortType: "status",
       render: (invoice) => <StatusPill label={humanize(invoice.payment_state)} tone={statusTone(invoice.payment_state)} />,
     },
     {
@@ -188,8 +216,13 @@ export default function AdminReceivablesPage() {
         actions={
           <>
             <Tooltip label="Reload these receivables">
-              <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh
+              <button type="button" className={buttonSecondary} onClick={reload} disabled={loading || summaryLoading}>
+                {loading || summaryLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}{" "}
+                Refresh
               </button>
             </Tooltip>
             {canExport && (
@@ -203,7 +236,7 @@ export default function AdminReceivablesPage() {
         }
       />
 
-      {error && <ErrorBanner message={error} />}
+      {summaryError && <ErrorBanner message={summaryError} />}
 
       {summary && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -241,10 +274,11 @@ export default function AdminReceivablesPage() {
       <Panel>
         <DataTable
           columns={columns}
-          rows={rows}
+          rows={visibleInvoices}
           rowKey={(invoice) => invoice.id}
           caption="Outstanding issued invoices"
           loading={loading}
+          error={error}
           emptyLabel="No invoices match these filters."
           toolbar={
             <div className="grid w-full gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -252,40 +286,23 @@ export default function AdminReceivablesPage() {
                 className={inputClass}
                 placeholder="Search invoice or payer"
                 value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => setSearch(event.target.value)}
                 aria-label="Search receivables"
               />
               <select
                 className={inputClass}
                 value={status}
-                onChange={(event) => {
-                  setStatus(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => setStatus(event.target.value)}
                 aria-label="Filter by payment state"
               >
                 {STATUS_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>{option.label}</option>
                 ))}
               </select>
-              <input type="date" className={inputClass} value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} aria-label="Issued from" />
-              <input type="date" className={inputClass} value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} aria-label="Issued to" />
+              <input type="date" className={inputClass} value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Issued from" />
+              <input type="date" className={inputClass} value={to} onChange={(event) => setTo(event.target.value)} aria-label="Issued to" />
             </div>
           }
-          server={{
-            page,
-            pageCount: meta?.last_page ?? 1,
-            total: meta?.total ?? 0,
-            pageSize,
-            sort: null,
-            onPage: setPage,
-            onPageSizeChange: handlePageSizeChange,
-            onSort: () => undefined,
-            busy: loading,
-          }}
         />
       </Panel>
 

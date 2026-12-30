@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Eye, RefreshCw, Save, Search, X } from "lucide-react";
 import api from "@/lib/api";
 import type { ReservationRecord } from "@/types/reservations";
@@ -9,10 +9,10 @@ import {
   ErrorBanner, Modal, PageHeader, Panel, StatCard, StatusPill,
   buttonPrimary, buttonSecondary, inputClass,
 } from "@/components/inventory/InventoryUi";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import { formatCedis } from "@/lib/hospitality";
 import { financialTone } from "@/lib/serviceFinancials";
 import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
+import { useCollection } from "@/hooks/useCollection";
 
 const STATUSES = ["pending", "awaiting_payment", "confirmed", "declined", "cancelled", "expired", "completed"] as const;
 
@@ -24,13 +24,6 @@ interface SettingsPayload {
     opening_hours: { open: string; close: string } | null;
   };
   values: Record<string, string | number | null>;
-}
-
-interface StatsPayload {
-  total?: number;
-  pending?: number;
-  confirmed?: number;
-  cancelled?: number;
 }
 
 function toneFor(status: string) {
@@ -63,16 +56,15 @@ function resourceLabel(reservation: ReservationRecord): string {
 }
 
 export default function AdminReservationsPage() {
-  const [rows, setRows] = useState<ReservationRecord[]>([]);
-  const [stats, setStats] = useState<StatsPayload>({});
-  const [meta, setMeta] = useState<{ current_page: number; last_page: number; total: number } | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Every reservation is read once into the browser cache; paging, searching
+  // and filtering then happen in the browser, so the table never reloads and
+  // never re-reads the database.
+  const { rows, loading, error: loadError, merge, refresh } = useCollection<ReservationRecord>("/admin/reservations");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // Filters — applied to the cached rows, never sent to the API.
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [action, setAction] = useState<{ reservation: ReservationRecord; kind: "decline" | "cancel" } | null>(null);
   const [reason, setReason] = useState("");
@@ -93,23 +85,30 @@ export default function AdminReservationsPage() {
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const params: Record<string, string | number> = { page, per_page: pageSize };
-      if (statusFilter !== "all") params.status = statusFilter;
-      if (search.trim()) params.search = search.trim();
-      const res = await api.get<{ data: ReservationRecord[]; meta: typeof meta; stats?: StatsPayload }>("/admin/reservations", { params });
-      setRows(res.data.data || []);
-      setMeta(res.data.meta ?? null);
-      setStats(res.data.stats ?? {});
-    } catch {
-      setError("We could not load reservations. Please retry.");
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, statusFilter, search]);
+  // The cached rows are filtered in the browser with the same fields the API
+  // searched, so the toolbar never triggers a list request.
+  const visibleRows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return rows.filter((reservation) => {
+      if (statusFilter !== "all" && reservation.status !== statusFilter) return false;
+      if (!term) return true;
+      return [reservation.reference, reservation.contact.name, reservation.contact.phone, reservation.contact.email]
+        .some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [rows, statusFilter, search]);
+
+  // The summary counts the whole set, exactly like the API's own stats block,
+  // and moves as realtime patches and saved records change the cached rows.
+  const stats = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const reservation of rows) counts[reservation.status] = (counts[reservation.status] ?? 0) + 1;
+    return {
+      total: rows.length,
+      pending: counts.pending ?? 0,
+      confirmed: counts.confirmed ?? 0,
+      cancelled: counts.cancelled ?? 0,
+    };
+  }, [rows]);
 
   const loadSettings = useCallback(async () => {
     try {
@@ -124,10 +123,6 @@ export default function AdminReservationsPage() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
-
-  useEffect(() => {
     void loadSettings();
   }, [loadSettings]);
 
@@ -136,7 +131,7 @@ export default function AdminReservationsPage() {
     setError("");
     try {
       const res = await api.post<{ data: ReservationRecord }>(`/admin/reservations/${reservation.id}/${kind}`);
-      setRows((current) => current.map((row) => (row.id === reservation.id ? res.data.data : row)));
+      merge(reservation.id, res.data.data);
       setDetailRefresh((current) => current + 1);
       const summary = res.data.data.financial_summary;
       setNotice(`Reservation ${reservation.reference} ${kind === "approve" ? "approved" : kind === "confirm" ? "confirmed" : "completed"}.${
@@ -159,7 +154,7 @@ export default function AdminReservationsPage() {
         `/admin/reservations/${action.reservation.id}/${action.kind}`,
         { reason: reason.trim() || undefined },
       );
-      setRows((current) => current.map((row) => (row.id === action.reservation.id ? res.data.data : row)));
+      merge(action.reservation.id, res.data.data);
       setDetailRefresh((current) => current + 1);
       setNotice(`Reservation ${action.reservation.reference} ${action.kind === "decline" ? "declined" : "cancelled"}.`);
       setAction(null);
@@ -198,8 +193,8 @@ export default function AdminReservationsPage() {
     }
   }
 
-  // The reservations API does not accept a sort parameter, so no header claims
-  // a sort the backend would not perform.
+  // Every cell renders the cached row. The reservations list never offered a
+  // sort, so no header claims one — the table pages the cached rows locally.
   const columns: DataTableColumn<ReservationRecord>[] = [
     {
       key: "reference",
@@ -288,13 +283,13 @@ export default function AdminReservationsPage() {
         title="Reservations"
         subtitle="Approve private dining bookings, manage guest arrivals and configure whole-venue hosting."
         actions={
-          <button type="button" onClick={() => void load()} className={buttonSecondary}>
+          <button type="button" onClick={() => void refresh()} className={buttonSecondary}>
             <RefreshCw className="h-4 w-4" /> Refresh
           </button>
         }
       />
 
-      {error && <ErrorBanner message={error} />}
+      {(error || loadError) && <ErrorBanner message={error || loadError} />}
       {notice && (
         <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300" aria-live="polite">
           {notice}
@@ -302,15 +297,15 @@ export default function AdminReservationsPage() {
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Reservations" value={stats.total ?? meta?.total ?? rows.length} tone="neutral" />
-        <StatCard label="Pending Review" value={stats.pending ?? 0} tone="warning" />
-        <StatCard label="Confirmed" value={stats.confirmed ?? 0} tone="success" />
-        <StatCard label="Cancelled" value={stats.cancelled ?? 0} tone="danger" />
+        <StatCard label="Reservations" value={stats.total} tone="neutral" />
+        <StatCard label="Pending Review" value={stats.pending} tone="warning" />
+        <StatCard label="Confirmed" value={stats.confirmed} tone="success" />
+        <StatCard label="Cancelled" value={stats.cancelled} tone="danger" />
       </div>
 
       <DataTable
         columns={columns}
-        rows={rows}
+        rows={visibleRows}
         rowKey={(reservation) => reservation.id}
         caption="Reservations in this view"
         loading={loading}
@@ -323,7 +318,7 @@ export default function AdminReservationsPage() {
                 <button
                   key={value}
                   type="button"
-                  onClick={() => { setStatusFilter(value); setPage(1); }}
+                  onClick={() => setStatusFilter(value)}
                   className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider ${
                     statusFilter === value
                       ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)]"
@@ -339,24 +334,13 @@ export default function AdminReservationsPage() {
               <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" />
               <input
                 value={search}
-                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                onChange={(e) => setSearch(e.target.value)}
                 placeholder="Reference, guest or phone"
                 className="min-h-[38px] w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] py-1.5 pl-8 pr-3 text-xs font-semibold text-[var(--color-text)] sm:w-56"
               />
             </label>
           </div>
         }
-        server={{
-          page,
-          pageCount: Math.max(1, meta?.last_page ?? 1),
-          total: meta?.total ?? rows.length,
-          pageSize,
-          sort: null,
-          onPage: setPage,
-          onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-          onSort: () => undefined,
-          busy: loading,
-        }}
       />
 
       <Panel>

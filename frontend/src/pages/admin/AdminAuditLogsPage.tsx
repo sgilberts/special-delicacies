@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   FileCode,
   Search,
@@ -8,29 +8,38 @@ import {
   AlertCircle,
   X,
 } from "lucide-react";
-import { cachedGet } from "@/lib/api";
-import type { AdminAuditLogItem, PaginatedResponse } from "@/types/api";
+import type { AdminAuditLogItem } from "@/types/api";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { useRestaurantName } from "@/hooks/useRestaurantName";
-import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import { useCollection } from "@/hooks/useCollection";
+
+/** Midnight (local) of a `Y-m-d` value, or null when the field is empty. */
+function dayStart(value: string): number | null {
+  return value ? new Date(`${value}T00:00:00`).getTime() : null;
+}
+
+/** The last millisecond (local) of a `Y-m-d` value, or null when empty. */
+function dayEnd(value: string): number | null {
+  return value ? new Date(`${value}T23:59:59.999`).getTime() : null;
+}
 
 export default function AdminAuditLogsPage() {
   const restaurantName = useRestaurantName();
-  const [logs, setLogs] = useState<AdminAuditLogItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The whole audit trail is read once into the browser cache; paging, sorting,
+  // searching and the action/date filters then run in the browser, so the table
+  // never re-reads the list.
+  const { rows: logs, loading, error: collectionError, refresh } = useCollection<AdminAuditLogItem>("/admin/audit-logs");
+  // Dismissing hides this message only; a later failure reads differently and
+  // shows again.
+  const [dismissedError, setDismissedError] = useState("");
+  const error = collectionError && collectionError !== dismissedError ? collectionError : "";
 
   // Filters
   const [search, setSearch] = useState("");
   const [actionFilter, setActionFilter] = useState("");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
-  const [sort, setSort] = useState<SortState>(null);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
 
   // Inspector modal
   const [inspectLog, setInspectLog] = useState<AdminAuditLogItem | null>(null);
@@ -39,41 +48,20 @@ export default function AdminAuditLogsPage() {
     document.title = `Audit Trail | ${restaurantName} Admin`;
   }, [restaurantName]);
 
-  const fetchLogs = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      if (search) params.append("search", search);
-      if (actionFilter) params.append("action", actionFilter);
-      if (fromDate) params.append("from_date", fromDate);
-      if (toDate) params.append("to_date", toDate);
-      params.append("page", page.toString());
-      params.append("per_page", pageSize.toString());
-      for (const [key, value] of Object.entries(serverSortParams(sort))) params.append(key, value);
-
-      const response = await cachedGet<PaginatedResponse<AdminAuditLogItem>>(`/admin/audit-logs?${params.toString()}`, 10_000);
-      if (response.data.success) {
-        setLogs(response.data.data);
-        setTotalPages(response.data.meta.last_page);
-        setTotalCount(response.data.meta.total);
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to load audit logs.";
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, [search, actionFilter, fromDate, toDate, page, pageSize, sort]);
-
-  useEffect(() => {
-    fetchLogs();
-  }, [fetchLogs]);
-
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
-  };
+  const visibleLogs = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const from = dayStart(fromDate);
+    const to = dayEnd(toDate);
+    return logs.filter((log) => {
+      if (actionFilter && log.action !== actionFilter) return false;
+      const created = new Date(log.created_at).getTime();
+      if (from !== null && !(created >= from)) return false;
+      if (to !== null && !(created <= to)) return false;
+      if (!term) return true;
+      return [log.description, log.action, log.entity_id, log.user?.name, log.user?.email]
+        .some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [logs, search, actionFilter, fromDate, toDate]);
 
   const getActionBadge = (action: string) => {
     if (action.includes("create")) {
@@ -94,8 +82,8 @@ export default function AdminAuditLogsPage() {
     return "bg-zinc-100 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-300";
   };
 
-  // The API owns paging; it accepts a sort on the timestamp and the action, so
-  // only those two headers offer one.
+  // The timestamp and the action stay sortable; the cached set is sorted in the
+  // browser and arrives newest first from the API.
   const columns: DataTableColumn<AdminAuditLogItem>[] = [
     {
       key: "created_at",
@@ -187,12 +175,12 @@ export default function AdminAuditLogsPage() {
 
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <span className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-[var(--color-surface)] border border-[var(--color-border)] text-[var(--color-text)]">
-            {totalCount} total audit records
+            {logs.length} total audit records
           </span>
           <Tooltip label="Refresh the audit logs">
             <button
               type="button"
-              onClick={() => fetchLogs()}
+              onClick={() => void refresh()}
               className="p-2 border border-[var(--color-border)] bg-[var(--color-surface)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors"
               aria-label="Refresh the audit logs"
             >
@@ -212,7 +200,7 @@ export default function AdminAuditLogsPage() {
           <Tooltip label="Dismiss this error message">
             <button
               type="button"
-              onClick={() => setError(null)}
+              onClick={() => setDismissedError(collectionError)}
               className="text-rose-600 hover:text-rose-800"
               aria-label="Dismiss this error message"
             >
@@ -233,10 +221,7 @@ export default function AdminAuditLogsPage() {
             <input
               type="text"
               value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by description, actor name, action..."
               className="w-full pl-10 pr-4 py-2 bg-[var(--color-background)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text)] placeholder-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
             />
@@ -245,10 +230,7 @@ export default function AdminAuditLogsPage() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={actionFilter}
-              onChange={(e) => {
-                setActionFilter(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => setActionFilter(e.target.value)}
               className="px-3 py-2 bg-[var(--color-background)] border border-[var(--color-border)] rounded-xl text-xs font-semibold text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
             >
               <option value="">All Actions</option>
@@ -274,20 +256,14 @@ export default function AdminAuditLogsPage() {
           <input
             type="date"
             value={fromDate}
-            onChange={(e) => {
-              setFromDate(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setFromDate(e.target.value)}
             className="px-2.5 py-1.5 bg-[var(--color-background)] border border-[var(--color-border)] rounded-lg text-xs text-[var(--color-text)]"
           />
           <span className="text-[var(--color-text-secondary)]">to</span>
           <input
             type="date"
             value={toDate}
-            onChange={(e) => {
-              setToDate(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setToDate(e.target.value)}
             className="px-2.5 py-1.5 bg-[var(--color-background)] border border-[var(--color-border)] rounded-lg text-xs text-[var(--color-text)]"
           />
           {(fromDate || toDate) && (
@@ -296,7 +272,6 @@ export default function AdminAuditLogsPage() {
               onClick={() => {
                 setFromDate("");
                 setToDate("");
-                setPage(1);
               }}
               className="text-xs text-[var(--brand-copper)] hover:underline ml-1"
             >
@@ -306,25 +281,14 @@ export default function AdminAuditLogsPage() {
         </div>
       </div>
 
-      {/* Logs table — the API paginates and accepts the timestamp/action sorts */}
+      {/* Logs table — the cached set is paged, sorted and filtered in the browser */}
       <DataTable
         columns={columns}
-        rows={logs}
+        rows={visibleLogs}
         rowKey={(log) => log.id}
         caption={`${restaurantName} administrative audit trail`}
         loading={loading}
         emptyLabel={`No ${restaurantName} audit records match these filters. Administrative actions will appear here automatically.`}
-        server={{
-          page,
-          pageCount: totalPages,
-          total: totalCount,
-          pageSize,
-          sort,
-          onPage: setPage,
-          onPageSizeChange: handlePageSizeChange,
-          onSort: (next) => { setSort(next); setPage(1); },
-          busy: loading,
-        }}
       />
 
       {/* INSPECT CHANGES MODAL */}

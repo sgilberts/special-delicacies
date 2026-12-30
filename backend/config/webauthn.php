@@ -39,7 +39,10 @@ return [
     |
     */
 
-    'rp_id' => (string) (env('WEBAUTHN_RP_ID') ?: $originHost($appUrl)),
+    // The ceremony runs in the browser on the frontend origin, so the default
+    // relying party is that origin's host. An explicit WEBAUTHN_RP_ID still
+    // wins for deployments that serve both from one registrable domain.
+    'rp_id' => (string) (env('WEBAUTHN_RP_ID') ?: $originHost($frontendUrl) ?: $originHost($appUrl)),
     'rp_name' => (string) env('WEBAUTHN_RP_NAME', env('APP_NAME', 'Special Delicacies')),
 
     /*

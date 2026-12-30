@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, PackageCheck, Plus, RefreshCw, Trash2 } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
+import { useCollection } from "@/hooks/useCollection";
 import { useToast } from "@/components/ui/useToast";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
   PURCHASE_ORDER_STATUSES,
   apiMessage,
@@ -17,7 +17,6 @@ import {
   humanize,
   statusTone,
   type Paged,
-  type PageMeta,
   type PurchaseOrderDetail,
   type PurchaseOrderRow,
   type StockItemSelection,
@@ -66,6 +65,24 @@ interface ReceiveLine {
 
 const emptyLine: DraftLine = { stock_item_id: "", quantity: "", unit_id: "", unit_price: "", notes: "" };
 
+/** The row fields a purchase order detail response carries. */
+function rowFromDetail(detail: PurchaseOrderDetail): Partial<PurchaseOrderRow> {
+  return {
+    reference: detail.reference,
+    status: detail.status,
+    status_label: detail.status_label,
+    supplier_id: detail.supplier_id,
+    supplier: detail.supplier,
+    currency: detail.currency,
+    total_amount: detail.total_amount,
+    expected_delivery_date: detail.expected_delivery_date,
+    ordered_quantity: detail.ordered_quantity,
+    received_quantity: detail.received_quantity,
+    remaining_quantity: detail.remaining_quantity,
+    can_receive: detail.can_receive,
+  };
+}
+
 export default function AdminPurchaseOrdersPage() {
   const { user } = useAuth();
   const { success, error: toastError } = useToast();
@@ -74,15 +91,13 @@ export default function AdminPurchaseOrdersPage() {
   const canApprove = hasAnyPermission(permissions, ["procurement.approve_purchase_orders"], user?.roles);
   const canReceive = hasAnyPermission(permissions, ["procurement.receive_goods"], user?.roles);
 
-  const [rows, setRows] = useState<PurchaseOrderRow[]>([]);
-  const [meta, setMeta] = useState<PageMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  // The whole purchase order register is read once into the browser cache;
+  // paging, sorting and the status, supplier and reference filters then run in
+  // the browser, so the table never re-reads the list.
+  const { rows, loading, error, merge, add, refresh } = useCollection<PurchaseOrderRow>("/admin/purchase-orders");
   const [statusFilter, setStatusFilter] = useState("");
   const [supplierFilter, setSupplierFilter] = useState("");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
   const [suppliers, setSuppliers] = useState<SupplierRow[]>([]);
   const [items, setItems] = useState<StockItemSelection[]>([]);
@@ -104,31 +119,15 @@ export default function AdminPurchaseOrdersPage() {
     lines: [],
   });
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await api.get<Paged<PurchaseOrderRow>>("/admin/purchase-orders", {
-        params: {
-          page,
-          per_page: pageSize,
-          ...(statusFilter ? { status: statusFilter } : {}),
-          ...(supplierFilter ? { supplier_id: supplierFilter } : {}),
-          ...(search ? { search } : {}),
-        },
-      });
-      setRows(response.data.data);
-      setMeta(response.data.meta);
-    } catch (requestError) {
-      setError(apiMessage(requestError, "Purchase orders could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, statusFilter, supplierFilter, search]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const visibleRows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return rows.filter((row) => {
+      if (statusFilter && row.status !== statusFilter) return false;
+      if (supplierFilter && String(row.supplier_id) !== supplierFilter) return false;
+      if (term && !(row.reference ?? "").toLowerCase().includes(term)) return false;
+      return true;
+    });
+  }, [rows, statusFilter, supplierFilter, search]);
 
   useEffect(() => {
     Promise.all([
@@ -166,7 +165,7 @@ export default function AdminPurchaseOrdersPage() {
     setBusy(true);
     setActionError("");
     try {
-      await api.post("/admin/purchase-orders", {
+      const response = await api.post<{ data: PurchaseOrderRow }>("/admin/purchase-orders", {
         supplier_id: Number(draft.supplier_id),
         currency: draft.currency || null,
         expected_delivery_date: draft.expected_delivery_date || null,
@@ -182,7 +181,20 @@ export default function AdminPurchaseOrdersPage() {
       success("Purchase order created as a draft.");
       setCreateOpen(false);
       setDraft({ supplier_id: "", currency: "GHS", expected_delivery_date: "", notes: "", lines: [{ ...emptyLine }] });
-      await load();
+      // The response carries the new order, so it joins the cached set in place
+      // and the register is never re-read.
+      const created = response.data.data;
+      if (created?.id) {
+        add(created);
+        try {
+          const detailResponse = await api.get<{ data: PurchaseOrderDetail }>(`/admin/purchase-orders/${created.id}`);
+          merge(created.id, rowFromDetail(detailResponse.data.data));
+        } catch {
+          // The new row is already listed; it keeps the totals the create answered with.
+        }
+      } else {
+        await refresh();
+      }
     } catch (requestError) {
       setActionError(apiMessage(requestError, "The purchase order could not be created."));
     } finally {
@@ -190,14 +202,16 @@ export default function AdminPurchaseOrdersPage() {
     }
   };
 
-  const openDetail = async (id: number) => {
+  const openDetail = async (id: number): Promise<PurchaseOrderDetail | null> => {
     setActionError("");
     setCancelReason("");
     try {
       const response = await api.get<{ data: PurchaseOrderDetail }>(`/admin/purchase-orders/${id}`);
       setDetail(response.data.data);
+      return response.data.data;
     } catch (requestError) {
       toastError(apiMessage(requestError, "The purchase order could not be opened."));
+      return null;
     }
   };
 
@@ -206,10 +220,17 @@ export default function AdminPurchaseOrdersPage() {
     setBusy(true);
     setActionError("");
     try {
-      const response = await api.post<{ message: string }>(`/admin/purchase-orders/${detail.id}/${action}`, action === "cancel" ? { reason: cancelReason } : {});
+      const response = await api.post<{ message: string; data: PurchaseOrderRow }>(
+        `/admin/purchase-orders/${detail.id}/${action}`,
+        action === "cancel" ? { reason: cancelReason } : {},
+      );
       success(response.data.message);
-      await openDetail(detail.id);
-      await load();
+      // The detail read carries the line quantities the row shows, so the
+      // cached row is patched in place; the action's own row is the fallback.
+      const reopened = await openDetail(detail.id);
+      const updated = response.data.data;
+      if (reopened) merge(reopened.id, rowFromDetail(reopened));
+      else if (updated?.id) merge(updated.id, updated);
     } catch (requestError) {
       setActionError(apiMessage(requestError, "The purchase order action failed."));
     } finally {
@@ -272,8 +293,8 @@ export default function AdminPurchaseOrdersPage() {
       });
       success(response.data.message);
       setReceiveOpen(false);
-      await openDetail(detail.id);
-      await load();
+      const reopened = await openDetail(detail.id);
+      if (reopened) merge(reopened.id, rowFromDetail(reopened));
     } catch (requestError) {
       setActionError(apiMessage(requestError, "The goods receipt could not be recorded."));
     } finally {
@@ -281,40 +302,44 @@ export default function AdminPurchaseOrdersPage() {
     }
   };
 
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
-  };
-
-  // The API owns paging for this register and accepts no sort parameter, so the
-  // shared table keeps the server pager and offers no sortable headers.
+  // The cached register is paged and sorted in the browser.
   const columns: DataTableColumn<PurchaseOrderRow>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
+      sortValue: (row) => row.reference,
+      sortType: "reference",
       render: (row) => <span className="font-mono text-xs">{row.reference}</span>,
     },
     {
       key: "supplier",
       label: "Supplier",
+      sortValue: (row) => row.supplier,
+      sortType: "text",
       render: (row) => <span className="font-semibold">{row.supplier ?? "—"}</span>,
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (row) => row.status,
+      sortType: "status",
       render: (row) => <StatusPill label={row.status_label ?? humanize(row.status)} tone={statusTone(row.status)} />,
     },
     {
       key: "total",
       label: "Total",
       align: "right",
+      sortValue: (row) => row.total_amount,
+      sortType: "currency",
       render: (row) => <span className="tabular-nums">{formatMoney(row.total_amount, row.currency)}</span>,
     },
     {
       key: "received",
       label: "Received",
       align: "right",
+      sortValue: (row) => row.received_quantity,
+      sortType: "number",
       render: (row) => (
         <span className="tabular-nums text-xs">
           {formatQuantity(row.received_quantity)} / {formatQuantity(row.ordered_quantity)}
@@ -325,6 +350,8 @@ export default function AdminPurchaseOrdersPage() {
       key: "expected",
       label: "Expected",
       hideBelow: "md",
+      sortValue: (row) => row.expected_delivery_date,
+      sortType: "date",
       render: (row) => <span className="text-xs">{formatDate(row.expected_delivery_date)}</span>,
     },
     {
@@ -349,7 +376,7 @@ export default function AdminPurchaseOrdersPage() {
         actions={
           <>
             <Tooltip label="Reload the purchase order register">
-              <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
+              <button type="button" className={buttonSecondary} onClick={() => void refresh()} disabled={loading}>
                 <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
               </button>
             </Tooltip>
@@ -367,7 +394,7 @@ export default function AdminPurchaseOrdersPage() {
       <Panel>
         <DataTable
           columns={columns}
-          rows={rows}
+          rows={visibleRows}
           rowKey={(row) => row.id}
           caption="Purchase orders"
           loading={loading}
@@ -378,19 +405,13 @@ export default function AdminPurchaseOrdersPage() {
                 className={inputClass}
                 placeholder="Search reference"
                 value={search}
-                onChange={(event) => {
-                  setPage(1);
-                  setSearch(event.target.value);
-                }}
+                onChange={(event) => setSearch(event.target.value)}
                 aria-label="Search purchase orders by reference"
               />
               <select
                 className={inputClass}
                 value={statusFilter}
-                onChange={(event) => {
-                  setPage(1);
-                  setStatusFilter(event.target.value);
-                }}
+                onChange={(event) => setStatusFilter(event.target.value)}
                 aria-label="Filter by purchase order status"
               >
                 <option value="">All statuses</option>
@@ -403,10 +424,7 @@ export default function AdminPurchaseOrdersPage() {
               <select
                 className={inputClass}
                 value={supplierFilter}
-                onChange={(event) => {
-                  setPage(1);
-                  setSupplierFilter(event.target.value);
-                }}
+                onChange={(event) => setSupplierFilter(event.target.value)}
                 aria-label="Filter by supplier"
               >
                 <option value="">All suppliers</option>
@@ -418,17 +436,6 @@ export default function AdminPurchaseOrdersPage() {
               </select>
             </div>
           }
-          server={{
-            page,
-            pageCount: meta?.last_page ?? 1,
-            total: meta?.total ?? 0,
-            pageSize,
-            sort: null,
-            onPage: setPage,
-            onPageSizeChange: handlePageSizeChange,
-            onSort: () => undefined,
-            busy: loading,
-          }}
         />
       </Panel>
 

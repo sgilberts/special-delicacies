@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, RefreshCw } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
 import { usePrompt } from "@/components/ui/ConfirmDialog";
+import { useCollection } from "@/hooks/useCollection";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import {
   Definitions,
   ErrorBanner,
@@ -28,7 +29,7 @@ import {
   inputClass,
   statusTone,
 } from "@/components/finance/FinanceUi";
-import { financeApi, type CreditLimit, type CreditLimitEvent, type FinanceMeta } from "@/lib/finance";
+import { financeApi, type CreditLimit, type CreditLimitEvent } from "@/lib/finance";
 
 interface PayerOption {
   id: number;
@@ -64,15 +65,12 @@ export default function AdminCreditLimitsPage() {
   const canSet = hasAnyPermission(permissions, ["financials.credit_limits.set"], user?.roles);
   const canApprove = hasAnyPermission(permissions, ["financials.credit_limits.approve"], user?.roles);
 
-  const [rows, setRows] = useState<CreditLimit[]>([]);
-  const [meta, setMeta] = useState<FinanceMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  // The whole credit-limit register is read once into the browser cache; paging,
+  // sorting, searching and filtering then happen in the browser, so the table
+  // never reloads and never re-reads the database.
+  const { rows: limits, loading, error, merge, add, refresh } = useCollection<CreditLimit>("/admin/financials/credit-limits");
   const [statusFilter, setStatusFilter] = useState("");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [enforcement, setEnforcement] = useState<{ enabled: boolean; policy: string } | null>(null);
 
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<LimitForm>(emptyForm);
@@ -83,25 +81,6 @@ export default function AdminCreditLimitsPage() {
   const [organisations, setOrganisations] = useState<PayerOption[]>([]);
 
   const [detail, setDetail] = useState<{ limit: CreditLimit; events: CreditLimitEvent[]; prepaid_credit: { amount: string; currency: string } | null; definitions: Record<string, string> } | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await financeApi.creditLimits.list({ page, per_page: pageSize, status: statusFilter || undefined, search: search || undefined });
-      setRows(response.data.data ?? []);
-      setMeta(response.data.meta ?? null);
-      setEnforcement(response.data.enforcement ?? null);
-    } catch (caught) {
-      setError(apiMessage(caught, "Credit limits could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, statusFilter, search, pageSize]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   useEffect(() => {
     if (!showForm) return;
@@ -133,11 +112,13 @@ export default function AdminCreditLimitsPage() {
         expiry_date: form.expiry_date || null,
         reason: form.reason || null,
       };
-      await financeApi.creditLimits.create(payload);
+      const response = await financeApi.creditLimits.create(payload);
+      const created = response.data?.data as CreditLimit | undefined;
+      if (created) add(created);
+      else void refresh();
       success("Credit limit proposed. It needs independent approval before it applies.");
       setShowForm(false);
       setForm(emptyForm);
-      await load();
     } catch (caught) {
       setFormError(apiMessage(caught, "The credit limit could not be proposed."));
     } finally {
@@ -156,12 +137,17 @@ export default function AdminCreditLimitsPage() {
     if (reason === null) return;
 
     try {
-      if (action === "approve") await financeApi.creditLimits.approve(limit.id, { reason });
-      if (action === "reject") await financeApi.creditLimits.reject(limit.id, { reason });
-      if (action === "suspend") await financeApi.creditLimits.suspend(limit.id, { reason });
-      if (action === "remove") await financeApi.creditLimits.remove(limit.id, { reason });
+      const response =
+        action === "approve" ? await financeApi.creditLimits.approve(limit.id, { reason })
+          : action === "reject" ? await financeApi.creditLimits.reject(limit.id, { reason })
+            : action === "suspend" ? await financeApi.creditLimits.suspend(limit.id, { reason })
+              : await financeApi.creditLimits.remove(limit.id, { reason });
+      // The decision response carries the updated limit, so that row is patched
+      // in place and the table keeps its page, sort and scroll position.
+      const saved = response.data?.data as CreditLimit | undefined;
+      if (saved) merge(saved.id, saved);
+      else void refresh();
       success(`Credit limit ${humanize(action).toLowerCase()}d.`);
-      await load();
     } catch (caught) {
       toastError(apiMessage(caught, "The credit limit could not be updated."));
     }
@@ -178,14 +164,31 @@ export default function AdminCreditLimitsPage() {
 
   const payerOptions = form.payer_type === "customer" ? customers : organisations;
 
-  // The API paginates the register and takes no sort parameter, so no header
-  // claims a sort the endpoint cannot honour. Limits, exposure and the
-  // available balance stay visible on a phone; only "Proposed by" is secondary.
+  // The enforcement policy is part of every cached row, so the banner keeps
+  // describing the same policy without another read.
+  const enforcement = limits[0]?.enforcement ?? null;
+
+  // The same fields the endpoint searched, matched against the cached rows.
+  const visibleLimits = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return limits.filter((limit) => {
+      if (statusFilter && limit.status !== statusFilter) return false;
+      if (!term) return true;
+      return [limit.payer, humanize(limit.payer_type)]
+        .some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [limits, search, statusFilter]);
+
+  // Every row is already cached, so each column sorts locally from the row
+  // itself. Limits, exposure and the available balance stay visible on a
+  // phone; only "Proposed by" is secondary.
   const columns: DataTableColumn<CreditLimit>[] = [
     {
       key: "payer",
       label: "Payer",
       cardTitle: true,
+      sortValue: (limit) => limit.payer,
+      sortType: "text",
       render: (limit) => (
         <Tooltip label="Open this credit limit and its decision history">
           <button
@@ -202,35 +205,47 @@ export default function AdminCreditLimitsPage() {
     {
       key: "payer_type",
       label: "Type",
+      sortValue: (limit) => humanize(limit.payer_type),
+      sortType: "text",
       render: (limit) => humanize(limit.payer_type),
     },
     {
       key: "limit",
       label: "Limit",
       align: "right",
+      sortValue: (limit) => limit.limit_amount,
+      sortType: "currency",
       render: (limit) => <span className="tabular-nums">{formatMoney(limit.limit_amount, limit.currency)}</span>,
     },
     {
       key: "exposure",
       label: "Exposure",
       align: "right",
+      sortValue: (limit) => limit.exposure,
+      sortType: "currency",
       render: (limit) => <span className="tabular-nums">{formatMoney(limit.exposure, limit.currency)}</span>,
     },
     {
       key: "available",
       label: "Available",
       align: "right",
+      sortValue: (limit) => limit.available_credit,
+      sortType: "currency",
       render: (limit) => <span className="tabular-nums">{formatMoney(limit.available_credit, limit.currency)}</span>,
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (limit) => limit.status,
+      sortType: "status",
       render: (limit) => <StatusPill label={humanize(limit.status)} tone={statusTone(limit.status)} />,
     },
     {
       key: "proposed_by",
       label: "Proposed by",
       hideBelow: "lg",
+      sortValue: (limit) => limit.proposed_by,
+      sortType: "text",
       render: (limit) => limit.proposed_by ?? "—",
     },
     {
@@ -322,7 +337,7 @@ export default function AdminCreditLimitsPage() {
         subtitle="An approved ceiling on outstanding exposure. It is not prepaid credit and it never reduces an invoice balance."
         actions={
           <>
-            <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
+            <button type="button" className={buttonSecondary} onClick={() => void refresh()} disabled={loading}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh
             </button>
             {canSet && (
@@ -349,7 +364,7 @@ export default function AdminCreditLimitsPage() {
       <Panel>
         <DataTable
           columns={columns}
-          rows={rows}
+          rows={visibleLimits}
           rowKey={(limit) => limit.id}
           caption="Customer credit limits"
           loading={loading}
@@ -362,13 +377,13 @@ export default function AdminCreditLimitsPage() {
                 className={inputClass}
                 placeholder="Search customer or organisation"
                 value={search}
-                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+                onChange={(event) => setSearch(event.target.value)}
                 aria-label="Search credit limits"
               />
               <select
                 className={inputClass}
                 value={statusFilter}
-                onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
+                onChange={(event) => setStatusFilter(event.target.value)}
                 aria-label="Filter by status"
               >
                 <option value="">All statuses</option>
@@ -380,17 +395,6 @@ export default function AdminCreditLimitsPage() {
               </select>
             </div>
           }
-          server={{
-            page,
-            pageCount: meta?.last_page ?? 1,
-            total: meta?.total ?? rows.length,
-            pageSize,
-            sort: null,
-            onPage: setPage,
-            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-            onSort: () => undefined,
-            busy: loading,
-          }}
         />
       </Panel>
 

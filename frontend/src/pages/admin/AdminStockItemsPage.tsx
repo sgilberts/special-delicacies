@@ -7,8 +7,6 @@ import { useToast } from "@/components/ui/useToast";
 import {
   apiMessage,
   formatQuantity,
-  type Paged,
-  type PageMeta,
   type StockCategory,
   type StockItemSummary,
   type StockLocation,
@@ -16,7 +14,8 @@ import {
 } from "@/lib/inventory";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { useCollection } from "@/hooks/useCollection";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -67,15 +66,21 @@ export default function AdminStockItemsPage() {
 
   const [tab, setTab] = useState<TabKey>("items");
 
-  const [items, setItems] = useState<StockItemSummary[]>([]);
-  const [meta, setMeta] = useState<PageMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Every stock item is read once into the browser cache; the shared table
+  // pages, sorts and filters them locally from there.
+  const {
+    rows: items,
+    loading,
+    error: loadError,
+    merge,
+    add,
+    refresh,
+  } = useCollection<StockItemSummary>("/admin/inventory/items");
 
   const [categories, setCategories] = useState<StockCategory[]>([]);
   const [locations, setLocations] = useState<StockLocation[]>([]);
@@ -107,40 +112,20 @@ export default function AdminStockItemsPage() {
     }
   }, []);
 
-  const loadItems = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await api.get<Paged<StockItemSummary>>("/admin/inventory/items", {
-        params: {
-          page,
-          per_page: pageSize,
-          ...(search ? { search } : {}),
-          ...(categoryFilter ? { category_id: categoryFilter } : {}),
-          ...(statusFilter ? { status: statusFilter } : {}),
-        },
-      });
-      setItems(response.data.data);
-      setMeta(response.data.meta);
-    } catch (requestError) {
-      setError(apiMessage(requestError, "Stock items could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, search, categoryFilter, statusFilter]);
-
   useEffect(() => {
     void loadCatalogue();
   }, [loadCatalogue]);
 
-  useEffect(() => {
-    void loadItems();
-  }, [loadItems]);
-
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
-  };
+  const visibleItems = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return items.filter((item) => {
+      if (term && !`${item.name} ${item.sku}`.toLowerCase().includes(term)) return false;
+      if (categoryFilter && String(item.category_id) !== categoryFilter) return false;
+      if (statusFilter === "active" && !item.is_active) return false;
+      if (statusFilter === "inactive" && item.is_active) return false;
+      return true;
+    });
+  }, [items, search, categoryFilter, statusFilter]);
 
   const openCreate = () => {
     setItemForm({ ...emptyItemForm, stock_category_id: categories[0] ? String(categories[0].id) : "", base_unit_id: units[0] ? String(units[0].id) : "" });
@@ -182,14 +167,15 @@ export default function AdminStockItemsPage() {
         is_active: itemForm.is_active,
       };
       if (itemModal.item) {
-        await api.put(`/admin/inventory/items/${itemModal.item.id}`, payload);
+        const response = await api.put<{ data: StockItemSummary }>(`/admin/inventory/items/${itemModal.item.id}`, payload);
         success("Stock item updated.");
+        merge(itemModal.item.id, response.data.data);
       } else {
-        await api.post("/admin/inventory/items", payload);
+        const response = await api.post<{ data: StockItemSummary }>("/admin/inventory/items", payload);
         success("Stock item created.");
+        add(response.data.data);
       }
       setItemModal({ open: false, item: null });
-      await loadItems();
     } catch (requestError) {
       setFormError(apiMessage(requestError, "The stock item could not be saved."));
     } finally {
@@ -199,9 +185,9 @@ export default function AdminStockItemsPage() {
 
   const toggleItem = async (item: StockItemSummary) => {
     try {
-      await api.patch(`/admin/inventory/items/${item.id}/status`, { is_active: !item.is_active });
+      const response = await api.patch<{ data: StockItemSummary }>(`/admin/inventory/items/${item.id}/status`, { is_active: !item.is_active });
       success(item.is_active ? "Stock item deactivated." : "Stock item activated.");
-      await loadItems();
+      merge(item.id, response.data.data ?? { is_active: !item.is_active });
     } catch (requestError) {
       toastError(apiMessage(requestError, "The stock item status could not be changed."));
     }
@@ -267,36 +253,46 @@ export default function AdminStockItemsPage() {
 
   const activeCategories = useMemo(() => categories.filter((category) => category.is_active), [categories]);
 
-  // The items list is paginated by the API, so no header claims a sort it cannot do.
+  // The whole item list is cached in the browser, so every header sorts locally.
   const itemColumns: DataTableColumn<StockItemSummary>[] = [
     {
       key: "sku",
       label: "SKU",
       hideBelow: "md",
+      sortValue: (item) => item.sku,
+      sortType: "reference",
       render: (item) => <span className="font-mono text-xs">{item.sku}</span>,
     },
     {
       key: "item",
       label: "Item",
       cardTitle: true,
+      sortValue: (item) => item.name,
+      sortType: "text",
       render: (item) => <span className="font-semibold">{item.name}</span>,
     },
     {
       key: "category",
       label: "Category",
       hideBelow: "md",
+      sortValue: (item) => item.category ?? null,
+      sortType: "text",
       render: (item) => item.category ?? "—",
     },
     {
       key: "base_unit",
       label: "Base unit",
       hideBelow: "lg",
+      sortValue: (item) => item.base_unit ?? null,
+      sortType: "text",
       render: (item) => item.base_unit ?? "—",
     },
     {
       key: "minimum",
       label: "Minimum",
       align: "right",
+      sortValue: (item) => item.minimum_stock_quantity,
+      sortType: "number",
       render: (item) => <span className="tabular-nums">{formatQuantity(item.minimum_stock_quantity)}</span>,
     },
     {
@@ -312,6 +308,8 @@ export default function AdminStockItemsPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (item) => (item.is_active ? "active" : "inactive"),
+      sortType: "status",
       render: (item) => <StatusPill label={item.is_active ? "Active" : "Inactive"} tone={item.is_active ? "success" : "neutral"} />,
     },
     {
@@ -476,7 +474,13 @@ export default function AdminStockItemsPage() {
         actions={
           <>
             <Tooltip label="Reload the stock items">
-              <button type="button" className={buttonSecondary} onClick={() => void loadItems()} disabled={loading} aria-label="Refresh stock items">
+              <button
+                type="button"
+                className={buttonSecondary}
+                onClick={() => { void refresh(); void loadCatalogue(); }}
+                disabled={loading}
+                aria-label="Refresh stock items"
+              >
                 <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
               </button>
             </Tooltip>
@@ -498,13 +502,13 @@ export default function AdminStockItemsPage() {
         onChange={setTab}
       />
 
-      <ErrorBanner message={error} />
+      <ErrorBanner message={error || loadError} />
 
       {tab === "items" ? (
         <Panel>
           <DataTable
             columns={itemColumns}
-            rows={items}
+            rows={visibleItems}
             rowKey={(item) => item.id}
             caption="Stock items"
             loading={loading}
@@ -517,7 +521,6 @@ export default function AdminStockItemsPage() {
                   placeholder="Search name or SKU"
                   value={search}
                   onChange={(event) => {
-                    setPage(1);
                     setSearch(event.target.value);
                   }}
                 />
@@ -525,7 +528,6 @@ export default function AdminStockItemsPage() {
                   className={inputClass}
                   value={categoryFilter}
                   onChange={(event) => {
-                    setPage(1);
                     setCategoryFilter(event.target.value);
                   }}
                 >
@@ -540,7 +542,6 @@ export default function AdminStockItemsPage() {
                   className={inputClass}
                   value={statusFilter}
                   onChange={(event) => {
-                    setPage(1);
                     setStatusFilter(event.target.value);
                   }}
                 >
@@ -550,17 +551,6 @@ export default function AdminStockItemsPage() {
                 </select>
               </div>
             }
-            server={{
-              page,
-              pageCount: meta?.last_page ?? 1,
-              total: meta?.total ?? items.length,
-              pageSize,
-              sort: null,
-              onPage: setPage,
-              onPageSizeChange: handlePageSizeChange,
-              onSort: () => undefined,
-              busy: loading,
-            }}
           />
         </Panel>
       ) : (

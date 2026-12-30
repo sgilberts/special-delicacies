@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, RefreshCw, Search } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import { useCollection } from "@/hooks/useCollection";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -28,7 +28,6 @@ import {
   type ContractRow,
   type ContractType,
   type OrganisationOption,
-  type PageMeta,
 } from "@/lib/contracts";
 
 const STATUSES = ["draft", "submitted", "approved", "active", "suspended", "expired", "terminated"];
@@ -92,15 +91,13 @@ export default function AdminContractsPage() {
   const canAmend = hasAnyPermission(user?.permissions ?? [], ["contracts.amend"], user?.roles);
   const canGenerate = hasAnyPermission(user?.permissions ?? [], ["recurring_meals.generate"], user?.roles);
 
-  const [rows, setRows] = useState<ContractRow[]>([]);
-  const [meta, setMeta] = useState<PageMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  // The whole contract register is read once into the browser cache; paging,
+  // sorting, searching and filtering then happen in the browser, so the table
+  // never reloads and never re-reads the database.
+  const { rows: contracts, loading, error, merge, add, refresh } = useCollection<ContractRow>("/admin/contracts");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [type, setType] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
   const [organisations, setOrganisations] = useState<OrganisationOption[]>([]);
   const [showForm, setShowForm] = useState(false);
@@ -109,30 +106,6 @@ export default function AdminContractsPage() {
   const [saving, setSaving] = useState(false);
   const [detailId, setDetailId] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await contractsApi.list({
-        page,
-        search: search || undefined,
-        status: status || undefined,
-        type: type || undefined,
-        per_page: pageSize,
-      });
-      setRows(response.data.data ?? []);
-      setMeta(response.data.meta ?? null);
-    } catch (caught) {
-      setError(apiMessage(caught, "Contracts could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, search, status, type]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   useEffect(() => {
     if (!canManage) return;
     contractsApi.organisations()
@@ -140,11 +113,40 @@ export default function AdminContractsPage() {
       .catch(() => setOrganisations([]));
   }, [canManage]);
 
+  // The same fields the endpoint searched, matched against the cached rows.
+  const visibleContracts = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return contracts.filter((contract) => {
+      if (status && contract.status !== status) return false;
+      if (type && contract.contract_type !== type) return false;
+      if (!term) return true;
+      return [
+        contract.reference,
+        contract.title,
+        contract.contract_type,
+        contract.status,
+        contract.organisation.name,
+        contract.organisation.reference,
+      ].some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [contracts, search, status, type]);
+
+  /** Re-read one contract after the detail modal changed it, and patch that row. */
+  const syncContractRow = async (id: number) => {
+    try {
+      const response = await contractsApi.show(id);
+      const updated = response.data.data?.contract;
+      if (updated) merge(updated.id, updated);
+    } catch {
+      // The modal reports its own failure; the row keeps its last known values.
+    }
+  };
+
   async function submitForm() {
     setSaving(true);
     setFormError("");
     try {
-      await contractsApi.create({
+      const response = await contractsApi.create({
         title: form.title,
         contract_type: form.contract_type,
         organisation_id: Number(form.organisation_id),
@@ -166,10 +168,12 @@ export default function AdminContractsPage() {
           ? [{ label: form.location_label, address: form.location_address || null, is_primary: true }]
           : [],
       });
+      const created = response.data?.data as ContractRow | undefined;
+      if (created) add(created);
+      else void refresh();
       success("Contract created as a draft.");
       setShowForm(false);
       setForm(emptyForm);
-      await load();
     } catch (caught) {
       setFormError(apiMessage(caught, "The contract could not be created."));
     } finally {
@@ -177,19 +181,15 @@ export default function AdminContractsPage() {
     }
   }
 
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
-  };
-
-  // Contracts are paginated by the API, which takes no sort parameter, so the
-  // shared table keeps the server pager and offers no sortable headers. The
-  // contract value stays visible and right aligned on every screen.
+  // Every row is already cached, so each column sorts locally from the row
+  // itself. The contract value stays visible and right aligned on every screen.
   const columns: DataTableColumn<ContractRow>[] = [
     {
       key: "contract",
       label: "Contract",
       cardTitle: true,
+      sortValue: (row) => row.reference,
+      sortType: "reference",
       render: (row) => (
         <>
           <div className="font-semibold text-[var(--color-text)]">{row.title}</div>
@@ -202,18 +202,24 @@ export default function AdminContractsPage() {
     {
       key: "organisation",
       label: "Organisation",
+      sortValue: (row) => row.organisation.name,
+      sortType: "text",
       render: (row) => row.organisation.name ?? "—",
     },
     {
       key: "type",
       label: "Type",
       hideBelow: "md",
+      sortValue: (row) => humanize(row.contract_type),
+      sortType: "text",
       render: (row) => humanize(row.contract_type),
     },
     {
       key: "duration",
       label: "Duration",
       hideBelow: "md",
+      sortValue: (row) => row.start_date,
+      sortType: "date",
       render: (row) => (
         <>
           <div>{formatDate(row.start_date)}</div>
@@ -226,24 +232,32 @@ export default function AdminContractsPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (row) => row.status,
+      sortType: "status",
       render: (row) => <StatusPill label={humanize(row.status)} tone={statusTone(row.status)} />,
     },
     {
       key: "billing",
       label: "Billing",
       hideBelow: "lg",
+      sortValue: (row) => humanize(row.billing_frequency),
+      sortType: "text",
       render: (row) => humanize(row.billing_frequency),
     },
     {
       key: "next_service",
       label: "Next service",
       hideBelow: "lg",
+      sortValue: (row) => row.next_scheduled_service,
+      sortType: "date",
       render: (row) => (row.next_scheduled_service ? formatDate(row.next_scheduled_service) : "—"),
     },
     {
       key: "value",
       label: "Value",
       align: "right",
+      sortValue: (row) => row.contract_value,
+      sortType: "currency",
       render: (row) => (
         <span className="tabular-nums">
           {row.contract_value ? `${row.currency} ${Number(row.contract_value).toLocaleString()}` : "—"}
@@ -272,7 +286,7 @@ export default function AdminContractsPage() {
         actions={
           <>
             <Tooltip label="Reload the contract register">
-              <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
+              <button type="button" className={buttonSecondary} onClick={() => void refresh()} disabled={loading}>
                 <RefreshCw className="mr-1 h-4 w-4" /> Refresh
               </button>
             </Tooltip>
@@ -303,18 +317,18 @@ export default function AdminContractsPage() {
                 className={`${inputClass} pl-9`}
                 placeholder="Reference, title or organisation"
                 value={search}
-                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+                onChange={(event) => setSearch(event.target.value)}
               />
             </div>
           </Field>
           <Field label="Status">
-            <select className={inputClass} value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+            <select className={inputClass} value={status} onChange={(event) => setStatus(event.target.value)}>
               <option value="">All statuses</option>
               {STATUSES.map((value) => <option key={value} value={value}>{humanize(value)}</option>)}
             </select>
           </Field>
           <Field label="Contract type">
-            <select className={inputClass} value={type} onChange={(event) => { setType(event.target.value); setPage(1); }}>
+            <select className={inputClass} value={type} onChange={(event) => setType(event.target.value)}>
               <option value="">All types</option>
               {TYPES.map((value) => <option key={value} value={value}>{humanize(value)}</option>)}
             </select>
@@ -328,22 +342,11 @@ export default function AdminContractsPage() {
         <Panel>
           <DataTable
             columns={columns}
-            rows={rows}
+            rows={visibleContracts}
             rowKey={(row) => row.id}
             caption="Service contracts"
             loading={loading}
             emptyLabel="No contract matches these filters."
-            server={{
-              page,
-              pageCount: meta?.last_page ?? 1,
-              total: meta?.total ?? 0,
-              pageSize,
-              sort: null,
-              onPage: setPage,
-              onPageSizeChange: handlePageSizeChange,
-              onSort: () => undefined,
-              busy: loading,
-            }}
           />
         </Panel>
       )}
@@ -447,7 +450,7 @@ export default function AdminContractsPage() {
           canAmend={canAmend}
           canGenerate={canGenerate}
           onClose={() => setDetailId(null)}
-          onChanged={() => { void load(); }}
+          onChanged={() => { if (detailId !== null) void syncContractRow(detailId); }}
         />
       )}
     </div>

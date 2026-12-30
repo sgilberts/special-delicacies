@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Pencil, Plus, Power, RefreshCw } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
@@ -11,15 +11,14 @@ import {
   formatMoney,
   humanize,
   statusTone,
-  type Paged,
-  type PageMeta,
   type StockCategory,
   type SupplierDetail,
   type SupplierRow,
 } from "@/lib/inventory";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { useCollection } from "@/hooks/useCollection";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -150,15 +149,13 @@ export default function AdminSuppliersPage() {
   const { success, error: toastError } = useToast();
   const canManage = hasAnyPermission(user?.permissions ?? [], ["suppliers.manage"], user?.roles);
 
-  const [rows, setRows] = useState<SupplierRow[]>([]);
-  const [meta, setMeta] = useState<PageMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  // The whole supplier directory is read once into the browser cache; paging,
+  // sorting, searching and filtering then happen in the browser, so the table
+  // never reloads and never re-reads the database.
+  const { rows: suppliers, loading, error, merge, add, refresh } = useCollection<SupplierRow>("/admin/suppliers");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
   const [categories, setCategories] = useState<StockCategory[]>([]);
   const [modal, setModal] = useState<{ open: boolean; supplier: SupplierRow | null }>({ open: false, supplier: null });
@@ -169,32 +166,6 @@ export default function AdminSuppliersPage() {
   const [detail, setDetail] = useState<SupplierDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await api.get<Paged<SupplierRow>>("/admin/suppliers", {
-        params: {
-          page,
-          per_page: pageSize,
-          ...(search ? { search } : {}),
-          ...(statusFilter ? { status: statusFilter } : {}),
-          ...(categoryFilter ? { category_id: categoryFilter } : {}),
-        },
-      });
-      setRows(response.data.data);
-      setMeta(response.data.meta);
-    } catch (requestError) {
-      setError(apiMessage(requestError, "The supplier directory could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, search, statusFilter, categoryFilter]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   useEffect(() => {
     api
       .get<{ data: StockCategory[] }>("/admin/inventory/catalogue/categories")
@@ -202,10 +173,18 @@ export default function AdminSuppliersPage() {
       .catch(() => undefined);
   }, []);
 
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
-  };
+  // The same fields the endpoint searched, matched against the cached rows.
+  const visibleSuppliers = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return suppliers.filter((supplier) => {
+      if (statusFilter === "active" && !supplier.is_active) return false;
+      if (statusFilter === "inactive" && supplier.is_active) return false;
+      if (categoryFilter && !supplier.categories.some((category) => String(category.id) === categoryFilter)) return false;
+      if (!term) return true;
+      return [supplier.name, supplier.code, supplier.email, supplier.phone]
+        .some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [suppliers, search, statusFilter, categoryFilter]);
 
   const openCreate = () => {
     setForm(emptyForm);
@@ -245,14 +224,19 @@ export default function AdminSuppliersPage() {
         category_ids: form.category_ids,
       };
       if (modal.supplier) {
-        await api.put(`/admin/suppliers/${modal.supplier.id}`, payload);
+        const response = await api.put<{ data: SupplierRow | null }>(`/admin/suppliers/${modal.supplier.id}`, payload);
+        const saved = response.data.data;
+        if (saved) merge(saved.id, saved);
+        else void refresh();
         success("Supplier updated.");
       } else {
-        await api.post("/admin/suppliers", payload);
+        const response = await api.post<{ data: SupplierRow | null }>("/admin/suppliers", payload);
+        const created = response.data.data;
+        if (created) add(created);
+        else void refresh();
         success("Supplier created.");
       }
       setModal({ open: false, supplier: null });
-      await load();
     } catch (requestError) {
       setFormError(apiMessage(requestError, "The supplier could not be saved."));
     } finally {
@@ -263,8 +247,9 @@ export default function AdminSuppliersPage() {
   const deactivate = async (supplier: SupplierRow) => {
     try {
       await api.post(`/admin/suppliers/${supplier.id}/deactivate`);
+      // The endpoint returns no record, but the only field it changes is known.
+      merge(supplier.id, { is_active: false });
       success("Supplier deactivated. Historical orders and invoices are preserved.");
-      await load();
     } catch (requestError) {
       toastError(apiMessage(requestError, "The supplier could not be deactivated."));
     }
@@ -282,23 +267,29 @@ export default function AdminSuppliersPage() {
     }
   };
 
-  // The directory is paginated by the API, so no header claims a sort it cannot do.
+  // Every row is already cached, so each column sorts locally from the row itself.
   const columns: DataTableColumn<SupplierRow>[] = [
     {
       key: "code",
       label: "Code",
       hideBelow: "md",
+      sortValue: (supplier) => supplier.code,
+      sortType: "reference",
       render: (supplier) => <span className="font-mono text-xs">{supplier.code}</span>,
     },
     {
       key: "supplier",
       label: "Supplier",
       cardTitle: true,
+      sortValue: (supplier) => supplier.name,
+      sortType: "text",
       render: (supplier) => <span className="font-semibold">{supplier.name}</span>,
     },
     {
       key: "contact",
       label: "Contact",
+      sortValue: (supplier) => supplier.contact_person,
+      sortType: "text",
       render: (supplier) => (
         <span className="text-xs">
           {supplier.contact_person ?? "—"}
@@ -311,11 +302,15 @@ export default function AdminSuppliersPage() {
       key: "categories",
       label: "Categories",
       hideBelow: "md",
+      sortValue: (supplier) => supplier.categories.map((category) => category.name).join(", "),
+      sortType: "text",
       render: (supplier) => <span className="text-xs">{supplier.categories.map((category) => category.name).join(", ") || "—"}</span>,
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (supplier) => (supplier.is_active ? "Active" : "Inactive"),
+      sortType: "status",
       render: (supplier) => (
         <StatusPill label={supplier.is_active ? "Active" : "Inactive"} tone={supplier.is_active ? "success" : "neutral"} />
       ),
@@ -376,7 +371,7 @@ export default function AdminSuppliersPage() {
         actions={
           <>
             <Tooltip label="Reload the supplier directory">
-              <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading} aria-label="Refresh suppliers">
+              <button type="button" className={buttonSecondary} onClick={() => void refresh()} disabled={loading} aria-label="Refresh suppliers">
                 <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Refresh
               </button>
             </Tooltip>
@@ -394,7 +389,7 @@ export default function AdminSuppliersPage() {
       <Panel>
         <DataTable
           columns={columns}
-          rows={rows}
+          rows={visibleSuppliers}
           rowKey={(supplier) => supplier.id}
           caption="Supplier directory"
           loading={loading}
@@ -406,18 +401,12 @@ export default function AdminSuppliersPage() {
                 className={inputClass}
                 placeholder="Search name, code, email or phone"
                 value={search}
-                onChange={(event) => {
-                  setPage(1);
-                  setSearch(event.target.value);
-                }}
+                onChange={(event) => setSearch(event.target.value)}
               />
               <select
                 className={inputClass}
                 value={statusFilter}
-                onChange={(event) => {
-                  setPage(1);
-                  setStatusFilter(event.target.value);
-                }}
+                onChange={(event) => setStatusFilter(event.target.value)}
               >
                 <option value="">All statuses</option>
                 <option value="active">Active</option>
@@ -426,10 +415,7 @@ export default function AdminSuppliersPage() {
               <select
                 className={inputClass}
                 value={categoryFilter}
-                onChange={(event) => {
-                  setPage(1);
-                  setCategoryFilter(event.target.value);
-                }}
+                onChange={(event) => setCategoryFilter(event.target.value)}
               >
                 <option value="">All categories</option>
                 {categories.map((category) => (
@@ -440,17 +426,6 @@ export default function AdminSuppliersPage() {
               </select>
             </div>
           }
-          server={{
-            page,
-            pageCount: meta?.last_page ?? 1,
-            total: meta?.total ?? rows.length,
-            pageSize,
-            sort: null,
-            onPage: setPage,
-            onPageSizeChange: handlePageSizeChange,
-            onSort: () => undefined,
-            busy: loading,
-          }}
         />
       </Panel>
 
