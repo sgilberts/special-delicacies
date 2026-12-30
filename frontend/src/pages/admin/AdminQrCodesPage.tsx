@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import {
   QrCode,
@@ -17,13 +17,13 @@ import {
   Table2,
   Trash2,
 } from "lucide-react";
-import api, { cachedGet } from "@/lib/api";
+import api from "@/lib/api";
 import { useToast } from "@/components/ui/useToast";
-import type { TableQrCode, PaginationMeta, QrGenerateResult } from "@/types/api";
+import type { TableQrCode, QrGenerateResult } from "@/types/api";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { useRestaurantName } from "@/hooks/useRestaurantName";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { useCollection } from "@/hooks/useCollection";
 
 function formatDate(str?: string | null) {
   if (!str) return "—";
@@ -42,16 +42,22 @@ export default function AdminQrCodesPage() {
   const [searchParams] = useSearchParams();
   const tableParam = searchParams.get("table");
 
-  const [qrCodes, setQrCodes] = useState<TableQrCode[]>([]);
-  const [meta, setMeta] = useState<PaginationMeta>({ current_page: 1, last_page: 1, per_page: 15, total: 0 });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // The register is read once into the browser cache; the search box, the
+  // status filter, paging and sorting then run in the browser. The endpoint
+  // pages at fifteen records, so that is the size every page is walked with.
+  const {
+    rows: qrCodes,
+    loading,
+    error: loadError,
+    merge,
+    add,
+    remove,
+    refresh,
+  } = useCollection<TableQrCode>("/admin/tables/qr", {}, { pageSize: 15 });
 
   // Filters
   const [search, setSearch] = useState(tableParam || "");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "revoked">("all");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
 
   // Action states
   const [regeneratingItem, setRegeneratingItem] = useState<TableQrCode | null>(null);
@@ -67,47 +73,28 @@ export default function AdminQrCodesPage() {
     qrRecord?: TableQrCode;
   } | null>(null);
 
-  const fetchQrCodes = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params: Record<string, string | number> = { page, per_page: pageSize };
-      if (search) params.search = search;
-      if (statusFilter !== "all") {
-        params.is_active = statusFilter === "active" ? 1 : 0;
-      }
-
-      const resp = await cachedGet<{ success: boolean; data: TableQrCode[]; meta?: PaginationMeta }>("/admin/tables/qr", 15_000, { params });
-      const d = resp.data;
-      if (d?.success) {
-        setQrCodes(Array.isArray(d.data) ? d.data : []);
-        if (d.meta) setMeta(d.meta);
-      } else {
-        setError("Failed to load QR code records.");
-      }
-    } catch {
-      setError("Unable to connect to the QR code management service.");
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, search, statusFilter]);
-
   useEffect(() => {
     document.title = `QR Codes | ${restaurantName} Admin`;
-    fetchQrCodes();
-  }, [fetchQrCodes, restaurantName]);
+  }, [restaurantName]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [search, statusFilter]);
+  // The search box matches the table number and the status filter narrows the
+  // cached rows, the same fields the API filtered on.
+  const visibleQrCodes = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return qrCodes.filter((item) => {
+      if (statusFilter === "active" && !item.is_active) return false;
+      if (statusFilter === "revoked" && item.is_active) return false;
+      if (!term) return true;
+      const tableNumber = item.table?.table_number ?? String(item.restaurant_table_id);
+      return tableNumber.toLowerCase().includes(term);
+    });
+  }, [qrCodes, search, statusFilter]);
 
-  // Derived stats from loaded data / total
+  // The counters describe the whole cached register, not the visible page.
   const stats = useMemo(() => {
-    const total = meta.total || qrCodes.length;
     const active = qrCodes.filter((q) => q.is_active).length;
-    const revoked = qrCodes.filter((q) => !q.is_active).length;
-    return { total, active, revoked };
-  }, [meta.total, qrCodes]);
+    return { total: qrCodes.length, active, revoked: qrCodes.length - active };
+  }, [qrCodes]);
 
   // Regenerate handler
   const handleRegenerate = async () => {
@@ -129,8 +116,18 @@ export default function AdminQrCodesPage() {
           token: resp.data.data.token,
           qrUrl: resp.data.data.qr_url,
         });
+        // Regenerating revokes the previous code and creates this one in a
+        // single request. The new record is read back and added; the row it
+        // replaced is patched to revoked instead of re-reading the register.
+        const created = await api
+          .get<{ success: boolean; data?: TableQrCode }>(`/admin/tables/${tableId}/qr`)
+          .then((response) => response.data.data)
+          .catch(() => undefined);
+        if (created) {
+          add(created);
+          merge(regeneratingItem.id, { is_active: false, revoked_at: created.created_at ?? null });
+        }
         setRegeneratingItem(null);
-        fetchQrCodes();
       } else {
         toastError("Failed to regenerate QR code.");
       }
@@ -154,8 +151,10 @@ export default function AdminQrCodesPage() {
       }
       await api.delete(`/admin/tables/${tableId}/qr/revoke`);
       success(`QR code for table ${revokingItem.table?.table_number || tableId} revoked.`);
+      // The revoke answers with no record; the server stamps the revocation at
+      // the moment of this request, so the cached row is patched in place.
+      merge(revokingItem.id, { is_active: false, revoked_at: new Date().toISOString() });
       setRevokingItem(null);
-      fetchQrCodes();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
       toastError(e?.response?.data?.message || "Failed to revoke QR code.");
@@ -170,8 +169,8 @@ export default function AdminQrCodesPage() {
     try {
       await api.delete(`/admin/tables/qr/${deletingItem.id}`);
       success("Revoked QR code record deleted.");
+      remove(deletingItem.id);
       setDeletingItem(null);
-      fetchQrCodes();
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };
       toastError(e?.response?.data?.message || "Failed to delete revoked QR code record.");
@@ -184,11 +183,6 @@ export default function AdminQrCodesPage() {
     window.print();
   };
 
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
-  };
-
   const openPreview = (item: TableQrCode) => {
     setPreviewModal({
       tableNumber: item.table?.table_number || String(item.restaurant_table_id),
@@ -197,12 +191,14 @@ export default function AdminQrCodesPage() {
     });
   };
 
-  // The API paginates and orders the records, so no header claims a sort it cannot do.
+  // Every header sorts the cached register in the browser; no request is sent.
   const columns: DataTableColumn<TableQrCode>[] = [
     {
       key: "table",
       label: "Table #",
       cardTitle: true,
+      sortValue: (item) => item.table?.table_number ?? String(item.restaurant_table_id),
+      sortType: "reference",
       render: (item) => (
         <span className="font-bold text-[var(--color-text)]">
           {item.table?.table_number ? `Table ${item.table.table_number}` : `Table #${item.restaurant_table_id}`}
@@ -213,6 +209,8 @@ export default function AdminQrCodesPage() {
       key: "capacity",
       label: "Capacity",
       hideBelow: "md",
+      sortValue: (item) => item.table?.capacity ?? null,
+      sortType: "number",
       render: (item) => (
         <span className="text-[var(--color-text-secondary)]">
           {item.table?.capacity ? `${item.table.capacity} seats` : "—"}
@@ -222,6 +220,8 @@ export default function AdminQrCodesPage() {
     {
       key: "status",
       label: "QR Status",
+      sortValue: (item) => (item.is_active ? "Active" : "Revoked"),
+      sortType: "status",
       render: (item) => (
         <span
           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${
@@ -238,12 +238,16 @@ export default function AdminQrCodesPage() {
     {
       key: "generated_at",
       label: "Generated At",
+      sortValue: (item) => item.created_at ?? null,
+      sortType: "date",
       render: (item) => <span className="text-xs text-[var(--color-text-secondary)]">{formatDate(item.created_at)}</span>,
     },
     {
       key: "revoked_at",
       label: "Revoked At",
       hideBelow: "lg",
+      sortValue: (item) => item.revoked_at,
+      sortType: "date",
       render: (item) => <span className="text-xs text-[var(--color-text-secondary)]">{formatDate(item.revoked_at)}</span>,
     },
     {
@@ -410,7 +414,7 @@ export default function AdminQrCodesPage() {
         <Tooltip label="Refresh the QR code list">
           <button
             type="button"
-            onClick={fetchQrCodes}
+            onClick={() => void refresh()}
             className="p-2.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] hover:bg-[var(--color-surface-secondary)] transition-colors"
             aria-label="Refresh the QR code list"
           >
@@ -419,30 +423,19 @@ export default function AdminQrCodesPage() {
         </Tooltip>
       </div>
 
-      {/* QR code register — the API paginates, so no header claims a sort it cannot do */}
+      {/* QR code register — every record is cached, so the table pages and sorts locally */}
       <DataTable
         columns={columns}
-        rows={qrCodes}
+        rows={visibleQrCodes}
         rowKey={(item) => item.id}
         caption={`${restaurantName} table QR codes`}
         loading={loading}
-        error={error ?? ""}
+        error={loadError}
         emptyLabel={
           search || statusFilter !== "all"
             ? `No ${restaurantName} QR codes match this search. Try adjusting your search criteria.`
             : `No ${restaurantName} QR codes found. Generate QR codes for tables from the Tables management page.`
         }
-        server={{
-          page,
-          pageCount: meta.last_page,
-          total: meta.total,
-          pageSize,
-          sort: null,
-          onPage: setPage,
-          onPageSizeChange: handlePageSizeChange,
-          onSort: () => undefined,
-          busy: loading,
-        }}
       />
 
       {/* ── Regenerate Confirmation Modal ── */}

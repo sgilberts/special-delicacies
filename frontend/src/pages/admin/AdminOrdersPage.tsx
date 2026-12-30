@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, Search, Wifi } from "lucide-react";
 import api from "@/lib/api";
 import echo from "@/lib/echo";
@@ -8,7 +8,9 @@ import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { PageHeader, buttonSecondary } from "@/components/inventory/InventoryUi";
 import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
-import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import { useCollection } from "@/hooks/useCollection";
+import { useAuth } from "@/app/providers/useAuth";
+import { hasAnyPermission } from "@/lib/permissionAccess";
 
 const STATUS_FLOW = ["pending", "confirmed", "preparing", "ready", "out_for_delivery", "delivered", "completed", "cancelled"] as const;
 
@@ -20,12 +22,6 @@ interface OrderStats {
   order_value: string | null;
   paid_amount: string | null;
   outstanding_amount: string | null;
-}
-
-interface OrderListResponse {
-  data: OrderRecord[];
-  stats?: OrderStats;
-  meta?: { current_page: number; last_page: number; per_page: number; total: number };
 }
 
 interface StatusEventPayload {
@@ -47,118 +43,124 @@ export function OrderQueueWorkspace({
   subtitle: string;
   filterType?: "all" | "delivery" | "kitchen" | "waiter";
 }) {
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
-  const [stats, setStats] = useState<OrderStats | null>(null);
-  const [meta, setMeta] = useState<OrderListResponse["meta"]>(undefined);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  // The only filters this queue always applies; they are part of the cache key,
+  // never a page, page size, sort or search term.
+  const fixedParams = useMemo<Record<string, string>>(() => {
+    const params: Record<string, string> = {};
+    if (filterType === "delivery") params.order_type = "delivery";
+    else if (filterType === "waiter") params.order_type = "dine_in";
+    else if (filterType === "kitchen") params.statuses = "pending,confirmed,preparing,ready";
+    return params;
+  }, [filterType]);
+
+  // Every order in this queue is read once into the browser cache; paging,
+  // sorting, searching and filtering then happen in the browser, so the table
+  // never reloads and never re-reads the database.
+  const { rows: orders, loading, error: loadError, merge, refresh } = useCollection<OrderRecord>("/admin/orders", fixedParams);
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
-  // The orders API sorts on these four keys only, so only those headers offer
-  // a sort the backend actually performs.
-  const [sort, setSort] = useState<SortState>(null);
   const [error, setError] = useState("");
   const [lastEvent, setLastEvent] = useState("");
   const focusedId = useFocusHighlight("order");
-  const statsTimer = useRef<number | null>(null);
   const seenEvents = useRef<Set<string>>(new Set());
 
-  const params = useMemo<Record<string, string | number>>(() => {
-    const query: Record<string, string | number> = { page, per_page: pageSize };
-    if (statusFilter !== "all") query.status = statusFilter;
-    if (search.trim()) query.search = search.trim();
-    if (filterType === "delivery") query.order_type = "delivery";
-    if (filterType === "waiter") query.order_type = "dine_in";
-    if (filterType === "kitchen") query.statuses = "pending,confirmed,preparing,ready";
-    // The API validates the whitelisted sort key and direction again.
-    for (const [key, value] of Object.entries(serverSortParams(sort))) query[key] = value;
-    return query;
-  }, [page, pageSize, statusFilter, search, filterType, sort]);
+  const loadFailure = error || loadError;
 
-  const load = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const res = await api.get<OrderListResponse>("/admin/orders", { params });
-      setOrders(res.data.data || []);
-      setStats(res.data.stats ?? null);
-      setMeta(res.data.meta);
-      setError("");
-    } catch {
-      if (!silent) setError("We could not load orders. Check the connection and try again.");
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [params]);
+  // Search and status are applied to the cached rows with the same fields the
+  // API searched, so changing them never sends a request.
+  const visibleOrders = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return orders.filter((order) => {
+      if (statusFilter !== "all" && order.status !== statusFilter) return false;
+      if (!term) return true;
+      return [order.order_number, order.customer_name, order.customer_phone, order.table_number ?? ""]
+        .some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [orders, statusFilter, search]);
 
+  // The money figures stay the API's own payment-ledger totals: they are read
+  // once when the queue loads, never on paging, sorting or a realtime event.
+  const [ledgerStats, setLedgerStats] = useState<OrderStats | null>(null);
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    void api
+      .get<{ stats?: OrderStats }>("/admin/orders", { params: { ...fixedParams, per_page: 1 } })
+      .then((response) => {
+        if (!cancelled && response.data.stats) setLedgerStats(response.data.stats);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [fixedParams]);
 
-  const refreshStats = useCallback(() => {
-    if (statsTimer.current) window.clearTimeout(statsTimer.current);
-    statsTimer.current = window.setTimeout(() => {
-      void load(true);
-    }, 900);
-  }, [load]);
-
-  useEffect(() => () => {
-    if (statsTimer.current) window.clearTimeout(statsTimer.current);
-  }, []);
+  // Counts are derived from the same cached rows the table shows, so a realtime
+  // status change moves them without another list request.
+  const financialsVisible = hasAnyPermission(user?.permissions, ["financials.transactions.view"], user?.roles);
+  const stats = useMemo<OrderStats>(() => {
+    const byStatus: Record<string, number> = {};
+    let orderValue = 0;
+    let paidValue = 0;
+    for (const order of orders) {
+      byStatus[order.status] = (byStatus[order.status] ?? 0) + 1;
+      if (order.status === "cancelled") continue;
+      const total = Number(order.total_amount);
+      if (!Number.isFinite(total)) continue;
+      orderValue += total;
+      // Money received is only counted for orders the API marked as paid.
+      if (order.payment_status === "paid") paidValue += total;
+    }
+    return {
+      total_orders: orders.length,
+      by_status: byStatus,
+      currency: ledgerStats?.currency ?? "GHS",
+      financials_visible: financialsVisible,
+      order_value: financialsVisible ? (ledgerStats?.order_value ?? orderValue.toFixed(2)) : null,
+      paid_amount: financialsVisible ? (ledgerStats?.paid_amount ?? paidValue.toFixed(2)) : null,
+      outstanding_amount: financialsVisible
+        ? (ledgerStats?.outstanding_amount ?? Math.max(0, orderValue - paidValue).toFixed(2))
+        : null,
+    };
+  }, [orders, financialsVisible, ledgerStats]);
 
   // Real-time status updates for authorised staff. Duplicate or out-of-order
-  // events are ignored by event id; a periodic silent refresh reconciles any
-  // missed event after a disconnect.
+  // events are ignored by event id, and each one patches the single cached row
+  // so the table keeps its page, sort and scroll position.
   useEffect(() => {
     const channel = echo.private("orders.admin");
     const handler = (payload: StatusEventPayload) => {
       if (!payload?.order_id || seenEvents.current.has(payload.event_id)) return;
       seenEvents.current.add(payload.event_id);
-      setOrders((current) => current.map((order) => (
-        order.id === payload.order_id
-          ? { ...order, status: payload.new_status, updated_at: payload.timestamp }
-          : order
-      )));
+      merge(payload.order_id, { status: payload.new_status, updated_at: payload.timestamp });
       setLastEvent(`${payload.actor.name || "Staff"} updated ${payload.order_number} to ${payload.new_status.replace(/_/g, " ")}`);
-      refreshStats();
     };
     channel.listen(".order.status.updated", handler);
-
-    const interval = window.setInterval(() => void load(true), 60_000);
-    const onFocus = () => void load(true);
-    window.addEventListener("focus", onFocus);
 
     return () => {
       channel.stopListening(".order.status.updated", handler);
       echo.leave("orders.admin");
-      window.clearInterval(interval);
-      window.removeEventListener("focus", onFocus);
     };
-  }, [load, refreshStats]);
+  }, [merge]);
 
   const updateStatus = async (orderId: number, status: string) => {
     try {
       const res = await api.patch<{ data: OrderRecord }>(`/admin/orders/${orderId}/status`, { status });
-      setOrders((current) => current.map((order) => (order.id === orderId ? { ...order, ...res.data.data } : order)));
+      merge(orderId, res.data.data);
       setError("");
-      refreshStats();
     } catch (err: unknown) {
       const message = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(message || "That status change could not be applied.");
     }
   };
 
-  const statCards = stats
-    ? [
-        { label: "Total Orders", value: String(stats.total_orders) },
-        { label: "Pending", value: String(stats.by_status.pending ?? 0) },
-        { label: "Confirmed", value: String(stats.by_status.confirmed ?? 0) },
-        { label: "Preparing", value: String(stats.by_status.preparing ?? 0) },
-        { label: "Ready", value: String(stats.by_status.ready ?? 0) },
-        { label: "Completed", value: String(stats.by_status.completed ?? 0) },
-        { label: "Cancelled", value: String(stats.by_status.cancelled ?? 0) },
-      ]
-    : [];
+  const statCards = [
+    { label: "Total Orders", value: String(stats.total_orders) },
+    { label: "Pending", value: String(stats.by_status.pending ?? 0) },
+    { label: "Confirmed", value: String(stats.by_status.confirmed ?? 0) },
+    { label: "Preparing", value: String(stats.by_status.preparing ?? 0) },
+    { label: "Ready", value: String(stats.by_status.ready ?? 0) },
+    { label: "Completed", value: String(stats.by_status.completed ?? 0) },
+    { label: "Cancelled", value: String(stats.by_status.cancelled ?? 0) },
+  ];
 
   const columns: DataTableColumn<OrderRecord>[] = [
     {
@@ -223,7 +225,6 @@ export function OrderQueueWorkspace({
       },
     },
     {
-      // The key is the API's own sort key, so the header sends `sort=created_at`.
       key: "created_at",
       label: "Placed",
       hideBelow: "md",
@@ -263,19 +264,19 @@ export function OrderQueueWorkspace({
         title={title}
         subtitle={subtitle}
         actions={
-          <button type="button" onClick={() => void load()} className={buttonSecondary}>
+          <button type="button" onClick={() => void refresh()} className={buttonSecondary}>
             <RefreshCw className="h-4 w-4" /> Refresh
           </button>
         }
       />
 
-      {error && (
+      {loadFailure && (
         <div role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-sm text-rose-700 dark:text-rose-300">
-          {error}
+          {loadFailure}
         </div>
       )}
 
-      {stats && (
+      {!loading && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
             {statCards.map((card) => (
@@ -312,7 +313,7 @@ export function OrderQueueWorkspace({
 
       <DataTable
         columns={columns}
-        rows={orders}
+        rows={visibleOrders}
         rowKey={(order) => order.id}
         caption={`${title} order queue`}
         loading={loading}
@@ -325,7 +326,7 @@ export function OrderQueueWorkspace({
                 <button
                   key={s}
                   type="button"
-                  onClick={() => { setStatusFilter(s); setPage(1); }}
+                  onClick={() => setStatusFilter(s)}
                   className={`shrink-0 rounded-full border px-3.5 py-2 text-xs font-bold uppercase tracking-wider transition-all ${
                     statusFilter === s
                       ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)] shadow-sm"
@@ -341,24 +342,13 @@ export function OrderQueueWorkspace({
               <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" />
               <input
                 value={search}
-                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+                onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search reference, guest or phone"
                 className="min-h-[38px] w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-input-background)] py-1.5 pl-8 pr-3 text-xs font-semibold text-[var(--color-text)] sm:w-64"
               />
             </label>
           </div>
         }
-        server={{
-          page,
-          pageCount: Math.max(1, meta?.last_page ?? 1),
-          total: meta?.total ?? orders.length,
-          pageSize,
-          sort,
-          onPage: setPage,
-          onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-          onSort: (next) => { setSort(next); setPage(1); },
-          busy: loading,
-        }}
       />
     </div>
   );

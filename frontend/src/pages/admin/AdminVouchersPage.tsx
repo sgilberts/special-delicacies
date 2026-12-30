@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertCircle, Plus, Receipt, RefreshCw, Ticket, X } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
@@ -7,12 +7,11 @@ import type { VoucherRedemptionRow, VoucherRow } from "@/types/crm";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { useRestaurantName } from "@/hooks/useRestaurantName";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { useCollection } from "@/hooks/useCollection";
 
-interface VoucherResponse {
-  data: VoucherRow[];
-  meta: { current_page: number; last_page: number; total: number };
-  policy: { apply_to_order_total: boolean; message: string };
+interface VoucherPolicy {
+  apply_to_order_total: boolean;
+  message: string;
 }
 
 const EMPTY_FORM = {
@@ -42,12 +41,10 @@ export default function AdminVouchersPage() {
   const canView = can(permissions, roles, CRM_PERMISSIONS.marketingView) || can(permissions, roles, CRM_PERMISSIONS.vouchers);
   const canManage = can(permissions, roles, CRM_PERMISSIONS.vouchers);
 
-  const [rows, setRows] = useState<VoucherRow[]>([]);
-  const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 });
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
-  const [policy, setPolicy] = useState<{ apply_to_order_total: boolean; message: string } | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "error">("loading");
+  // The whole voucher register is read once into the browser cache; paging and
+  // sorting then run in the browser and never re-read the list.
+  const { rows: vouchers, loading, error: loadError, add, merge, refresh } = useCollection<VoucherRow>("/admin/vouchers");
+  const [policy, setPolicy] = useState<VoucherPolicy | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [showForm, setShowForm] = useState(false);
@@ -62,33 +59,22 @@ export default function AdminVouchersPage() {
     document.title = `Vouchers | ${restaurantName} Admin`;
   }, [restaurantName]);
 
-  const load = useCallback(async () => {
+  // The register's policy note arrives in the list envelope, which the cache
+  // does not keep. It is read once, with a single row, and never on paging.
+  useEffect(() => {
     if (!canView) return;
-    setState("loading");
-    setError("");
-    try {
-      const response = await api.get<VoucherResponse>("/admin/vouchers", {
-        params: { page, per_page: pageSize },
-      });
-      setRows(response.data.data);
-      setMeta(response.data.meta);
-      setPolicy(response.data.policy);
-      setState("ready");
-    } catch (cause) {
-      const failure = cause as { response?: { status?: number } };
-      setState("error");
-      setError(failure.response?.status === 403 ? "You do not have permission to view vouchers." : "Vouchers could not be loaded.");
-    }
-  }, [canView, page, pageSize]);
-
-  useEffect(() => { void load(); }, [load]);
+    api
+      .get<{ policy?: VoucherPolicy }>("/admin/vouchers", { params: { per_page: 1 } })
+      .then((response) => setPolicy(response.data.policy ?? null))
+      .catch(() => undefined);
+  }, [canView]);
 
   const create = async () => {
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      await api.post("/admin/vouchers", {
+      const response = await api.post<{ data?: VoucherRow }>("/admin/vouchers", {
         code: form.code,
         name: form.name || form.code,
         discount_value: Number(form.discount_value),
@@ -99,10 +85,11 @@ export default function AdminVouchersPage() {
         ...(form.ends_at !== "" ? { ends_at: form.ends_at } : {}),
         is_active: form.is_active,
       });
+      const created = response.data.data;
+      if (created) add(created);
       setMessage("Voucher created. It does not change any order total.");
       setShowForm(false);
       setForm({ ...EMPTY_FORM });
-      await load();
     } catch (cause) {
       const failure = cause as { response?: { status?: number; data?: { message?: string; errors?: Record<string, string[]> } } };
       const firstError = failure.response?.data?.errors ? Object.values(failure.response.data.errors)[0]?.[0] : undefined;
@@ -118,10 +105,12 @@ export default function AdminVouchersPage() {
     setError("");
     try {
       await api.post(`/admin/vouchers/${issueFor.id}/issue`, { customer_id: Number(customerId) });
+      // Issuing records one issuance and answers with no record, so the cached
+      // row is patched in place instead of re-reading the register.
+      merge(issueFor.id, { issued_count: (issueFor.issued_count ?? 0) + 1 });
       setMessage(`Voucher ${issueFor.code} issued.`);
       setIssueFor(null);
       setCustomerId("");
-      await load();
     } catch (cause) {
       const failure = cause as { response?: { data?: { message?: string; errors?: Record<string, string[]> } } };
       setError(failure.response?.data?.errors?.customer_id?.[0] ?? failure.response?.data?.message ?? "The voucher could not be issued.");
@@ -153,17 +142,14 @@ export default function AdminVouchersPage() {
     }
   };
 
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
-  };
-
-  // The API paginates the register, so no header claims a sort it cannot do.
+  // Every header sorts the cached register in the browser; no request is sent.
   const columns: DataTableColumn<VoucherRow>[] = [
     {
       key: "code",
       label: "Voucher",
       cardTitle: true,
+      sortValue: (voucher) => voucher.code,
+      sortType: "reference",
       render: (voucher) => (
         <>
           <p className="font-mono text-sm font-semibold text-[var(--color-text)]">{voucher.code}</p>
@@ -174,6 +160,8 @@ export default function AdminVouchersPage() {
     {
       key: "value",
       label: "Value",
+      sortValue: (voucher) => voucher.discount_value,
+      sortType: "currency",
       render: (voucher) => (
         <span className="text-xs text-[var(--color-text)]">{formatMoney(voucher.currency, voucher.discount_value)} fixed</span>
       ),
@@ -182,6 +170,8 @@ export default function AdminVouchersPage() {
       key: "limits",
       label: "Limits",
       hideBelow: "md",
+      sortValue: (voucher) => voucher.usage_limit_total,
+      sortType: "number",
       render: (voucher) => (
         <span className="text-xs text-[var(--color-text-secondary)]">
           {voucher.usage_limit_total ?? "—"} total · {voucher.usage_limit_per_customer ?? "—"} per customer
@@ -191,6 +181,8 @@ export default function AdminVouchersPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (voucher) => (voucher.is_active ? "Active" : "Inactive"),
+      sortType: "status",
       render: (voucher) => (
         <span className="text-xs font-semibold text-[var(--color-text)]">{voucher.is_active ? "Active" : "Inactive"}</span>
       ),
@@ -198,6 +190,8 @@ export default function AdminVouchersPage() {
     {
       key: "used",
       label: "Used",
+      sortValue: (voucher) => voucher.redeemed_count,
+      sortType: "number",
       render: (voucher) => (
         <span className="text-xs text-[var(--color-text-secondary)]">
           {voucher.redeemed_count} / {voucher.issued_count} issued
@@ -266,7 +260,7 @@ export default function AdminVouchersPage() {
       </header>
 
       {message && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{message}</p>}
-      {error && <p role="alert" className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200"><AlertCircle size={16} /> {error}</p>}
+      {(error || loadError) && <p role="alert" className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200"><AlertCircle size={16} /> {error || loadError}</p>}
 
       {showForm && canManage && (
         <section className="grid grid-cols-1 gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -307,27 +301,16 @@ export default function AdminVouchersPage() {
 
       <DataTable
         columns={columns}
-        rows={rows}
+        rows={vouchers}
         rowKey={(voucher) => voucher.id}
         caption={`${restaurantName} voucher register`}
-        loading={state === "loading"}
+        loading={loading}
         emptyLabel={`No ${restaurantName} vouchers yet. Create a voucher and issue it to a named customer.`}
-        server={{
-          page,
-          pageCount: meta.last_page,
-          total: meta.total,
-          pageSize,
-          sort: null,
-          onPage: setPage,
-          onPageSizeChange: handlePageSizeChange,
-          onSort: () => undefined,
-          busy: state === "loading",
-        }}
         footer={
           <div className="flex items-center justify-between text-xs text-[var(--color-text-secondary)]">
-            <p>{meta.total} voucher(s) · totals are never discounted by a voucher</p>
+            <p>{vouchers.length} voucher(s) · totals are never discounted by a voucher</p>
             <Tooltip label="Refresh the voucher register">
-              <button type="button" onClick={() => void load()} aria-label="Refresh the voucher register" className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]">
+              <button type="button" onClick={() => void refresh()} aria-label="Refresh the voucher register" className="text-[var(--color-text-secondary)] hover:text-[var(--color-text)]">
                 <RefreshCw size={14} />
               </button>
             </Tooltip>

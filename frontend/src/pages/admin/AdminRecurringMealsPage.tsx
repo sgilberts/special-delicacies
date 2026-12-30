@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { CheckCircle2, Loader2, RefreshCw, Search, Zap } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
+import { useCollection } from "@/hooks/useCollection";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -28,7 +28,6 @@ import {
   plansApi,
   type ContractPlan,
   type OccurrenceRow,
-  type PageMeta,
 } from "@/lib/contracts";
 
 type TabKey = "occurrences" | "plans";
@@ -48,77 +47,82 @@ export default function AdminRecurringMealsPage() {
 
   const [tab, setTab] = useState<TabKey>("occurrences");
 
+  // Both registers are read once into the browser cache. The date window, the
+  // status filter, the search box, paging and sorting all run in the browser,
+  // so neither table re-reads its register from the database.
+  const {
+    rows: occurrences,
+    loading: occurrencesLoading,
+    error: occurrencesError,
+    merge: mergeOccurrence,
+    refresh: refreshOccurrences,
+  } = useCollection<OccurrenceRow>("/admin/recurring-occurrences");
+  const {
+    rows: plans,
+    loading: plansLoading,
+    error: plansError,
+    merge: mergePlan,
+    refresh: refreshPlans,
+  } = useCollection<ContractPlan>("/admin/recurring-plans");
+
   // Occurrences workspace
-  const [occurrences, setOccurrences] = useState<OccurrenceRow[]>([]);
-  const [meta, setMeta] = useState<PageMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
   const [from, setFrom] = useState(isoDate(0));
   const [to, setTo] = useState(isoDate(13));
   const [confirmation, setConfirmation] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [confirmTarget, setConfirmTarget] = useState<{ occurrence: OccurrenceRow; quantity: string; reason: string; allowLate: boolean } | null>(null);
   const [bulkDate, setBulkDate] = useState(isoDate(0));
 
   // Plans register
-  const [plans, setPlans] = useState<ContractPlan[]>([]);
-  const [planMeta, setPlanMeta] = useState<PageMeta | null>(null);
-  const [planPage, setPlanPage] = useState(1);
-  const [planPageSize, setPlanPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [planStatus, setPlanStatus] = useState("");
   const [generateTarget, setGenerateTarget] = useState<{ plan: ContractPlan; from: string; to: string } | null>(null);
 
-  const loadOccurrences = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await occurrencesApi.list({
-        page,
-        from: from || undefined,
-        to: to || undefined,
-        confirmation_status: confirmation || undefined,
-        search: search || undefined,
-        per_page: pageSize,
-      });
-      setOccurrences(response.data.data ?? []);
-      setMeta(response.data.meta ?? null);
-    } catch (caught) {
-      setError(apiMessage(caught, "Scheduled occurrences could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, from, to, confirmation, search]);
+  const loading = tab === "occurrences" ? occurrencesLoading : plansLoading;
+  const error = tab === "occurrences" ? occurrencesError : plansError;
 
-  const loadPlans = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await plansApi.list({ page: planPage, status: planStatus || undefined, search: search || undefined, per_page: planPageSize });
-      setPlans(response.data.data ?? []);
-      setPlanMeta(response.data.meta ?? null);
-    } catch (caught) {
-      setError(apiMessage(caught, "Recurring plans could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }, [planPage, planPageSize, planStatus, search]);
+  // The window, the confirmation filter and the search box are applied to the
+  // cached rows, matching the fields the API searched: reference, meal, menu.
+  const visibleOccurrences = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return occurrences.filter((occurrence) => {
+      const serviceDate = occurrence.service_date ?? "";
+      if (from && serviceDate < from) return false;
+      if (to && serviceDate > to) return false;
+      if (confirmation && occurrence.confirmation_status !== confirmation) return false;
+      if (!term) return true;
+      return [occurrence.reference, occurrence.menu_name, occurrence.meal_type]
+        .some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [occurrences, from, to, confirmation, search]);
 
-  useEffect(() => {
-    if (tab === "occurrences") void loadOccurrences();
-    else void loadPlans();
-  }, [tab, loadOccurrences, loadPlans]);
+  // The plan search matches reference, name, menu and meal, as the API did.
+  const visiblePlans = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return plans.filter((plan) => {
+      if (planStatus && plan.status !== planStatus) return false;
+      if (!term) return true;
+      return [plan.reference, plan.name, plan.menu_name, plan.meal_type]
+        .some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [plans, planStatus, search]);
 
-  async function act(action: string, call: () => Promise<unknown>, message: string) {
+  /** The presented row an action answers with, when the envelope carries one. */
+  function payloadOf<T>(response: unknown): T | undefined {
+    return (response as { data?: { data?: T } } | null)?.data?.data;
+  }
+
+  async function act(
+    action: string,
+    call: () => Promise<unknown>,
+    message: string,
+    apply?: (response: unknown) => void,
+  ) {
     setBusy(action);
-    setError("");
     try {
-      await call();
+      const response = await call();
+      apply?.(response);
       success(message);
-      if (tab === "occurrences") await loadOccurrences();
-      else await loadPlans();
     } catch (caught) {
       toastError(apiMessage(caught, "That action could not be completed."));
     } finally {
@@ -126,23 +130,29 @@ export default function AdminRecurringMealsPage() {
     }
   }
 
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
+  // One saved occurrence or plan patches its own row in place.
+  const mergeSavedOccurrence = (response: unknown) => {
+    const saved = payloadOf<OccurrenceRow>(response);
+    if (saved) mergeOccurrence(saved.id, saved);
+  };
+  const mergeSavedPlan = (response: unknown) => {
+    const saved = payloadOf<ContractPlan>(response);
+    if (saved) mergePlan(saved.id, saved);
   };
 
-  const handlePlanPageSizeChange = (size: PageSizeOption) => {
-    setPlanPageSize(size);
-    setPlanPage(1);
+  // Generation answers with counts only, so the occurrence register is re-read
+  // once after the staff member explicitly generates.
+  const afterGeneration = () => {
+    void refreshOccurrences();
   };
 
-  // Both registers are paginated by the API, which takes no sort parameter, so
-  // the shared tables keep the server pager and offer no sortable headers.
   const occurrenceColumns: DataTableColumn<OccurrenceRow>[] = [
     {
       key: "service_date",
       label: "Date",
       cardTitle: true,
+      sortValue: (occurrence) => occurrence.service_date,
+      sortType: "date",
       render: (occurrence) => (
         <>
           <div className="font-semibold text-[var(--color-text)]">{formatDate(occurrence.service_date)}</div>
@@ -153,6 +163,8 @@ export default function AdminRecurringMealsPage() {
     {
       key: "contract",
       label: "Contract / plan",
+      sortValue: (occurrence) => occurrence.contract?.reference ?? "",
+      sortType: "reference",
       render: (occurrence) => (
         <>
           <div>{occurrence.contract?.reference ?? "—"}</div>
@@ -163,6 +175,8 @@ export default function AdminRecurringMealsPage() {
     {
       key: "meal",
       label: "Meal",
+      sortValue: (occurrence) => occurrence.meal_type,
+      sortType: "text",
       render: (occurrence) => (
         <>
           {humanize(occurrence.meal_type)}
@@ -174,23 +188,31 @@ export default function AdminRecurringMealsPage() {
       key: "location",
       label: "Location",
       hideBelow: "lg",
+      sortValue: (occurrence) => occurrence.location,
+      sortType: "text",
       render: (occurrence) => occurrence.location ?? "—",
     },
     {
       key: "planned",
       label: "Planned",
       align: "right",
+      sortValue: (occurrence) => occurrence.planned_quantity,
+      sortType: "number",
       render: (occurrence) => <span className="tabular-nums">{occurrence.planned_quantity}</span>,
     },
     {
       key: "confirmed",
       label: "Confirmed",
       align: "right",
+      sortValue: (occurrence) => occurrence.confirmed_quantity,
+      sortType: "number",
       render: (occurrence) => <span className="tabular-nums">{occurrence.confirmed_quantity ?? "—"}</span>,
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (occurrence) => occurrence.confirmation_status,
+      sortType: "status",
       render: (occurrence) => (
         <>
           <StatusPill
@@ -207,6 +229,8 @@ export default function AdminRecurringMealsPage() {
       key: "order",
       label: "Order",
       hideBelow: "md",
+      sortValue: (occurrence) => occurrence.order?.order_number ?? "",
+      sortType: "reference",
       render: (occurrence) => occurrence.order?.order_number ?? "—",
     },
     {
@@ -237,7 +261,7 @@ export default function AdminRecurringMealsPage() {
                 type="button"
                 className={buttonSecondary}
                 disabled={busy === `order-${occurrence.id}`}
-                onClick={() => void act(`order-${occurrence.id}`, () => occurrencesApi.generateOrder(occurrence.id), "Order generated.")}
+                onClick={() => void act(`order-${occurrence.id}`, () => occurrencesApi.generateOrder(occurrence.id), "Order generated.", mergeSavedOccurrence)}
               >
                 {busy === `order-${occurrence.id}` ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Zap className="mr-1 h-4 w-4" />}
                 Order
@@ -254,6 +278,8 @@ export default function AdminRecurringMealsPage() {
       key: "plan",
       label: "Plan",
       cardTitle: true,
+      sortValue: (plan) => plan.name,
+      sortType: "text",
       render: (plan) => (
         <>
           <div className="font-semibold text-[var(--color-text)]">{plan.name}</div>
@@ -266,11 +292,15 @@ export default function AdminRecurringMealsPage() {
     {
       key: "contract",
       label: "Contract",
+      sortValue: (plan) => plan.contract?.reference ?? "",
+      sortType: "reference",
       render: (plan) => plan.contract?.reference ?? "—",
     },
     {
       key: "meal",
       label: "Meal",
+      sortValue: (plan) => plan.meal_type,
+      sortType: "text",
       render: (plan) => (
         <>
           {humanize(plan.meal_type)}
@@ -282,23 +312,31 @@ export default function AdminRecurringMealsPage() {
       key: "price",
       label: "Price",
       align: "right",
+      sortValue: (plan) => plan.unit_price,
+      sortType: "currency",
       render: (plan) => <span className="tabular-nums">{Number(plan.unit_price).toFixed(2)}</span>,
     },
     {
       key: "quantity",
       label: "Quantity",
       align: "right",
+      sortValue: (plan) => plan.default_quantity,
+      sortType: "number",
       render: (plan) => <span className="tabular-nums">{plan.default_quantity}</span>,
     },
     {
       key: "schedule",
       label: "Schedule",
       hideBelow: "md",
+      sortValue: (plan) => plan.frequency,
+      sortType: "text",
       render: (plan) => humanize(plan.frequency),
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (plan) => plan.status,
+      sortType: "status",
       render: (plan) => <StatusPill label={humanize(plan.status)} tone={statusTone(plan.status)} />,
     },
     {
@@ -309,13 +347,13 @@ export default function AdminRecurringMealsPage() {
         <div className="flex flex-wrap gap-1">
           {canManage && plan.status === "draft" && (
             <Tooltip label={`Activate ${plan.reference}`}>
-              <button type="button" className={buttonSecondary} onClick={() => void act(`activate-${plan.id}`, () => plansApi.activate(plan.id), "Plan activated.")}>Activate</button>
+              <button type="button" className={buttonSecondary} onClick={() => void act(`activate-${plan.id}`, () => plansApi.activate(plan.id), "Plan activated.", mergeSavedPlan)}>Activate</button>
             </Tooltip>
           )}
           {canManage && plan.status === "active" && (
             <>
               <Tooltip label={`Pause ${plan.reference}`}>
-                <button type="button" className={buttonSecondary} onClick={() => void act(`pause-${plan.id}`, () => plansApi.pause(plan.id), "Plan paused.")}>Pause</button>
+                <button type="button" className={buttonSecondary} onClick={() => void act(`pause-${plan.id}`, () => plansApi.pause(plan.id), "Plan paused.", mergeSavedPlan)}>Pause</button>
               </Tooltip>
               {canGenerate && (
                 <Tooltip label={`Generate occurrences for ${plan.reference}`}>
@@ -326,7 +364,7 @@ export default function AdminRecurringMealsPage() {
           )}
           {canManage && plan.status === "paused" && (
             <Tooltip label={`Resume ${plan.reference}`}>
-              <button type="button" className={buttonSecondary} onClick={() => void act(`resume-${plan.id}`, () => plansApi.resume(plan.id), "Plan resumed.")}>Resume</button>
+              <button type="button" className={buttonSecondary} onClick={() => void act(`resume-${plan.id}`, () => plansApi.resume(plan.id), "Plan resumed.", mergeSavedPlan)}>Resume</button>
             </Tooltip>
           )}
         </div>
@@ -341,7 +379,7 @@ export default function AdminRecurringMealsPage() {
         subtitle="Scheduled service occurrences, quantity confirmation and fulfilment order generation."
         actions={
           <Tooltip label="Reload this recurring meals register">
-            <button type="button" className={buttonSecondary} onClick={() => (tab === "occurrences" ? void loadOccurrences() : void loadPlans())} disabled={loading}>
+            <button type="button" className={buttonSecondary} onClick={() => (tab === "occurrences" ? void refreshOccurrences() : void refreshPlans())} disabled={loading}>
               <RefreshCw className="mr-1 h-4 w-4" /> Refresh
             </button>
           </Tooltip>
@@ -360,7 +398,7 @@ export default function AdminRecurringMealsPage() {
       <Tabs
         tabs={[{ key: "occurrences", label: "Service occurrences" }, { key: "plans", label: "Recurring plans" }]}
         active={tab}
-        onChange={(key) => { setTab(key); setPage(1); setPlanPage(1); }}
+        onChange={(key) => setTab(key)}
       />
 
       {tab === "occurrences" && (
@@ -370,17 +408,17 @@ export default function AdminRecurringMealsPage() {
               <Field label="Search">
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-text-secondary)]" />
-                  <input className={`${inputClass} pl-9`} placeholder="Reference, meal or menu" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+                  <input className={`${inputClass} pl-9`} placeholder="Reference, meal or menu" value={search} onChange={(event) => setSearch(event.target.value)} />
                 </div>
               </Field>
               <Field label="From">
-                <input className={inputClass} type="date" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1); }} />
+                <input className={inputClass} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
               </Field>
               <Field label="To">
-                <input className={inputClass} type="date" value={to} onChange={(event) => { setTo(event.target.value); setPage(1); }} />
+                <input className={inputClass} type="date" value={to} onChange={(event) => setTo(event.target.value)} />
               </Field>
               <Field label="Confirmation">
-                <select className={inputClass} value={confirmation} onChange={(event) => { setConfirmation(event.target.value); setPage(1); }}>
+                <select className={inputClass} value={confirmation} onChange={(event) => setConfirmation(event.target.value)}>
                   <option value="">All</option>
                   <option value="pending">Pending</option>
                   <option value="confirmed">Confirmed</option>
@@ -396,7 +434,7 @@ export default function AdminRecurringMealsPage() {
                   type="button"
                   className={buttonPrimary}
                   disabled={busy === "bulk"}
-                  onClick={() => void act("bulk", () => occurrencesApi.generateForDate({ service_date: bulkDate }), "Order generation requested for that date.")}
+                  onClick={() => void act("bulk", () => occurrencesApi.generateForDate({ service_date: bulkDate }), "Order generation requested for that date.", afterGeneration)}
                 >
                   {busy === "bulk" ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Zap className="mr-1 h-4 w-4" />}
                   Generate confirmed orders
@@ -412,22 +450,11 @@ export default function AdminRecurringMealsPage() {
             <Panel>
               <DataTable
                 columns={occurrenceColumns}
-                rows={occurrences}
+                rows={visibleOccurrences}
                 rowKey={(occurrence) => occurrence.id}
                 caption="Scheduled service occurrences"
-                loading={loading}
+                loading={occurrencesLoading}
                 emptyLabel="No service occurrence in this window. Generate occurrences from an active plan."
-                server={{
-                  page,
-                  pageCount: meta?.last_page ?? 1,
-                  total: meta?.total ?? 0,
-                  pageSize,
-                  sort: null,
-                  onPage: setPage,
-                  onPageSizeChange: handlePageSizeChange,
-                  onSort: () => undefined,
-                  busy: loading,
-                }}
               />
             </Panel>
           )}
@@ -439,10 +466,10 @@ export default function AdminRecurringMealsPage() {
           <Panel>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <Field label="Search">
-                <input className={inputClass} placeholder="Reference, name or menu" value={search} onChange={(event) => { setSearch(event.target.value); setPlanPage(1); }} />
+                <input className={inputClass} placeholder="Reference, name or menu" value={search} onChange={(event) => setSearch(event.target.value)} />
               </Field>
               <Field label="Status">
-                <select className={inputClass} value={planStatus} onChange={(event) => { setPlanStatus(event.target.value); setPlanPage(1); }}>
+                <select className={inputClass} value={planStatus} onChange={(event) => setPlanStatus(event.target.value)}>
                   <option value="">All statuses</option>
                   {["draft", "active", "paused", "completed", "suspended", "terminated"].map((value) => (
                     <option key={value} value={value}>{humanize(value)}</option>
@@ -458,22 +485,11 @@ export default function AdminRecurringMealsPage() {
             <Panel>
               <DataTable
                 columns={planColumns}
-                rows={plans}
+                rows={visiblePlans}
                 rowKey={(plan) => plan.id}
                 caption="Recurring plans"
-                loading={loading}
+                loading={plansLoading}
                 emptyLabel="No recurring plan matches these filters. Plans are created inside a contract."
-                server={{
-                  page: planPage,
-                  pageCount: planMeta?.last_page ?? 1,
-                  total: planMeta?.total ?? 0,
-                  pageSize: planPageSize,
-                  sort: null,
-                  onPage: setPlanPage,
-                  onPageSizeChange: handlePlanPageSizeChange,
-                  onSort: () => undefined,
-                  busy: loading,
-                }}
               />
             </Panel>
           )}
@@ -513,7 +529,7 @@ export default function AdminRecurringMealsPage() {
                   confirmed_quantity: Number(target.quantity),
                   reason: target.reason || null,
                   allow_late: target.allowLate,
-                }), "Quantity confirmed.");
+                }), "Quantity confirmed.", mergeSavedOccurrence);
               }}
             >
               {busy === "confirm" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Confirm quantity
@@ -542,7 +558,7 @@ export default function AdminRecurringMealsPage() {
               onClick={() => {
                 const target = generateTarget;
                 setGenerateTarget(null);
-                void act("generate", () => plansApi.generate(target.plan.id, { from: target.from, to: target.to }), "Occurrences generated.");
+                void act("generate", () => plansApi.generate(target.plan.id, { from: target.from, to: target.to }), "Occurrences generated.", afterGeneration);
               }}
             >
               {busy === "generate" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />} Generate

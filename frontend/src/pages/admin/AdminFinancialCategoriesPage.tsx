@@ -1,12 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useMemo, useState } from "react";
 import { Loader2, Pencil, Plus, Power, RefreshCw } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { useToast } from "@/components/ui/useToast";
 import { useConfirm } from "@/components/ui/ConfirmDialog";
+import { useCollection } from "@/hooks/useCollection";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Field,
@@ -21,7 +22,7 @@ import {
   formatDate,
   inputClass,
 } from "@/components/finance/FinanceUi";
-import { financeApi, type FinancialCategory, type FinanceMeta } from "@/lib/finance";
+import { financeApi, type FinancialCategory } from "@/lib/finance";
 
 type CategoryType = "income" | "expense";
 
@@ -43,14 +44,16 @@ export default function AdminFinancialCategoriesPage() {
   const canManageExpense = hasAnyPermission(permissions, ["financials.categories.expense.manage"], user?.roles);
 
   const [type, setType] = useState<CategoryType>("income");
-  const [rows, setRows] = useState<FinancialCategory[]>([]);
-  const [meta, setMeta] = useState<FinanceMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
+  // Income and expense are two separate registers: the category type is a fixed
+  // filter of the page, so it is part of the cache key. Each register is read
+  // once into the browser cache and then paged, sorted, searched and filtered
+  // in the browser.
+  const { rows: categories, loading, error, merge, add, refresh } = useCollection<FinancialCategory>(
+    "/admin/financials/categories",
+    { type },
+  );
   const [search, setSearch] = useState("");
   const [activeFilter, setActiveFilter] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const [editing, setEditing] = useState<FinancialCategory | null>(null);
@@ -60,23 +63,17 @@ export default function AdminFinancialCategoriesPage() {
 
   const canManage = type === "income" ? canManageIncome : canManageExpense;
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const response = await financeApi.categories.list({ type, page, search: search || undefined, active: activeFilter || undefined, per_page: pageSize });
-      setRows(response.data.data ?? []);
-      setMeta(response.data.meta ?? null);
-    } catch (caught) {
-      setError(apiMessage(caught, "Categories could not be loaded."));
-    } finally {
-      setLoading(false);
-    }
-  }, [type, page, search, activeFilter, pageSize]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // The same fields the endpoint searched, matched against the cached rows.
+  const visibleCategories = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return categories.filter((category) => {
+      if (activeFilter === "true" && !category.is_active) return false;
+      if (activeFilter === "false" && category.is_active) return false;
+      if (!term) return true;
+      return [category.code, category.name, category.description]
+        .some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [categories, search, activeFilter]);
 
   function openCreate() {
     setEditing(null);
@@ -98,14 +95,19 @@ export default function AdminFinancialCategoriesPage() {
     try {
       const payload = { code: form.code, name: form.name, description: form.description || null };
       if (editing) {
-        await financeApi.categories.update(editing.id, payload);
+        const response = await financeApi.categories.update(editing.id, payload);
+        const saved = response.data?.data as FinancialCategory | undefined;
+        if (saved) merge(saved.id, saved);
+        else void refresh();
         success("Category updated.");
       } else {
-        await financeApi.categories.create({ ...payload, category_type: type });
+        const response = await financeApi.categories.create({ ...payload, category_type: type });
+        const created = response.data?.data as FinancialCategory | undefined;
+        if (created) add(created);
+        else void refresh();
         success("Category created.");
       }
       setShowForm(false);
-      await load();
     } catch (caught) {
       setFormError(apiMessage(caught, "The category could not be saved."));
     } finally {
@@ -126,37 +128,46 @@ export default function AdminFinancialCategoriesPage() {
     if (!confirmed) return;
 
     try {
-      await financeApi.categories.setActive(category.id, { is_active: next, reason: next ? "Reactivated" : "No longer offered" });
+      const response = await financeApi.categories.setActive(category.id, { is_active: next, reason: next ? "Reactivated" : "No longer offered" });
+      const saved = response.data?.data as FinancialCategory | undefined;
+      if (saved) merge(saved.id, saved);
+      else merge(category.id, { is_active: next });
       success(next ? "Category activated." : "Category deactivated.");
-      await load();
     } catch (caught) {
       toastError(apiMessage(caught, "The category could not be updated."));
     }
   }
 
-  // The API paginates the register and takes no sort parameter, so no header
-  // claims a sort the endpoint cannot honour.
+  // Every row is already cached, so each column sorts locally from the row itself.
   const columns: DataTableColumn<FinancialCategory>[] = [
     {
       key: "code",
       label: "Code",
+      sortValue: (category) => category.code,
+      sortType: "reference",
       render: (category) => <span className="font-mono text-xs">{category.code}</span>,
     },
     {
       key: "name",
       label: "Name",
       cardTitle: true,
+      sortValue: (category) => category.name,
+      sortType: "text",
       render: (category) => category.name,
     },
     {
       key: "description",
       label: "Description",
       hideBelow: "md",
+      sortValue: (category) => category.description,
+      sortType: "text",
       render: (category) => category.description ?? "—",
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (category) => (category.is_active ? "Active" : "Inactive"),
+      sortType: "status",
       render: (category) => (
         <StatusPill label={category.is_active ? "Active" : "Inactive"} tone={category.is_active ? "success" : "neutral"} />
       ),
@@ -165,6 +176,8 @@ export default function AdminFinancialCategoriesPage() {
       key: "updated",
       label: "Updated",
       hideBelow: "sm",
+      sortValue: (category) => category.updated_at,
+      sortType: "date",
       render: (category) => formatDate(category.updated_at),
     },
     {
@@ -202,7 +215,7 @@ export default function AdminFinancialCategoriesPage() {
         subtitle="Owner-defined classifications. Deactivating a category preserves every historical classification."
         actions={
           <>
-            <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
+            <button type="button" className={buttonSecondary} onClick={() => void refresh()} disabled={loading}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh
             </button>
             {canManage && (
@@ -220,16 +233,13 @@ export default function AdminFinancialCategoriesPage() {
           { key: "expense", label: "Expense categories" },
         ]}
         active={type}
-        onChange={(next) => {
-          setType(next);
-          setPage(1);
-        }}
+        onChange={(next) => setType(next)}
       />
 
       <Panel>
         <DataTable
           columns={columns}
-          rows={rows}
+          rows={visibleCategories}
           rowKey={(category) => category.id}
           caption={`${type === "income" ? "Income" : "Expense"} categories`}
           loading={loading}
@@ -242,19 +252,13 @@ export default function AdminFinancialCategoriesPage() {
                 className={inputClass}
                 placeholder="Search code, name or description"
                 value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => setSearch(event.target.value)}
                 aria-label="Search categories"
               />
               <select
                 className={inputClass}
                 value={activeFilter}
-                onChange={(event) => {
-                  setActiveFilter(event.target.value);
-                  setPage(1);
-                }}
+                onChange={(event) => setActiveFilter(event.target.value)}
                 aria-label="Filter by status"
               >
                 <option value="">All statuses</option>
@@ -263,17 +267,6 @@ export default function AdminFinancialCategoriesPage() {
               </select>
             </div>
           }
-          server={{
-            page,
-            pageCount: meta?.last_page ?? 1,
-            total: meta?.total ?? rows.length,
-            pageSize,
-            sort: null,
-            onPage: setPage,
-            onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-            onSort: () => undefined,
-            busy: loading,
-          }}
         />
       </Panel>
 

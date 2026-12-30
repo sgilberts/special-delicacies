@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Download, Loader2, RefreshCw } from "lucide-react";
 import { useAuth } from "@/app/providers/useAuth";
 import { hasAnyPermission } from "@/lib/permissionAccess";
+import { useCollection } from "@/hooks/useCollection";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import {
   ErrorBanner,
   Figure,
@@ -20,9 +20,15 @@ import {
   formatMoney,
   inputClass,
 } from "@/components/finance/FinanceUi";
-import { financeApi, type FinanceMeta, type PayablesSummary, type SupplierInvoiceRow, type SupplierTotalRow } from "@/lib/finance";
+import { financeApi, type PayablesSummary, type SupplierInvoiceRow, type SupplierTotalRow } from "@/lib/finance";
 
 type View = "invoices" | "suppliers";
+
+/**
+ * A supplier total is one supplier in one currency, so it carries no single
+ * `id`. This register is read-only, so the cache only ever holds the rows.
+ */
+type CachedSupplierTotal = SupplierTotalRow & { id: number };
 
 export default function AdminPayablesPage() {
   const { user } = useAuth();
@@ -30,79 +36,105 @@ export default function AdminPayablesPage() {
   const canExport = hasAnyPermission(permissions, ["financials.reports.export"], user?.roles);
 
   const [summary, setSummary] = useState<PayablesSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState("");
   const [view, setView] = useState<View>("invoices");
-  const [invoices, setInvoices] = useState<SupplierInvoiceRow[]>([]);
-  const [suppliers, setSuppliers] = useState<SupplierTotalRow[]>([]);
-  const [meta, setMeta] = useState<FinanceMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
+  // Both registers are read once into the browser cache; paging, sorting and
+  // searching then happen in the browser, so switching tab, page, page size or
+  // search term never sends another list request.
+  const {
+    rows: invoices,
+    loading: invoicesLoading,
+    error: invoicesError,
+    refresh: refreshInvoices,
+  } = useCollection<SupplierInvoiceRow>("/admin/financials/payables");
+  const {
+    rows: suppliers,
+    loading: suppliersLoading,
+    error: suppliersError,
+    refresh: refreshSuppliers,
+  } = useCollection<CachedSupplierTotal>("/admin/financials/payables/suppliers");
+
+  const loadSummary = useCallback(async () => {
+    setSummaryLoading(true);
+    setSummaryError("");
     try {
-      const [summaryResponse, listResponse] = await Promise.all([
-        financeApi.payables.summary({}),
-        view === "invoices"
-          ? financeApi.payables.list({ page, per_page: pageSize, search: search || undefined })
-          : financeApi.payables.suppliers({ page, per_page: pageSize, search: search || undefined }),
-      ]);
-      setSummary(summaryResponse.data.data ?? null);
-      if (view === "invoices") {
-        setInvoices(listResponse.data.data ?? []);
-      } else {
-        setSuppliers(listResponse.data.data ?? []);
-      }
-      setMeta(listResponse.data.meta ?? null);
+      const response = await financeApi.payables.summary({});
+      setSummary(response.data.data ?? null);
     } catch (caught) {
-      setError(apiMessage(caught, "Supplier invoices could not be loaded."));
+      setSummaryError(apiMessage(caught, "The payables summary could not be loaded."));
     } finally {
-      setLoading(false);
+      setSummaryLoading(false);
     }
-  }, [view, page, pageSize, search]);
+  }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadSummary();
+  }, [loadSummary]);
 
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
+  const reload = () => {
+    void refreshInvoices();
+    void refreshSuppliers();
+    void loadSummary();
   };
 
-  // Both registers are paginated by the API, which takes no sort parameter, so
-  // the shared table keeps the server pager and offers no sortable headers.
+  const visibleInvoices = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return invoices;
+    return invoices.filter((invoice) =>
+      [invoice.reference, invoice.invoice_number, invoice.supplier]
+        .some((value) => (value ?? "").toLowerCase().includes(term)),
+    );
+  }, [invoices, search]);
+
+  const visibleSuppliers = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return suppliers;
+    return suppliers.filter((supplier) =>
+      [supplier.supplier, supplier.currency].some((value) => (value ?? "").toLowerCase().includes(term)),
+    );
+  }, [suppliers, search]);
+
   const invoiceColumns: DataTableColumn<SupplierInvoiceRow>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
+      sortValue: (invoice) => invoice.reference,
+      sortType: "reference",
       render: (invoice) => <span className="font-mono text-xs">{invoice.reference}</span>,
     },
     {
       key: "supplier",
       label: "Supplier",
+      sortValue: (invoice) => invoice.supplier,
+      sortType: "text",
       render: (invoice) => invoice.supplier,
     },
     {
       key: "invoice_number",
       label: "Supplier invoice",
       hideBelow: "md",
+      sortValue: (invoice) => invoice.invoice_number,
+      sortType: "text",
       render: (invoice) => invoice.invoice_number,
     },
     {
       key: "invoice_date",
       label: "Invoice date",
       hideBelow: "md",
+      sortValue: (invoice) => invoice.invoice_date ?? null,
+      sortType: "date",
       render: (invoice) => formatDate(invoice.invoice_date),
     },
     {
       key: "due_date",
       label: "Due",
       hideBelow: "lg",
+      sortValue: (invoice) => invoice.due_date ?? null,
+      sortType: "date",
       render: (invoice) => (
         <>
           {formatDate(invoice.due_date)}
@@ -114,6 +146,8 @@ export default function AdminPayablesPage() {
       key: "amount",
       label: "Recorded amount",
       align: "right",
+      sortValue: (invoice) => invoice.amount,
+      sortType: "currency",
       render: (invoice) => (
         <span className="font-semibold tabular-nums">{formatMoney(invoice.amount, invoice.currency)}</span>
       ),
@@ -122,6 +156,8 @@ export default function AdminPayablesPage() {
       key: "procurement",
       label: "Procurement",
       hideBelow: "xl",
+      sortValue: (invoice) => invoice.purchase_order_reference ?? null,
+      sortType: "reference",
       render: (invoice) => (
         <>
           {invoice.purchase_order_reference ?? "—"}
@@ -136,28 +172,36 @@ export default function AdminPayablesPage() {
     },
   ];
 
-  const supplierColumns: DataTableColumn<SupplierTotalRow>[] = [
+  const supplierColumns: DataTableColumn<CachedSupplierTotal>[] = [
     {
       key: "supplier",
       label: "Supplier",
       cardTitle: true,
+      sortValue: (supplier) => supplier.supplier,
+      sortType: "text",
       render: (supplier) => supplier.supplier,
     },
     {
       key: "currency",
       label: "Currency",
+      sortValue: (supplier) => supplier.currency,
+      sortType: "text",
       render: (supplier) => supplier.currency,
     },
     {
       key: "invoices",
       label: "Invoices",
       align: "right",
+      sortValue: (supplier) => supplier.invoice_count,
+      sortType: "number",
       render: (supplier) => <span className="tabular-nums">{supplier.invoice_count}</span>,
     },
     {
       key: "recorded_total",
       label: "Recorded total",
       align: "right",
+      sortValue: (supplier) => supplier.recorded_total,
+      sortType: "currency",
       render: (supplier) => (
         <span className="font-semibold tabular-nums">{formatMoney(supplier.recorded_total, supplier.currency)}</span>
       ),
@@ -166,6 +210,8 @@ export default function AdminPayablesPage() {
       key: "due_passed_total",
       label: "Past due date",
       align: "right",
+      sortValue: (supplier) => supplier.due_passed_total,
+      sortType: "currency",
       render: (supplier) => (
         <span className="tabular-nums">{formatMoney(supplier.due_passed_total, supplier.currency)}</span>
       ),
@@ -174,6 +220,8 @@ export default function AdminPayablesPage() {
       key: "latest_invoice",
       label: "Latest invoice",
       hideBelow: "md",
+      sortValue: (supplier) => supplier.latest_invoice_date ?? null,
+      sortType: "date",
       render: (supplier) => formatDate(supplier.latest_invoice_date),
     },
     {
@@ -183,6 +231,8 @@ export default function AdminPayablesPage() {
     },
   ];
 
+  const busy = summaryLoading || (view === "invoices" ? invoicesLoading : suppliersLoading);
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -191,8 +241,8 @@ export default function AdminPayablesPage() {
         actions={
           <>
             <Tooltip label="Reload these supplier invoices">
-              <button type="button" className={buttonSecondary} onClick={() => void load()} disabled={loading}>
-                {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh
+              <button type="button" className={buttonSecondary} onClick={reload} disabled={busy}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Refresh
               </button>
             </Tooltip>
             {canExport && (
@@ -215,7 +265,7 @@ export default function AdminPayablesPage() {
         ]}
       />
 
-      {error && <ErrorBanner message={error} />}
+      {summaryError && <ErrorBanner message={summaryError} />}
 
       {summary && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -238,80 +288,51 @@ export default function AdminPayablesPage() {
           { key: "suppliers", label: "Supplier totals" },
         ]}
         active={view}
-        onChange={(next) => {
-          setView(next);
-          setPage(1);
-        }}
+        onChange={setView}
       />
 
       <Panel>
         {view === "invoices" ? (
           <DataTable
             columns={invoiceColumns}
-            rows={invoices}
+            rows={visibleInvoices}
             rowKey={(invoice) => invoice.id}
             caption="Recorded supplier invoices"
-            loading={loading}
-            emptyLabel="No supplier invoices recorded."
+            loading={invoicesLoading}
+            error={invoicesError}
+            emptyLabel="No supplier invoices match this search."
             toolbar={
               <div className="w-full">
                 <input
                   className={inputClass}
                   placeholder="Search supplier, invoice number or reference"
                   value={search}
-                  onChange={(event) => {
-                    setSearch(event.target.value);
-                    setPage(1);
-                  }}
+                  onChange={(event) => setSearch(event.target.value)}
                   aria-label="Search supplier invoices"
                 />
               </div>
             }
-            server={{
-              page,
-              pageCount: meta?.last_page ?? 1,
-              total: meta?.total ?? 0,
-              pageSize,
-              sort: null,
-              onPage: setPage,
-              onPageSizeChange: handlePageSizeChange,
-              onSort: () => undefined,
-              busy: loading,
-            }}
           />
         ) : (
           <DataTable
             columns={supplierColumns}
-            rows={suppliers}
+            rows={visibleSuppliers}
             rowKey={(supplier) => `${supplier.supplier_id}-${supplier.currency}`}
             caption="Supplier invoice totals"
-            loading={loading}
-            emptyLabel="No supplier totals to show."
+            loading={suppliersLoading}
+            error={suppliersError}
+            emptyLabel="No supplier totals match this search."
             toolbar={
               <div className="w-full">
                 <input
                   className={inputClass}
                   placeholder="Search supplier, invoice number or reference"
                   value={search}
-                  onChange={(event) => {
-                    setSearch(event.target.value);
-                    setPage(1);
-                  }}
+                  onChange={(event) => setSearch(event.target.value)}
                   aria-label="Search supplier totals"
                 />
               </div>
             }
-            server={{
-              page,
-              pageCount: meta?.last_page ?? 1,
-              total: meta?.total ?? 0,
-              pageSize,
-              sort: null,
-              onPage: setPage,
-              onPageSizeChange: handlePageSizeChange,
-              onSort: () => undefined,
-              busy: loading,
-            }}
           />
         )}
       </Panel>

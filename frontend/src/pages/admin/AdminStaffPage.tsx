@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   UserPlus,
   Search,
@@ -18,14 +18,14 @@ import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
 import PhoneChangeReason from "@/components/admin/PhoneChangeReason";
 import { needsPhoneChangeReason } from "@/lib/profileErrors";
-import type { StaffUser, RoleItem, PaginatedResponse, ApiResponse } from "@/types/api";
+import type { StaffUser, RoleItem, ApiResponse } from "@/types/api";
 import PasswordInput from "@/components/ui/PasswordInput";
 import { hasAnyPermission } from "@/lib/permissionAccess";
 import { formatSecurityMoment, type TwoFactorStatus } from "@/lib/twoFactor";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { useRestaurantName } from "@/hooks/useRestaurantName";
-import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import { useCollection } from "@/hooks/useCollection";
 
 export default function AdminStaffPage() {
   const { user: currentAuthUser, refreshUser } = useAuth();
@@ -34,23 +34,20 @@ export default function AdminStaffPage() {
   /** The local part of the staff email example, derived from the saved brand. */
   const staffEmailExample = `staff@${restaurantName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}.local`;
 
-  const [staff, setStaff] = useState<StaffUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Every staff account is read once into the browser cache; paging, sorting,
+  // searching and filtering then happen in the browser, so the table never
+  // reloads and never re-reads the database.
+  const { rows: staff, loading, error: loadError, add, merge, refresh } = useCollection<StaffUser>("/admin/staff");
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [availableRoles, setAvailableRoles] = useState<RoleItem[]>([]);
   const [rolesLoading, setRolesLoading] = useState(false);
   const [rolesError, setRolesError] = useState<string | null>(null);
 
-  // Filters
+  // Filters — applied to the cached rows, never sent to the API.
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
-  const [sort, setSort] = useState<SortState>(null);
-  const [totalPages, setTotalPages] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
 
   // Modals state
   const [createModalOpen, setCreateModalOpen] = useState(false);
@@ -97,38 +94,31 @@ export default function AdminStaffPage() {
     }
   }, []);
 
-  const fetchStaff = useCallback(async (quiet = false) => {
-    if (!quiet) setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      if (search) params.append("search", search);
-      if (roleFilter) params.append("role", roleFilter);
-      if (statusFilter !== "") params.append("is_active", statusFilter);
-      params.append("page", page.toString());
-      params.append("per_page", pageSize.toString());
-      for (const [key, value] of Object.entries(serverSortParams(sort))) params.append(key, value);
+  // The cached rows are filtered in the browser with the same fields the API
+  // searched, so typing in the toolbar never sends a request.
+  const visibleStaff = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return staff.filter((member) => {
+      if (roleFilter && !member.roles?.some((role) => role.slug === roleFilter)) return false;
+      if (statusFilter !== "" && member.is_active !== (statusFilter === "1")) return false;
+      if (!term) return true;
+      return [member.name, member.email, member.phone]
+        .some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [staff, search, roleFilter, statusFilter]);
 
-      const response = await api.get<PaginatedResponse<StaffUser>>(`/admin/staff?${params.toString()}`);
-      if (response.data.success) {
-        setStaff(response.data.data);
-        setTotalPages(response.data.meta.last_page);
-        setTotalCount(response.data.meta.total);
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Failed to load staff accounts.";
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  }, [search, roleFilter, statusFilter, page, pageSize, sort]);
-
-  // Staff saving their own profile updates this list without a reload.
-  useProfileRealtime("staff", () => { void fetchStaff(true); });
-
-  useEffect(() => {
-    fetchStaff();
-  }, [fetchStaff]);
+  // A staff member saving their own profile updates that single row in place:
+  // the channel carries only the id, so the one record is read back and merged.
+  useProfileRealtime("staff", (id) => {
+    if (id === null) return;
+    void api
+      .get<ApiResponse<StaffUser>>(`/admin/staff/${id}`)
+      .then((response) => {
+        const record = response.data.data;
+        if (record) merge(id, record);
+      })
+      .catch(() => undefined);
+  });
 
   // Open Create Modal
   const handleOpenCreate = async () => {
@@ -169,7 +159,7 @@ export default function AdminStaffPage() {
       if (res.data.success) {
         setSuccessMessage(`Staff account ${res.data.data.name} created successfully.`);
         setCreateModalOpen(false);
-        fetchStaff();
+        add(res.data.data);
       }
     } catch (err: any) {
       if (err.response?.status === 422 && err.response?.data?.errors) {
@@ -223,7 +213,7 @@ export default function AdminStaffPage() {
         setSuccessMessage(`Staff account ${res.data.data.name} updated successfully.`);
         setEditUser(null);
         if (editUser.id === currentAuthUser?.id) await refreshUser();
-        fetchStaff();
+        merge(editUser.id, res.data.data);
       }
     } catch (err: any) {
       if (needsPhoneChangeReason(err)) setPhoneReason((current) => current ?? "");
@@ -316,7 +306,7 @@ export default function AdminStaffPage() {
         const action = res.data.data.is_active ? "activated" : "deactivated";
         setSuccessMessage(`Staff account ${statusConfirmUser.name} ${action} successfully.`);
         setStatusConfirmUser(null);
-        fetchStaff();
+        merge(statusConfirmUser.id, res.data.data);
       }
     } catch (err: any) {
       setError(err.response?.data?.message || "Failed to change account status.");
@@ -324,11 +314,6 @@ export default function AdminStaffPage() {
     } finally {
       setFormSubmitting(false);
     }
-  };
-
-  const handlePageSizeChange = (size: PageSizeOption) => {
-    setPageSize(size);
-    setPage(1);
   };
 
   const getRoleBadge = (roleSlug: string | undefined) => {
@@ -346,8 +331,8 @@ export default function AdminStaffPage() {
     }
   };
 
-  // The API paginates the list and accepts these two sort keys only, so only
-  // these headers offer sorting.
+  // The cached rows are sorted in the browser, so each header reads the row's
+  // own field and no sort is ever sent to the API.
   const columns: DataTableColumn<StaffUser>[] = [
     {
       key: "name",
@@ -560,11 +545,11 @@ export default function AdminStaffPage() {
         </div>
       )}
 
-      {error && (
+      {(error || loadError) && (
         <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <AlertCircle className="text-rose-600 dark:text-rose-400 shrink-0" size={20} />
-            <p className="text-sm text-rose-700 dark:text-rose-300">{error}</p>
+            <p className="text-sm text-rose-700 dark:text-rose-300">{error || loadError}</p>
           </div>
           <Tooltip label="Dismiss this error message">
             <button
@@ -589,10 +574,7 @@ export default function AdminStaffPage() {
           <input
             type="text"
             value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by name, email, or phone..."
             className="w-full pl-10 pr-4 py-2 bg-[var(--color-background)] border border-[var(--color-border)] rounded-xl text-sm text-[var(--color-text)] placeholder-[var(--color-text-secondary)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
           />
@@ -602,10 +584,7 @@ export default function AdminStaffPage() {
           {canManageStaff && (
             <select
               value={roleFilter}
-              onChange={(e) => {
-                setRoleFilter(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => setRoleFilter(e.target.value)}
               className="px-3 py-2 bg-[var(--color-background)] border border-[var(--color-border)] rounded-xl text-xs font-semibold text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
             >
               <option value="">All Roles</option>
@@ -620,10 +599,7 @@ export default function AdminStaffPage() {
           {/* Status filter */}
           <select
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 bg-[var(--color-background)] border border-[var(--color-border)] rounded-xl text-xs font-semibold text-[var(--color-text)] focus:outline-none focus:ring-2 focus:ring-[var(--brand-copper)]"
           >
             <option value="">All Statuses</option>
@@ -634,7 +610,7 @@ export default function AdminStaffPage() {
           <Tooltip label="Refresh the staff list">
             <button
               type="button"
-              onClick={() => fetchStaff()}
+              onClick={() => void refresh()}
               className="p-2 border border-[var(--color-border)] bg-[var(--color-background)] hover:bg-[var(--color-surface-secondary)] text-[var(--color-text-secondary)] hover:text-[var(--color-text)] rounded-xl transition-colors"
               aria-label="Refresh the staff list"
             >
@@ -644,25 +620,14 @@ export default function AdminStaffPage() {
         </div>
       </div>
 
-      {/* Staff table — the API paginates, so no header claims a sort it cannot do */}
+      {/* Staff table — every account is cached, so paging and sorting are local */}
       <DataTable
         columns={columns}
-        rows={staff}
+        rows={visibleStaff}
         rowKey={(u) => u.id}
         caption={`${restaurantName} staff accounts`}
         loading={loading}
         emptyLabel={`No ${restaurantName} staff match these filters. Adjust your search, or add a staff member to register someone.`}
-        server={{
-          page,
-          pageCount: totalPages,
-          total: totalCount,
-          pageSize,
-          sort,
-          onPage: setPage,
-          onPageSizeChange: handlePageSizeChange,
-          onSort: (next) => { setSort(next); setPage(1); },
-          busy: loading,
-        }}
       />
 
       {/* CREATE STAFF MODAL */}

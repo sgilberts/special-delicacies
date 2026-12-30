@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import api from "@/lib/api";
 import { STAFF_NOTIFICATIONS_UPDATED_EVENT } from "@/lib/notifications";
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import { PageHeader, StatusPill, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
-import { DEFAULT_PAGE_SIZE, type PageSizeOption } from "@/lib/tableModel";
 import PaymentHistoryDialog from "@/components/services/PaymentHistoryDialog";
 import ServiceFinancialCard from "@/components/services/ServiceFinancialCard";
 import type { ServiceFinancials } from "@/types/services";
 import { focusRowClass, useFocusHighlight } from "@/hooks/useFocusHighlight";
+import { useCollection } from "@/hooks/useCollection";
 
 type CateringRow = {
   id: number;
@@ -45,8 +45,6 @@ type CateringRow = {
   financial_summary?: ServiceFinancials | null;
 };
 
-type Meta = { current_page: number; last_page: number; total: number };
-
 const STATUSES = [
   "received", "under_review", "awaiting_clarification", "quotation_preparation",
   "quotation_issued", "awaiting_payment", "confirmed", "in_progress", "completed", "declined", "cancelled",
@@ -61,13 +59,12 @@ const label = (value: string | null | undefined) => (value ? value.replace(/_/g,
 const dateLabel = (value: string | null | undefined) => (value ? new Date(value).toLocaleString() : "—");
 
 export default function AdminCateringPage() {
-  const [rows, setRows] = useState<CateringRow[]>([]);
-  const [meta, setMeta] = useState<Meta | null>(null);
+  // Every catering enquiry is read once into the browser cache; the status
+  // filter, the search box, paging and sorting then run in the browser, so the
+  // table never re-reads the register from the database.
+  const { rows: enquiries, loading, error: loadError, merge, refresh } = useCollection<CateringRow>("/admin/catering");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [selected, setSelected] = useState<CateringRow | null>(null);
@@ -78,48 +75,47 @@ export default function AdminCateringPage() {
   const [clarificationReply, setClarificationReply] = useState("");
   const focusedId = useFocusHighlight("request");
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const params: Record<string, string | number> = { page, per_page: pageSize };
-      if (status !== "all") params.status = status;
-      if (search.trim()) params.search = search.trim();
-      const response = await api.get<{ data: CateringRow[]; meta: Meta }>("/admin/catering", { params });
-      setRows(response.data.data || []);
-      setMeta(response.data.meta ?? null);
-    } catch (err: unknown) {
-      const response = (err as { response?: { status?: number; data?: { message?: string } } })?.response;
-      setError(response?.status === 403
-        ? "Your role does not have permission to view catering enquiries."
-        : "Catering enquiries could not be loaded. Please retry.");
-    } finally {
-      setLoading(false);
-    }
-  }, [page, pageSize, status, search]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // The status strip and the search box filter the cached rows, matching the
+  // fields the API searched: reference, event, contact, customer, organisation.
+  const rows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return enquiries.filter((enquiry) => {
+      if (status !== "all" && enquiry.status !== status) return false;
+      if (!term) return true;
+      return [
+        enquiry.reference,
+        enquiry.event_name,
+        enquiry.contact_name,
+        enquiry.contact_email,
+        enquiry.customer?.name,
+        enquiry.organisation?.name,
+        enquiry.organisation?.reference,
+      ].some((value) => (value ?? "").toLowerCase().includes(term));
+    });
+  }, [enquiries, search, status]);
 
   // A customer reply reaches the desk as a staff notification over the socket.
-  // Refresh the list and the open request so the conversation is live.
+  // The event names no record, so only the open enquiry re-reads itself and its
+  // row is patched in place; the cached list is never reloaded.
   const selectedRef = useRef<CateringRow | null>(null);
   selectedRef.current = selected;
 
   useEffect(() => {
     const onStaffNotification = () => {
-      void load();
       const current = selectedRef.current;
-      if (current) {
-        api.get<{ data: CateringRow }>(`/admin/catering/${current.id}`)
-          .then((response) => setSelected(response.data.data))
-          .catch(() => undefined);
-      }
+      if (!current) return;
+      api.get<{ data: CateringRow }>(`/admin/catering/${current.id}`)
+        .then((response) => {
+          const updated = response.data.data;
+          if (!updated) return;
+          setSelected(updated);
+          merge(updated.id, updated);
+        })
+        .catch(() => undefined);
     };
     window.addEventListener(STAFF_NOTIFICATIONS_UPDATED_EVENT, onStaffNotification);
     return () => window.removeEventListener(STAFF_NOTIFICATIONS_UPDATED_EVENT, onStaffNotification);
-  }, [load]);
+  }, [merge]);
 
   const openById = useCallback(async (id: number) => {
     setMessage("");
@@ -139,8 +135,8 @@ export default function AdminCateringPage() {
     return openById(row.id);
   }
 
-  // A notification or dashboard link names one order, which may not be on the
-  // first page of this list; open that record itself.
+  // A notification or dashboard link names one enquiry; open that record itself
+  // even when the current search hides its row.
   useEffect(() => {
     if (focusedId) void openById(focusedId);
   }, [focusedId, openById]);
@@ -153,10 +149,11 @@ export default function AdminCateringPage() {
     try {
       const body = kind === "decline" ? { reason: message.trim() || undefined } : { message: message.trim() || undefined };
       const response = await api.post<{ data: CateringRow }>(`/admin/catering/${selected.id}/${kind}`, body);
-      setSelected(response.data.data);
+      const updated = response.data.data;
+      setSelected(updated);
+      if (updated) merge(updated.id, updated);
       setMessage("");
       setNotice(`Enquiry ${selected.reference} ${kind === "review" ? "moved to review" : kind === "clarify" ? "sent for clarification" : "declined"}.`);
-      await load();
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       setError(detail || "That enquiry action could not be completed.");
@@ -174,7 +171,9 @@ export default function AdminCateringPage() {
     setNotice("");
     try {
       const response = await api.post<{ data: CateringRow }>(`/admin/catering/${selected.id}/clarifications`, { message: body });
-      setSelected(response.data.data);
+      const updated = response.data.data;
+      setSelected(updated);
+      if (updated) merge(updated.id, updated);
       setClarificationReply("");
       setNotice(`Message sent to the customer on ${selected.reference}.`);
     } catch (err: unknown) {
@@ -191,7 +190,9 @@ export default function AdminCateringPage() {
     setError("");
     try {
       const response = await api.patch<{ data: CateringRow }>(`/admin/catering/${selected.id}/internal`, { internal_notes: notes.trim() || null });
-      setSelected(response.data.data);
+      const updated = response.data.data;
+      setSelected(updated);
+      if (updated) merge(updated.id, updated);
       setNotice("Internal notes saved.");
     } catch (err: unknown) {
       const detail = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
@@ -207,13 +208,14 @@ export default function AdminCateringPage() {
     ? ["under_review", "awaiting_clarification", "quotation_preparation", "quotation_issued", "awaiting_payment"].includes(selected.status)
     : false;
 
-  // The catering API does not accept a sort parameter, so no header claims a
-  // sort the backend would not perform.
+  // Every header sorts the cached rows in the browser; no request is sent.
   const columns: DataTableColumn<CateringRow>[] = [
     {
       key: "reference",
       label: "Reference",
       cardTitle: true,
+      sortValue: (row) => row.reference,
+      sortType: "reference",
       render: (row) => (
         <span data-focus-record={row.id} className="font-mono text-xs font-bold text-[var(--color-accent)]">{row.reference}</span>
       ),
@@ -221,6 +223,8 @@ export default function AdminCateringPage() {
     {
       key: "contact",
       label: "Contact",
+      sortValue: (row) => row.contact_name,
+      sortType: "text",
       render: (row) => (
         <>
           <p className="font-semibold">{row.contact_name}</p>
@@ -232,6 +236,8 @@ export default function AdminCateringPage() {
     {
       key: "event",
       label: "Event",
+      sortValue: (row) => row.event_name || row.event_type,
+      sortType: "text",
       render: (row) => (
         <>
           <p className="font-medium">{row.event_name || row.event_type || "Catering enquiry"}</p>
@@ -242,6 +248,8 @@ export default function AdminCateringPage() {
     {
       key: "schedule",
       label: "Date / Guests",
+      sortValue: (row) => row.event_date,
+      sortType: "date",
       render: (row) => (
         <span className="whitespace-nowrap text-xs">
           {row.event_date || "—"} · <strong className="tabular-nums">{row.guest_count ?? "—"}</strong> guests
@@ -252,11 +260,15 @@ export default function AdminCateringPage() {
       key: "request_type",
       label: "Type",
       hideBelow: "lg",
+      sortValue: (row) => row.request_type,
+      sortType: "text",
       render: (row) => <span className="text-xs capitalize">{row.request_type}</span>,
     },
     {
       key: "status",
       label: "Status",
+      sortValue: (row) => row.status,
+      sortType: "status",
       render: (row) => <StatusPill label={label(row.status)} tone={toneFor(row.status)} />,
     },
     {
@@ -276,10 +288,10 @@ export default function AdminCateringPage() {
     <div className="space-y-6">
       <PageHeader title="Catering Enquiries & Quotes" subtitle="Review incoming event requests, guest counts, requirements and service style." />
 
-      {error && (
+      {(error || loadError) && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-danger)]/30 bg-[var(--color-danger)]/10 p-3 text-sm font-semibold text-[var(--color-danger)]">
-          <span>{error}</span>
-          <button type="button" onClick={() => void load()} className={buttonSecondary}>Retry</button>
+          <span>{error || loadError}</span>
+          <button type="button" onClick={() => void refresh()} className={buttonSecondary}>Retry</button>
         </div>
       )}
       {notice && <p role="status" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm font-semibold text-emerald-700 dark:text-emerald-300">{notice}</p>}
@@ -299,7 +311,7 @@ export default function AdminCateringPage() {
                 <button
                   key={value}
                   type="button"
-                  onClick={() => { setStatus(value); setPage(1); }}
+                  onClick={() => setStatus(value)}
                   className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider ${
                     status === value
                       ? "border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-on-accent)]"
@@ -312,24 +324,13 @@ export default function AdminCateringPage() {
             </div>
             <input
               value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder="Reference, guest, email"
               className={`${inputClass} sm:w-56`}
               aria-label="Search catering enquiries"
             />
           </div>
         }
-        server={{
-          page,
-          pageCount: Math.max(1, meta?.last_page ?? 1),
-          total: meta?.total ?? rows.length,
-          pageSize,
-          sort: null,
-          onPage: setPage,
-          onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-          onSort: () => undefined,
-          busy: loading,
-        }}
       />
 
       {selected && (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, Search } from "lucide-react";
 import api from "@/lib/api";
 import { useAuth } from "@/app/providers/useAuth";
@@ -7,10 +7,11 @@ import CustomerFormModal, { type EditableCustomer } from "@/components/admin/cus
 import DataTable, { type DataTableColumn } from "@/components/ui/DataTable";
 import Tooltip from "@/components/ui/Tooltip";
 import type { CustomerCapabilities } from "@/lib/customers";
-import type { CustomerListMeta, CustomerSummary } from "@/types/customers";
+import type { CustomerSummary } from "@/types/customers";
 import { useProfileRealtime } from "@/hooks/useProfileRealtime";
 import { useFocusHighlight } from "@/hooks/useFocusHighlight";
-import { DEFAULT_PAGE_SIZE, serverSortParams, type PageSizeOption, type SortState } from "@/lib/tableModel";
+import { useCollection } from "@/hooks/useCollection";
+import { DEFAULT_PAGE_SIZE } from "@/lib/tableModel";
 import { PageHeader, StatusPill, buttonPrimary, buttonSecondary, inputClass } from "@/components/inventory/InventoryUi";
 
 export default function AdminCustomersPage() {
@@ -27,50 +28,44 @@ export default function AdminCustomersPage() {
     canViewFinancials: isSuperAdmin || perms.includes("customers.view_financials"),
   };
 
-  const [customers, setCustomers] = useState<CustomerSummary[]>([]);
-  const [meta, setMeta] = useState<CustomerListMeta | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<PageSizeOption>(DEFAULT_PAGE_SIZE);
-  // The customer API accepts these two sort keys only, so only these two
-  // headers offer a sort the backend actually performs.
-  const [sort, setSort] = useState<SortState>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [refresh, setRefresh] = useState(0);
+  // The whole customer list is read once into the browser cache; paging,
+  // sorting and searching then happen in the browser, so the table never
+  // reloads and never re-reads the database.
+  const { rows: customers, loading, error, merge, refresh: refreshCollection } = useCollection<CustomerSummary>("/admin/customers");
   const [search, setSearch] = useState("");
+  const [detailRefresh, setDetailRefresh] = useState(0);
   const focusedCustomerId = useFocusHighlight("customer");
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [formModal, setFormModal] = useState<{ mode: "create" | "edit"; customer?: EditableCustomer | null } | null>(null);
 
-  const load = useCallback(async () => {
-    try {
-      // Every filter the page had is kept; the API validates `sort`,
-      // `direction` and `per_page` again on its side.
-      const params: Record<string, string | number> = { per_page: pageSize };
-      if (search.trim()) params.search = search.trim();
-      if (page > 1) params.page = page;
-      for (const [key, value] of Object.entries(serverSortParams(sort))) params[key] = value;
+  const visibleCustomers = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return customers;
+    return customers.filter((customer) =>
+      [customer.name, customer.email, customer.phone, customer.reference]
+        .some((value) => (value ?? "").toLowerCase().includes(term)),
+    );
+  }, [customers, search]);
 
-      const res = await api.get<{ data: CustomerSummary[]; meta: CustomerListMeta }>("/admin/customers", { params });
-      setCustomers(res.data.data ?? []);
-      setMeta(res.data.meta ?? null);
-      setError("");
-    } catch {
-      setError("Customers could not be loaded. Check your connection and try again.");
-    } finally {
-      setLoading(false);
-    }
-  }, [search, page, pageSize, sort]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // A customer (or another staff member) saved a profile: re-read the list and
-  // the open record.
-  useProfileRealtime("customers", () => {
-    void load();
-    setRefresh((count) => count + 1);
+  // A saved profile updates that single row in place; the table keeps its
+  // page, sort and scroll position and the open record re-reads itself.
+  useProfileRealtime("customers", (id) => {
+    setDetailRefresh((count) => count + 1);
+    if (id === null) return;
+    void api
+      .get<{ data: { customer: CustomerSummary } }>(`/admin/customers/${id}`)
+      .then((response) => {
+        const profile = response.data.data?.customer;
+        if (!profile) return;
+        merge(id, {
+          name: profile.name,
+          email: profile.email,
+          phone: profile.phone,
+          status: profile.status,
+          joined_at: profile.joined_at,
+        });
+      })
+      .catch(() => undefined);
   });
 
   // A notification's contextual action opens the exact customer profile.
@@ -82,6 +77,8 @@ export default function AdminCustomersPage() {
     {
       key: "reference",
       label: "Reference",
+      sortValue: (customer) => customer.reference,
+      sortType: "reference",
       render: (customer) => <span className="font-mono text-xs text-[var(--color-text-secondary)]">{customer.reference}</span>,
     },
     {
@@ -95,6 +92,8 @@ export default function AdminCustomersPage() {
     {
       key: "contact",
       label: "Contact",
+      sortValue: (customer) => customer.phone,
+      sortType: "text",
       render: (customer) => (
         <>
           <p>{customer.phone}</p>
@@ -117,6 +116,8 @@ export default function AdminCustomersPage() {
     {
       key: "status",
       label: "Status",
+      sortValue: (customer) => customer.status,
+      sortType: "status",
       render: (customer) => <StatusPill label={customer.status} tone={customer.status === "active" ? "success" : "neutral"} />,
     },
     {
@@ -150,12 +151,13 @@ export default function AdminCustomersPage() {
 
       <DataTable
         columns={columns}
-        rows={customers}
+        rows={visibleCustomers}
         rowKey={(customer) => customer.id}
         caption="Registered customers"
         loading={loading}
         error={error}
         emptyLabel="No customers match this search."
+        defaultPageSize={DEFAULT_PAGE_SIZE}
         toolbar={
           <div className="relative w-full max-w-sm">
             <Search
@@ -164,30 +166,19 @@ export default function AdminCustomersPage() {
             />
             <input
               value={search}
-              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+              onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name, email, or phone..."
               aria-label="Search customers by name, email or phone"
               className={`${inputClass} pl-10`}
             />
           </div>
         }
-        server={{
-          page,
-          pageCount: Math.max(1, meta?.last_page ?? 1),
-          total: meta?.total ?? customers.length,
-          pageSize,
-          sort,
-          onPage: setPage,
-          onPageSizeChange: (size) => { setPageSize(size); setPage(1); },
-          onSort: (next) => { setSort(next); setPage(1); },
-          busy: loading,
-        }}
       />
 
       {selectedId !== null && (
         <CustomerDetailModal
           customerId={selectedId}
-          refreshSignal={refresh}
+          refreshSignal={detailRefresh}
           capabilities={capabilities}
           onClose={() => setSelectedId(null)}
           onEdit={(cust) => {
@@ -206,7 +197,7 @@ export default function AdminCustomersPage() {
           onClose={() => setFormModal(null)}
           onSaved={() => {
             setFormModal(null);
-            void load();
+            void refreshCollection();
           }}
         />
       )}
