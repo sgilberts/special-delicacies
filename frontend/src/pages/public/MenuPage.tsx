@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Clock, Flame, Minus, Plus, Search, ShoppingBag } from "lucide-react";
+import { BookOpen, Clock, Flame, Minus, Plus, Search, ShoppingBag } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import SectionHeading from "@/components/public/SectionHeading";
 import LoadingSpinner from "@/components/public/LoadingSpinner";
+import MenuBookletModal from "@/components/public/menu-booklet/MenuBookletModal";
 import { MotionCard, SD_SPRING } from "@/components/ui/MotionPrimitives";
 import api from "@/lib/api";
 import { useOrderBag } from "@/lib/orderBag";
@@ -17,6 +18,7 @@ export default function MenuPage() {
   const [activeCategory, setActiveCategory] = useState<number | "all">("all");
   const [activeDietary, setActiveDietary] = useState<string>("all");
   const [search, setSearch] = useState("");
+  const [bookletOpen, setBookletOpen] = useState(false);
   const { lines, addItem, updateQuantity } = useOrderBag();
   const reduce = useReducedMotion();
 
@@ -77,11 +79,29 @@ export default function MenuPage() {
           title="Our Menu"
           subtitle="Prepared fresh to order for dine-in, takeaway, and home delivery across Accra."
         />
-        <Link to="/delivery" className="btn-accent self-start md:self-auto">
-          <ShoppingBag size={16} />
-          {bagSummary.itemCount > 0 ? `Order Bag (${bagSummary.itemCount} · ${formatCedis(bagSummary.subtotal)})` : "Order for Delivery"}
-        </Link>
+        <div className="flex flex-wrap items-center gap-3 self-start md:self-auto">
+          <button
+            type="button"
+            onClick={() => setBookletOpen(true)}
+            className="inline-flex min-h-[2.75rem] items-center justify-center gap-2 rounded-full border border-[var(--accent-border)] bg-[var(--color-surface)] px-4 py-2 text-sm font-bold text-[var(--color-accent)] shadow-[var(--shadow-sm)] transition-all hover:-translate-y-px hover:border-[var(--color-accent)] hover:bg-[var(--accent-bg)]"
+          >
+            <BookOpen size={16} aria-hidden="true" />
+            Explore Our Menu
+          </button>
+          <Link to="/delivery" className="btn-accent">
+            <ShoppingBag size={16} />
+            {bagSummary.itemCount > 0 ? `Order Bag (${bagSummary.itemCount} · ${formatCedis(bagSummary.subtotal)})` : "Order for Delivery"}
+          </Link>
+        </div>
       </div>
+
+      <MenuBookletModal
+        open={bookletOpen}
+        onClose={() => setBookletOpen(false)}
+        categories={categories}
+        loading={loading}
+        error={error}
+      />
 
       {/* Sticky horizontal swipeable category + dietary filter & search bar */}
       <div className="sd-glass-bar sticky top-[60px] lg:top-[74px] z-20 mb-8 rounded-2xl p-3.5 space-y-3">

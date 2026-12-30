@@ -1,0 +1,664 @@
+/* ---------------------------------------------------------------------------
+   Digital flip-book menu — paper, spine and page-turn styles.
+   The booklet is a printed object, so its paper palette stays warm and
+   ink-on-cream in every theme; only the modal chrome follows the app tokens.
+   --------------------------------------------------------------------------- */
+
+.mb-book {
+  --mb-paper: #fbf5e9;
+  --mb-paper-deep: #f3e8d5;
+  --mb-ink: #2a1e17;
+  --mb-ink-soft: #6b5646;
+  --mb-copper-ink: #8f4522;
+  --mb-gold-ink: #8a6a2f;
+  --mb-rule: rgba(42, 30, 23, 0.28);
+  --mb-turn: 780ms cubic-bezier(0.32, 0.08, 0.24, 1);
+
+  position: relative;
+  perspective: 2400px;
+  transform-style: preserve-3d;
+  transition: left 420ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* A closed booklet only casts the shadow of its cover. */
+.mb-book[data-closed="true"] .mb-book__shadow {
+  inset: 4% 50% -3.5% 0;
+}
+
+.mb-book[data-closed="true"] .mb-spine {
+  opacity: 0;
+}
+
+/* A stack of paper under the open book. */
+.mb-book__shadow {
+  position: absolute;
+  inset: 4% -1.5% -3.5% -1.5%;
+  transition: inset 420ms cubic-bezier(0.2, 0, 0, 1);
+  border-radius: 6px;
+  background: radial-gradient(60% 70% at 50% 60%, rgba(20, 14, 9, 0.5), rgba(20, 14, 9, 0) 72%);
+  filter: blur(10px);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.mb-leaf {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transition: transform var(--mb-turn);
+  will-change: transform;
+}
+
+.mb-leaf--spread {
+  left: 50%;
+  width: 50%;
+}
+
+.mb-leaf--single {
+  left: 0;
+  width: 100%;
+}
+
+.mb-leaf[data-flipped="true"] {
+  transform: rotateY(-180deg);
+}
+
+.mb-face {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  background-color: var(--mb-paper);
+  border-radius: 2px 6px 6px 2px;
+  box-shadow: 0 22px 44px -22px rgba(24, 15, 8, 0.6);
+}
+
+.mb-face--front {
+  transform: rotateY(0deg);
+  z-index: 2;
+}
+
+.mb-face--back {
+  transform: rotateY(180deg);
+  z-index: 1;
+  border-radius: 6px 2px 2px 6px;
+}
+
+.mb-leaf--single .mb-face--back {
+  background-image: repeating-linear-gradient(
+    90deg,
+    rgba(160, 120, 80, 0.05) 0 1px,
+    rgba(255, 255, 255, 0) 1px 5px
+  );
+}
+
+/* Paper, with a warm vignette and faint laid texture. */
+.mb-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 1.75em 1.6em 1.1em;
+  color: var(--mb-ink);
+  background-color: var(--mb-paper);
+  background-image:
+    radial-gradient(120% 70% at 50% -12%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 62%),
+    radial-gradient(120% 90% at 50% 120%, rgba(186, 148, 104, 0.18), rgba(255, 255, 255, 0) 60%);
+}
+
+.mb-page--cover {
+  padding: 0;
+}
+
+/* Gutter shading against the spine. */
+.mb-face--front .mb-page::before,
+.mb-face--back .mb-page::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2.4em;
+  pointer-events: none;
+}
+
+.mb-face--front .mb-page::before {
+  left: 0;
+  background: linear-gradient(to right, rgba(86, 58, 34, 0.16), rgba(86, 58, 34, 0));
+}
+
+.mb-face--back .mb-page::before {
+  right: 0;
+  background: linear-gradient(to left, rgba(86, 58, 34, 0.16), rgba(86, 58, 34, 0));
+}
+
+/* Shade that sweeps across a leaf as it turns. */
+.mb-shade {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity var(--mb-turn);
+  z-index: 3;
+}
+
+.mb-face--front .mb-shade {
+  opacity: 0;
+  background: linear-gradient(to left, rgba(58, 38, 22, 0.42), rgba(58, 38, 22, 0.02) 68%);
+}
+
+.mb-leaf[data-flipped="true"] .mb-face--front .mb-shade {
+  opacity: 1;
+}
+
+.mb-face--back .mb-shade {
+  opacity: 1;
+  background: linear-gradient(to right, rgba(58, 38, 22, 0.42), rgba(58, 38, 22, 0.02) 68%);
+}
+
+.mb-leaf[data-flipped="true"] .mb-face--back .mb-shade {
+  opacity: 0;
+}
+
+/* The visible spine down the middle of an open book. */
+.mb-spine {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 3.6em;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    to right,
+    rgba(58, 38, 22, 0) 0%,
+    rgba(58, 38, 22, 0.14) 42%,
+    rgba(58, 38, 22, 0.26) 50%,
+    rgba(58, 38, 22, 0.14) 58%,
+    rgba(58, 38, 22, 0) 100%
+  );
+  pointer-events: none;
+  z-index: 4;
+  transition: opacity 240ms ease;
+}
+
+/* Typography ------------------------------------------------------------- */
+
+.mb-eyebrow {
+  font-size: 0.6em;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--mb-gold-ink);
+}
+
+.mb-title {
+  margin-top: 0.35em;
+  font-family: var(--font-display);
+  font-size: 1.85em;
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: var(--mb-ink);
+}
+
+.mb-desc {
+  margin-top: 0.45em;
+  font-size: 0.76em;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--mb-ink-soft);
+}
+
+.mb-rule {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  margin: 0.85em 0 0.9em;
+  color: var(--mb-gold-ink);
+  font-size: 0.7em;
+}
+
+.mb-rule::before,
+.mb-rule::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(to right, rgba(42, 30, 23, 0), var(--mb-rule));
+}
+
+.mb-rule::after {
+  background: linear-gradient(to left, rgba(42, 30, 23, 0), var(--mb-rule));
+}
+
+.mb-items {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 1.05em;
+  min-height: 0;
+}
+
+.mb-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6em;
+}
+
+.mb-item__thumb {
+  flex-shrink: 0;
+  width: 2.7em;
+  height: 2.7em;
+  object-fit: cover;
+  border-radius: 0.4em;
+  border: 1px solid rgba(42, 30, 23, 0.14);
+  box-shadow: 0 2px 6px rgba(60, 40, 22, 0.14);
+}
+
+.mb-item__body {
+  flex: 1;
+  min-width: 0;
+}
+
+.mb-item__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45em;
+}
+
+.mb-item__name {
+  font-size: 0.9em;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--mb-ink);
+}
+
+.mb-item__leader {
+  flex: 1;
+  min-width: 1em;
+  border-bottom: 1px dotted rgba(42, 30, 23, 0.4);
+  transform: translateY(-0.18em);
+}
+
+.mb-item__price {
+  font-size: 0.86em;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--mb-copper-ink);
+}
+
+.mb-item__desc {
+  margin-top: 0.18em;
+  font-size: 0.72em;
+  line-height: 1.45;
+  color: var(--mb-ink-soft);
+}
+
+.mb-item__tags {
+  margin-top: 0.3em;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em;
+}
+
+.mb-tag {
+  padding: 0.1em 0.5em;
+  border-radius: 999px;
+  border: 1px solid rgba(138, 106, 47, 0.4);
+  background: rgba(216, 170, 101, 0.16);
+  font-size: 0.58em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mb-gold-ink);
+}
+
+.mb-add {
+  position: relative;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 1.95em;
+  height: 1.95em;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  background: linear-gradient(135deg, #a4552f 0%, #cf8b52 100%);
+  color: #fff8ec;
+  box-shadow: 0 2px 6px rgba(110, 55, 25, 0.38);
+  transition: transform 160ms ease, box-shadow 160ms ease, background 200ms ease;
+  cursor: pointer;
+}
+
+/* A comfortable touch target around a small printed button. */
+.mb-add::after {
+  content: "";
+  position: absolute;
+  inset: -0.5em;
+  border-radius: 999px;
+}
+
+/* One page at a time means a phone, so the Add button becomes a real thumb
+   target instead of relying on the invisible ring around a printed dot. */
+.mb-leaf--single .mb-add {
+  width: 3.1em;
+  height: 3.1em;
+}
+
+.mb-add:hover {
+  transform: scale(1.08);
+  box-shadow: 0 4px 10px rgba(110, 55, 25, 0.45);
+}
+
+.mb-add:active {
+  transform: scale(0.94);
+}
+
+.mb-add svg {
+  width: 0.95em;
+  height: 0.95em;
+}
+
+.mb-add[data-added="true"] {
+  background: linear-gradient(135deg, #2f7d4f 0%, #48a06a 100%);
+}
+
+.mb-add:disabled {
+  cursor: not-allowed;
+  background: rgba(42, 30, 23, 0.16);
+  color: rgba(42, 30, 23, 0.55);
+  box-shadow: none;
+}
+
+.mb-add__qty {
+  font-size: 0.62em;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.mb-page__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5em;
+  margin-top: 0.7em;
+  padding-top: 0.55em;
+  border-top: 1px solid rgba(42, 30, 23, 0.12);
+  font-size: 0.56em;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(42, 30, 23, 0.5);
+}
+
+.mb-page__number {
+  font-variant-numeric: tabular-nums;
+  color: var(--mb-copper-ink);
+}
+
+/* Cover ------------------------------------------------------------------ */
+
+.mb-cover {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  color: #fdf6e8;
+}
+
+.mb-cover__image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mb-cover__wash {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, rgba(26, 16, 10, 0.72) 0%, rgba(26, 16, 10, 0.38) 45%, rgba(26, 16, 10, 0.88) 100%),
+    linear-gradient(120deg, rgba(120, 62, 28, 0.55), rgba(20, 12, 8, 0.35));
+}
+
+.mb-cover__frame {
+  position: absolute;
+  inset: 0.9em;
+  border: 1px solid rgba(226, 187, 124, 0.55);
+  border-radius: 2px;
+  pointer-events: none;
+}
+
+.mb-cover__frame::after {
+  content: "";
+  position: absolute;
+  inset: 0.35em;
+  border: 1px solid rgba(226, 187, 124, 0.22);
+}
+
+.mb-cover__inner {
+  position: relative;
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2.4em 1.8em;
+  text-align: center;
+}
+
+.mb-cover__mark {
+  display: grid;
+  place-items: center;
+  width: 4.6em;
+  height: 4.6em;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 187, 124, 0.75);
+  background: rgba(20, 12, 8, 0.35);
+  color: #f0cd94;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.mb-cover__mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 0.5em;
+  background: rgba(253, 246, 232, 0.94);
+}
+
+.mb-cover__mark svg {
+  width: 2.2em;
+  height: 2.2em;
+}
+
+.mb-cover__kicker {
+  margin-top: 1.5em;
+  font-size: 0.58em;
+  font-weight: 700;
+  letter-spacing: 0.42em;
+  text-transform: uppercase;
+  color: rgba(240, 205, 148, 0.9);
+}
+
+.mb-cover__name {
+  margin-top: 0.55em;
+  font-family: var(--font-display);
+  font-size: 1.72em;
+  font-weight: 800;
+  line-height: 1.12;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
+}
+
+.mb-cover__sub {
+  margin-top: 0.6em;
+  max-width: 15em;
+  font-size: 0.72em;
+  font-style: italic;
+  line-height: 1.55;
+  color: rgba(253, 246, 232, 0.82);
+}
+
+.mb-cover__divider {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  width: 62%;
+  margin: 1.35em 0 0.9em;
+  color: rgba(226, 187, 124, 0.85);
+  font-size: 0.7em;
+}
+
+.mb-cover__divider::before,
+.mb-cover__divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(226, 187, 124, 0.55);
+}
+
+.mb-cover__hours {
+  font-size: 0.58em;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: rgba(253, 246, 232, 0.72);
+}
+
+.mb-cover__hint {
+  margin-top: 1.6em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  border-radius: 999px;
+  border: 1px solid rgba(226, 187, 124, 0.4);
+  background: rgba(20, 12, 8, 0.4);
+  padding: 0.45em 0.95em;
+  font-size: 0.58em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(253, 246, 232, 0.9);
+}
+
+.mb-cover__hint svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* Inside cover, closing and back cover ----------------------------------- */
+
+.mb-plain {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.7em;
+}
+
+.mb-plain__mark {
+  display: grid;
+  place-items: center;
+  width: 3.4em;
+  height: 3.4em;
+  border-radius: 999px;
+  border: 1px solid rgba(138, 106, 47, 0.45);
+  color: var(--mb-gold-ink);
+  background: rgba(216, 170, 101, 0.12);
+  overflow: hidden;
+}
+
+.mb-plain__mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 0.4em;
+}
+
+.mb-plain__mark svg {
+  width: 1.6em;
+  height: 1.6em;
+}
+
+.mb-plain__title {
+  font-family: var(--font-display);
+  font-size: 1.35em;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mb-ink);
+}
+
+.mb-plain__text {
+  max-width: 16em;
+  font-size: 0.78em;
+  line-height: 1.6;
+  color: var(--mb-ink-soft);
+}
+
+.mb-plain__note {
+  font-size: 0.66em;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--mb-gold-ink);
+  font-weight: 700;
+}
+
+.mb-cta {
+  margin-top: 0.5em;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  background: linear-gradient(135deg, #a4552f 0%, #cf8b52 100%);
+  color: #fff8ec;
+  padding: 0.6em 1.3em;
+  font-family: var(--font-display);
+  font-size: 0.74em;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  box-shadow: 0 6px 16px rgba(110, 55, 25, 0.35);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+  cursor: pointer;
+}
+
+.mb-cta:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(110, 55, 25, 0.42);
+}
+
+.mb-cta svg {
+  width: 1em;
+  height: 1em;
+}
+
+/* Interaction and motion ------------------------------------------------- */
+
+.mb-book button:focus-visible {
+  outline: 2px solid #8f4522;
+  outline-offset: 2px;
+}
+
+.mb-leaf[data-interactive="true"] .mb-face {
+  cursor: pointer;
+}
+
+.mb-book--reduced .mb-leaf,
+.mb-book--reduced .mb-shade {
+  transition-duration: 1ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mb-leaf,
+  .mb-shade {
+    transition-duration: 1ms;
+  }
+}
