@@ -359,7 +359,7 @@ function BookletDialog({ onClose, categories, loading, error }: BookletDialogPro
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3.5 py-1.5 text-xs font-bold text-[var(--color-text)] transition-colors hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ChevronLeft size={16} aria-hidden="true" />
-            <span className="hidden sm:inline">Previous</span>
+            <span>Previous</span>
           </button>
           <p className="hidden text-center text-[11px] font-semibold text-[var(--color-text-secondary)] sm:block">
             Tap a page, swipe, or use the arrow keys to turn
@@ -372,7 +372,7 @@ function BookletDialog({ onClose, categories, loading, error }: BookletDialogPro
             className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold text-[var(--color-on-accent)] shadow-xs disabled:cursor-not-allowed disabled:opacity-40"
             style={{ background: "var(--gradient-sunset-spice)" }}
           >
-            <span className="hidden sm:inline">Next</span>
+            <span>Next</span>
             <ChevronRight size={16} aria-hidden="true" />
           </button>
         </div>

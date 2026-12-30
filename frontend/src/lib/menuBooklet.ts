@@ -31,15 +31,20 @@ export interface BookletLeaf {
   back: BookletPage | null;
 }
 
-/** Roughly how many characters of the display face fit on one printed line. */
-const NAME_CHARS_PER_LINE = 30;
-/** Body copy is smaller, so more of it fits on a line. */
-const DESCRIPTION_CHARS_PER_LINE = 42;
 /**
- * Vertical room a page can give to dishes, in page-font ems. Sized for the
- * smallest printed page (a phone), so nothing is ever clipped on any screen.
+ * A dish name shares its printed line with the dotted leader and the price, so
+ * only about a dozen of its characters fit per line — measured on the narrowest
+ * page, and constant in page-font ems on every screen size.
  */
-export const DEFAULT_PAGE_BUDGET = 21;
+const NAME_CHARS_PER_LINE = 12;
+/** Body copy runs the full column width, so more of it fits on a line. */
+const DESCRIPTION_CHARS_PER_LINE = 34;
+/**
+ * Vertical room a page can give to dishes, in page-font ems, including the gap
+ * between them. Sized for the smallest printed page (a phone) — where the page
+ * gives the dishes about 20 ems — so nothing is ever clipped on any screen.
+ */
+export const DEFAULT_PAGE_BUDGET = 19.5;
 
 /** Estimated height of one dish, in page-font ems, used to fill each page. */
 export function estimateItemUnits(item: MenuItem): number {
@@ -48,7 +53,9 @@ export function estimateItemUnits(item: MenuItem): number {
     1,
     Math.ceil((item.description ?? "").trim().length / DESCRIPTION_CHARS_PER_LINE),
   );
-  return nameLines * 1.35 + descriptionLines * 1.1 + 1;
+  // Name line 1.2em, description line 1.05em, plus the dish's own margin and the
+  // gap before the next one.
+  return nameLines * 1.2 + descriptionLines * 1.05 + 1.3;
 }
 
 function splitItems(items: MenuItem[], budget: number): MenuItem[][] {

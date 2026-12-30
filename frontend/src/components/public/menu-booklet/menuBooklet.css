@@ -340,6 +340,13 @@
   border-radius: 999px;
 }
 
+/* One page at a time means a phone, so the Add button becomes a real thumb
+   target instead of relying on the invisible ring around a printed dot. */
+.mb-leaf--single .mb-add {
+  width: 3.1em;
+  height: 3.1em;
+}
+
 .mb-add:hover {
   transform: scale(1.08);
   box-shadow: 0 4px 10px rgba(110, 55, 25, 0.45);
