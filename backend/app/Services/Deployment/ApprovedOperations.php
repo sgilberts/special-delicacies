@@ -94,7 +94,10 @@ final class ApprovedOperations
         $frontend = self::join($project, $env->frontendRelative() ?? 'frontend');
         $backend = self::join($project, $env->backendRelative() ?? 'backend');
         $branch = self::branch((string) ($params['branch'] ?? $env->branch));
-        $url = self::url((string) ($params['url'] ?? $env->repository_url ?? ''));
+        // Only the operations that talk to the remote need a URL, and an
+        // environment may leave it to the GitHub connection. Resolving it here
+        // would make a probe or a build fail on an otherwise valid host.
+        $url = static fn (): string => self::url((string) ($params['url'] ?? $env->repository_url ?? ''));
         $manager = self::packageManager((string) ($params['package_manager'] ?? 'npm'));
 
         return match ($operation) {
@@ -112,10 +115,10 @@ final class ApprovedOperations
                 ['key' => 'working_tree', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'status', '--porcelain']],
             ],
             self::REPO_REMOTE => [
-                ['key' => 'remote', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'ls-remote', $url, 'refs/heads/'.$branch]],
+                ['key' => 'remote', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'ls-remote', $url(), 'refs/heads/'.$branch]],
             ],
             self::REPO_FETCH => [
-                ['key' => 'fetch', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'fetch', '--no-tags', '--prune', $url, $branch]],
+                ['key' => 'fetch', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'fetch', '--no-tags', '--prune', $url(), $branch]],
             ],
             self::REPO_COMPARE => [
                 ['key' => 'commits', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'log', '--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s', 'FETCH_HEAD', '^HEAD']],

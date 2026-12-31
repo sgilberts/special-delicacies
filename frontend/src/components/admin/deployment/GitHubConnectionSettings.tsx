@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, CheckCircle2, Github, KeyRound, LoaderCircle, Save } from "lucide-react";
+import { AlertCircle, CheckCircle2, GitBranch, KeyRound, LoaderCircle, Save } from "lucide-react";
 import api from "@/lib/api";
 import { buttonPrimary, inputClass } from "@/components/inventory/InventoryUi";
 import type { GitHubSettings } from "./types";
@@ -68,7 +68,7 @@ export default function GitHubConnectionSettings({ settings, onSaved, onNotice, 
     <section className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-xs">
       <div className="flex items-start gap-3">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[var(--accent-bg)] text-[var(--color-accent)]">
-          <Github size={18} aria-hidden="true" />
+          <GitBranch size={18} aria-hidden="true" />
         </span>
         <div className="min-w-0">
           <h3 className="text-base font-bold text-[var(--color-text)]">GitHub connection</h3>

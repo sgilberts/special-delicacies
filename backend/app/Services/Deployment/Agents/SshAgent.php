@@ -77,7 +77,7 @@ final class SshAgent implements DeploymentAgent
     private function execute(DeploymentEnvironment $env, ?string $key, array $command, string $operation, ?callable $onOutput): array
     {
         $remote = 'cd '.escapeshellarg($command['cwd']).' && '.implode(' ', array_map('escapeshellarg', $command['argv']));
-        $onOutput?->call('$ ssh '.Redactor::clean($this->target($env)).' — '.ProcessRunner::describe($command['argv']));
+        $onOutput?->__invoke('$ ssh '.Redactor::clean($this->target($env)).' — '.ProcessRunner::describe($command['argv']));
 
         $result = $this->ssh($env, $key, $remote, ApprovedOperations::timeout($operation), $onOutput);
 
@@ -154,7 +154,7 @@ final class SshAgent implements DeploymentAgent
             }
         }
 
-        $onOutput?->call('Snapshot written to '.Redactor::clean($path));
+        $onOutput?->__invoke('Snapshot written to '.Redactor::clean($path));
 
         return AgentResult::success($steps, [
             'path' => $path,

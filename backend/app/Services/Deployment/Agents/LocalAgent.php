@@ -72,7 +72,7 @@ final class LocalAgent implements DeploymentAgent
     private function execute(array $command, string $operation, ?callable $onOutput): array
     {
         $cwd = is_dir($command['cwd']) ? $command['cwd'] : sys_get_temp_dir();
-        $onOutput?->call('$ '.ProcessRunner::describe($command['argv']));
+        $onOutput?->__invoke('$ '.ProcessRunner::describe($command['argv']));
 
         $result = ProcessRunner::run($command['argv'], $cwd, ApprovedOperations::timeout($operation), $onOutput);
 
@@ -135,7 +135,7 @@ final class LocalAgent implements DeploymentAgent
             }
         }
 
-        $onOutput?->call('Snapshot written to '.Redactor::clean($path));
+        $onOutput?->__invoke('Snapshot written to '.Redactor::clean($path));
 
         return AgentResult::success($steps, [
             'path' => $path,

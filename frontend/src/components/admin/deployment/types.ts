@@ -20,6 +20,8 @@ export interface GitHubSettings {
 
 export type AgentMode = "local" | "ssh" | "http";
 
+export type BuildScope = "frontend" | "backend" | "full";
+
 export interface DeploymentEnvironmentRecord {
   id: number;
   name: string;

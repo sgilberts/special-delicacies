@@ -32,6 +32,9 @@ class DeploymentGitHubSetting extends Model
     public const AUTH_TOKEN = 'token';
     public const AUTH_NONE = 'none';
 
+    /** Laravel would infer deployment_git_hub_settings; the migration uses github. */
+    protected $table = 'deployment_github_settings';
+
     protected function casts(): array
     {
         return [

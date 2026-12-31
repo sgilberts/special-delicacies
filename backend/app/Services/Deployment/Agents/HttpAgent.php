@@ -51,7 +51,7 @@ final class HttpAgent implements DeploymentAgent
         $timestamp = (string) time();
         $signature = hash_hmac('sha256', $timestamp.'.'.$body, $secret);
 
-        $onOutput?->call('$ agent '.$endpoint.' — '.$operation);
+        $onOutput?->__invoke('$ agent '.$endpoint.' — '.$operation);
 
         try {
             $response = Http::withHeaders([
@@ -92,7 +92,7 @@ final class HttpAgent implements DeploymentAgent
                 'output' => (string) ($step['output'] ?? ''),
                 'ok' => (bool) ($step['ok'] ?? false),
             ];
-            $onOutput?->call(trim(($step['command'] ?? '').' → '.($step['output'] ?? '')));
+            $onOutput?->__invoke(trim(($step['command'] ?? '').' → '.($step['output'] ?? '')));
         }
 
         $result = new AgentResult(
