@@ -195,7 +195,10 @@ export function passkeyErrorMessage(cause: unknown, fallback: string): string {
     case "NotSupportedError":
       return "This browser or device does not support the passkey method that was requested.";
     case "SecurityError":
-      return "This page cannot use passkeys. Open the site over a secure HTTPS address.";
+      if (typeof window !== "undefined" && window.isSecureContext === false) {
+        return "This page cannot use passkeys. Open the site over a secure HTTPS address.";
+      }
+      return "This page cannot use passkeys for this domain. Verify that the server's passkey domain configuration matches this site address.";
     case "AbortError":
       return "The passkey prompt was closed before it finished. Try again.";
     case "ConstraintError":

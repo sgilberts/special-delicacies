@@ -4,9 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && node scripts/build-vite.mjs && node scripts/postbuild.js",
-    "lint": "oxlint",
+    "dev": "node scripts/run-cli.mjs vite",
+    "build": "node scripts/build.mjs",
+    "lint": "node scripts/run-cli.mjs oxlint",
     "test:rbac": "node --experimental-strip-types --test tests/rbac-access.test.mjs",
     "test:customers": "node --experimental-strip-types --test tests/customer-management.test.mjs",
     "test:notifications": "node --experimental-strip-types --test tests/notification-filters.test.mjs",
@@ -24,7 +24,7 @@
     "test:profile": "node --experimental-strip-types --test tests/profile-and-marketing.test.mjs",
     "test:services": "node --experimental-strip-types --test tests/service-financials.test.mjs",
     "verify:spa": "node scripts/verify-spa-routes.mjs",
-    "preview": "vite preview"
+    "preview": "node scripts/run-cli.mjs vite preview"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.8",

@@ -26,6 +26,20 @@ $allowedOrigins = array_values(array_unique(array_filter(array_map(
     explode(',', (string) env('WEBAUTHN_ALLOWED_ORIGINS', $appUrl.','.$frontendUrl)),
 ))));
 
+$allowedHosts = array_values(array_filter(array_map($originHost, $allowedOrigins)));
+$hostMatchesRpId = static function (string $host, string $rpId): bool {
+    $host = strtolower($host);
+    $rpId = strtolower($rpId);
+
+    return $host === $rpId || str_ends_with($host, '.'.$rpId);
+};
+
+$defaultRpId = (string) ($originHost($frontendUrl) ?: $originHost($appUrl));
+$configuredRpId = trim((string) env('WEBAUTHN_RP_ID', ''));
+$rpIdMatchesAllowedOrigin = $configuredRpId !== ''
+    && ($allowedHosts === [] || count(array_filter($allowedHosts, static fn (string $host): bool => $hostMatchesRpId($host, $configuredRpId))) > 0);
+$rpId = $rpIdMatchesAllowedOrigin ? $configuredRpId : $defaultRpId;
+
 return [
 
     /*
@@ -40,9 +54,10 @@ return [
     */
 
     // The ceremony runs in the browser on the frontend origin, so the default
-    // relying party is that origin's host. An explicit WEBAUTHN_RP_ID still
-    // wins for deployments that serve both from one registrable domain.
-    'rp_id' => (string) (env('WEBAUTHN_RP_ID') ?: $originHost($frontendUrl) ?: $originHost($appUrl)),
+    // relying party is that origin's host. An explicit WEBAUTHN_RP_ID wins
+    // whenever it matches at least one allowed origin; otherwise fall back to
+    // the frontend host so a stale local value cannot break production.
+    'rp_id' => $rpId,
     'rp_name' => (string) env('WEBAUTHN_RP_NAME', env('APP_NAME', 'Special Delicacies')),
 
     /*
