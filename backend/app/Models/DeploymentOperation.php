@@ -18,10 +18,16 @@ use Illuminate\Database\Eloquent\Model;
     'actor_id',
     'actor_label',
     'environment',
+    'environment_id',
+    'reference',
+    'previous_commit',
+    'new_commit',
     'summary',
     'output',
+    'error',
     'started_at',
     'finished_at',
+    'duration_ms',
 ])]
 class DeploymentOperation extends Model
 {
@@ -37,6 +43,7 @@ class DeploymentOperation extends Model
         return [
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
+            'duration_ms' => 'integer',
         ];
     }
 

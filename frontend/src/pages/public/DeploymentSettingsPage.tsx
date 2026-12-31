@@ -14,6 +14,7 @@ import {
   ErrorBanner, Modal, Panel, StatCard, StatusPill,
   buttonPrimary, buttonSecondary, inputClass,
 } from "@/components/inventory/InventoryUi";
+import SyncBuildManager from "@/components/admin/deployment/SyncBuildManager";
 import NotFoundPage from "@/pages/public/NotFoundPage";
 
 interface Seeder {
@@ -323,6 +324,8 @@ export default function DeploymentSettingsPage() {
               <Link to="/admin" className={`${buttonSecondary} mt-4`}>Staff sign in</Link>
             </Panel>
           )}
+
+          {canManage && <SyncBuildManager />}
 
           <Panel>
             <div className="flex flex-wrap items-start justify-between gap-3">

@@ -117,6 +117,10 @@ use App\Http\Controllers\Api\V1\Admin\DeploymentActionController;
 use App\Http\Controllers\Api\V1\Admin\DeploymentController;
 use App\Http\Controllers\Api\V1\Admin\DeploymentManagementController;
 use App\Http\Controllers\Api\V1\Admin\DeploymentSettingsController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentEnvironmentController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentGitHubController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentRunController;
+use App\Http\Controllers\Api\V1\DeploymentAgentController;
 use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringController;
 use App\Http\Controllers\Api\V1\Admin\CorporateOrganisationController as AdminCorporateOrganisationController;
 use App\Http\Controllers\Api\V1\Admin\CorporateOrderController as AdminCorporateOrderController;
@@ -169,6 +173,12 @@ Route::prefix('v1')->group(function () {
     // flag always answers so the footer and the page can react to the switch.
     Route::get('/deployment/availability', [PublicDeploymentController::class, 'availability'])->middleware('throttle:60,1');
     Route::get('/deployment/overview', [PublicDeploymentController::class, 'overview'])->middleware('throttle:60,1');
+
+    // Signed check-in from the deployment agent package installed on a ServBay
+    // machine or shared-hosting account. Authenticated by the environment's
+    // HMAC secret, never by a session, and it cannot select a command.
+    Route::post('/deployment-agent/heartbeat', [DeploymentAgentController::class, 'heartbeat'])
+        ->middleware('throttle:deployment-agent');
 
     // Public Authentication (rate-limited: 5 attempts per minute per email+IP)
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -524,6 +534,38 @@ Route::prefix('v1')->group(function () {
                 Route::post('/migrate', [DeploymentController::class, 'migrate'])->middleware('throttle:deployment-actions');
                 Route::post('/seed', [DeploymentController::class, 'seed'])->middleware('throttle:deployment-actions');
                 Route::get('/operations', [DeploymentController::class, 'operations'])->middleware('throttle:60,1');
+            });
+
+        // GitHub Sync & Build Manager. Every route needs a Super Administrator
+        // and answers 404 while Deployment Management is switched off.
+        Route::middleware(['role:super-admin', 'deployment.enabled'])
+            ->prefix('admin/deployment-github')
+            ->group(function () {
+                Route::get('/', [DeploymentGitHubController::class, 'show'])->middleware('throttle:60,1');
+                Route::put('/', [DeploymentGitHubController::class, 'update'])->middleware('throttle:deployment-settings');
+                Route::post('/test', [DeploymentGitHubController::class, 'test'])->middleware('throttle:deployment-actions');
+                Route::get('/status', [DeploymentGitHubController::class, 'status'])->middleware('throttle:60,1');
+            });
+
+        Route::middleware(['role:super-admin', 'deployment.enabled'])
+            ->prefix('admin/deployment-environments')
+            ->group(function () {
+                Route::get('/', [DeploymentEnvironmentController::class, 'index'])->middleware('throttle:60,1');
+                Route::post('/', [DeploymentEnvironmentController::class, 'store'])->middleware('throttle:deployment-settings');
+                Route::put('/{environment}', [DeploymentEnvironmentController::class, 'update'])->middleware('throttle:deployment-settings');
+                Route::delete('/{environment}', [DeploymentEnvironmentController::class, 'destroy'])->middleware('throttle:deployment-settings');
+                Route::post('/{environment}/test', [DeploymentEnvironmentController::class, 'test'])->middleware('throttle:deployment-actions');
+            });
+
+        Route::middleware(['role:super-admin', 'deployment.enabled'])
+            ->prefix('admin/deployment-runs')
+            ->group(function () {
+                Route::post('/sync', [DeploymentRunController::class, 'sync'])->middleware('throttle:deployment-runs');
+                Route::post('/build', [DeploymentRunController::class, 'build'])->middleware('throttle:deployment-runs');
+                Route::post('/sync/stream', [DeploymentRunController::class, 'syncStream'])->middleware('throttle:deployment-runs');
+                Route::post('/build/stream', [DeploymentRunController::class, 'buildStream'])->middleware('throttle:deployment-runs');
+                Route::get('/history', [DeploymentRunController::class, 'history'])->middleware('throttle:60,1');
+                Route::get('/{operation}', [DeploymentRunController::class, 'show'])->middleware('throttle:120,1');
             });
 
         // Backend hosting URLs (APP_URL, CORS and Sanctum domains) shown on the
