@@ -575,7 +575,7 @@ class DeploymentService
      * that store cannot provide a lock, the file store provides the same
      * exclusivity for the bootstrap run instead of silently running unlocked.
      */
-    private function acquireLock(): \Illuminate\Contracts\Cache\Lock
+    public function acquireLock(): \Illuminate\Contracts\Cache\Lock
     {
         try {
             $lock = Cache::lock(self::LOCK_KEY, 300);

@@ -81,4 +81,21 @@ return [
         'timeout' => (int) env('AI_CULINARY_TIMEOUT_SECONDS', 30),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | GitHub (Deployment Sync & Build)
+    |--------------------------------------------------------------------------
+    |
+    | A server-wide fallback credential for the Sync & Build Manager. The token
+    | saved in the deployment panel wins; this value lets a host be provisioned
+    | from its environment file without ever typing the token into a browser.
+    | It is never returned by the API and never written to an operation log.
+    |
+    */
+    'github' => [
+        'token' => env('GITHUB_TOKEN'),
+        'api_url' => rtrim((string) env('GITHUB_API_URL', 'https://api.github.com'), '/'),
+        'timeout' => (int) env('GITHUB_TIMEOUT_SECONDS', 20),
+    ],
+
 ];

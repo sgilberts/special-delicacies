@@ -133,6 +133,31 @@ class AppServiceProvider extends ServiceProvider
                 });
         });
 
+        // GitHub synchronisation and build runs: expensive, so a handful per
+        // minute per administrator. The deployment lock is what prevents two
+        // runs at once; this only stops a runaway loop of requests.
+        RateLimiter::for('deployment-runs', function (Request $request) {
+            $user = $request->user();
+
+            return Limit::perMinute(6)
+                ->by('deployment-run:'.($user?->getAuthIdentifier() ?? $request->ip()))
+                ->response(function () {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Too many synchronisation or build requests. Wait a minute and try again.',
+                    ], 429);
+                });
+        });
+
+        // Signed check-ins from the agent package on a remote host.
+        RateLimiter::for('deployment-agent', function (Request $request) {
+            return Limit::perMinute(60)
+                ->by('deployment-agent:'.$request->ip())
+                ->response(function () {
+                    return response()->json(['ok' => false, 'error' => 'Too many agent requests.'], 429);
+                });
+        });
+
         RateLimiter::for('password-recovery', function (Request $request) {
             $identifier = strtolower((string) ($request->input('email') ?? $request->input('phone') ?? ''));
 
