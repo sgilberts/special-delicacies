@@ -13,15 +13,18 @@ use App\Services\DeploymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
+use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
 /**
  * The GitHub Sync & Build Manager: authorisation, the visibility switch, the
- * write-only credentials, the confirmation phrases and the deployment lock.
+ * write-only credentials, the confirmation phrases, the deployment lock and a
+ * real fast-forward synchronisation.
  *
- * The operations themselves need a real environment and are exercised against
- * one outside the suite; here every route is proven to refuse the requests it
- * must never accept.
+ * The environment under test is a throw-away git repository created in the
+ * system temp directory with a bare remote, so a synchronisation here is the
+ * genuine article — fetch, commit range, fast-forward merge — without reaching
+ * GitHub or depending on where this checkout lives.
  */
 class DeploymentSyncBuildTest extends TestCase
 {
@@ -30,11 +33,24 @@ class DeploymentSyncBuildTest extends TestCase
     private User $superAdmin;
     private User $staff;
 
+    /** Root of the throw-away repository fixture. */
+    private string $fixture = '';
+
+    /** The bare remote the environment synchronises from. */
+    private string $remoteDir = '';
+
+    /** The environment's working copy. */
+    private string $projectDir = '';
+
+    /** A developer clone that pushes new commits to the remote. */
+    private string $developerDir = '';
+
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->seed(\Database\Seeders\RoleAndPermissionSeeder::class);
+        $this->makeRepository();
 
         $this->superAdmin = User::factory()->create(['is_active' => true]);
         $this->superAdmin->roles()->attach(Role::where('slug', 'super-admin')->firstOrFail());
@@ -53,6 +69,27 @@ class DeploymentSyncBuildTest extends TestCase
         }
 
         RestaurantSetting::setValue(DeploymentService::SETTING_ENABLED, 'true', 'deployment');
+
+        // The panel must not pick up a real credential from the server
+        // environment: every test here works against the local fixture remote.
+        config(['services.github.token' => null]);
+        DeploymentGitHubSetting::current()->forceFill([
+            'repository_owner' => 'sgilberts',
+            'repository_name' => 'special-delicacies',
+            'repository_url' => 'file://'.$this->remoteDir,
+            'branch' => 'main',
+            'auth_method' => DeploymentGitHubSetting::AUTH_TOKEN,
+            'token' => null,
+        ])->save();
+    }
+
+    protected function tearDown(): void
+    {
+        if ($this->fixture !== '' && is_dir($this->fixture)) {
+            $this->deleteDirectory($this->fixture);
+        }
+
+        parent::tearDown();
     }
 
     private function environment(array $overrides = []): DeploymentEnvironment
@@ -61,12 +98,99 @@ class DeploymentSyncBuildTest extends TestCase
             'name' => 'Local test',
             'type' => DeploymentEnvironment::TYPE_LOCAL_OTHER,
             'agent_mode' => DeploymentEnvironment::AGENT_LOCAL,
-            'project_dir' => base_path(),
+            'project_dir' => $this->projectDir,
+            'repository_url' => 'file://'.$this->remoteDir,
             'frontend_dir' => 'frontend',
             'backend_dir' => 'backend',
             'branch' => 'main',
             'is_active' => true,
         ], $overrides));
+    }
+
+    /** A bare remote, a developer clone and the environment's working copy. */
+    private function makeRepository(): void
+    {
+        $this->fixture = sys_get_temp_dir().'/deploy-suite-'.bin2hex(random_bytes(4));
+        mkdir($this->fixture, 0777, true);
+
+        $this->remoteDir = $this->fixture.'/remote.git';
+        $this->developerDir = $this->fixture.'/developer';
+        $this->projectDir = $this->fixture.'/project';
+
+        $this->git($this->fixture, ['init', '--bare', '--initial-branch=main', $this->remoteDir]);
+        $this->git($this->fixture, ['clone', $this->remoteDir, $this->developerDir]);
+        $this->writeFile($this->developerDir.'/README.md', "# Special Delicacies\n");
+        $this->writeFile($this->developerDir.'/frontend/package.json', "{\"name\":\"fixture\",\"scripts\":{\"build\":\"echo built\"}}\n");
+        $this->writeFile($this->developerDir.'/backend/composer.json', "{}\n");
+        $this->commit($this->developerDir, 'Initial commit');
+        $this->git($this->developerDir, ['push', 'origin', 'HEAD:refs/heads/main']);
+
+        $this->git($this->fixture, ['clone', $this->remoteDir, $this->projectDir]);
+    }
+
+    /** Commit in the developer clone and push it, returning the new commit sha. */
+    private function pushCommit(string $message, array $files = []): string
+    {
+        foreach ($files as $path => $contents) {
+            $this->writeFile($this->developerDir.'/'.$path, $contents);
+        }
+        $this->git($this->developerDir, ['add', '--all']);
+        $this->commit($this->developerDir, $message);
+        $this->git($this->developerDir, ['push', 'origin', 'HEAD:refs/heads/main']);
+
+        return $this->headOf($this->developerDir);
+    }
+
+    private function headOf(string $directory): string
+    {
+        return $this->git($directory, ['rev-parse', 'HEAD']);
+    }
+
+    private function writeFile(string $path, string $contents): void
+    {
+        $directory = dirname($path);
+        if (! is_dir($directory)) {
+            mkdir($directory, 0777, true);
+        }
+
+        file_put_contents($path, $contents);
+    }
+
+    private function commit(string $directory, string $message): void
+    {
+        $this->git($directory, ['add', '--all']);
+        $this->git($directory, [
+            '-c', 'user.email=suite@special-delicacies.test',
+            '-c', 'user.name=Deployment suite',
+            'commit', '--no-gpg-sign', '-m', $message,
+        ]);
+    }
+
+    /** @param list<string> $arguments */
+    private function git(string $directory, array $arguments): string
+    {
+        $process = new Process(['git', ...$arguments], $directory);
+        $process->mustRun();
+
+        return trim($process->getOutput());
+    }
+
+    private function deleteDirectory(string $directory): void
+    {
+        $items = @scandir($directory);
+        if ($items === false) {
+            return;
+        }
+
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            $path = $directory.'/'.$item;
+            is_dir($path) && ! is_link($path) ? $this->deleteDirectory($path) : @unlink($path);
+        }
+
+        @rmdir($directory);
     }
 
     private function operation(string $action, string $status = DeploymentOperation::STATUS_SUCCESS): DeploymentOperation
@@ -246,6 +370,32 @@ class DeploymentSyncBuildTest extends TestCase
         }
     }
 
+    public function test_the_lock_is_taken_before_the_environment_is_probed(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        // A project directory that does not exist: without the early lock the
+        // probe would answer 422 (unreachable) instead of refusing the run, and
+        // a second operation could slip in while the first one was reading.
+        $environment = $this->environment(['project_dir' => $this->fixture.'/missing']);
+        $lock = app(DeploymentService::class)->acquireLock();
+
+        try {
+            $this->postJson('/api/v1/admin/deployment-runs/sync', [
+                'environment_id' => $environment->id,
+                'confirmation' => 'SYNCHRONISE',
+            ])->assertStatus(409)->assertJsonPath('success', false);
+
+            $this->postJson('/api/v1/admin/deployment-runs/build', [
+                'environment_id' => $environment->id,
+                'scope' => 'frontend',
+                'confirmation' => 'BUILD APPLICATION',
+            ])->assertStatus(409)->assertJsonPath('success', false);
+        } finally {
+            $lock->release();
+        }
+    }
+
     public function test_a_build_scope_must_be_one_of_the_approved_scopes(): void
     {
         Sanctum::actingAs($this->superAdmin);
@@ -273,5 +423,141 @@ class DeploymentSyncBuildTest extends TestCase
         sort($actions);
 
         $this->assertSame(['build.full', 'github.sync'], $actions);
+    }
+
+    public function test_a_connection_test_without_a_credential_reports_the_configuration_gap(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $this->environment();
+
+        $response = $this->postJson('/api/v1/admin/deployment-github/test')->assertOk();
+
+        $response->assertJsonPath('data.ok', true);
+        $response->assertJsonPath('data.source', 'git');
+        $this->assertStringContainsString('No token is configured', (string) $response->json('data.message'));
+        $this->assertSame($this->headOf($this->remoteDir), $response->json('data.commit.sha'));
+    }
+
+    public function test_the_repository_status_reports_the_commits_and_files_waiting_on_the_remote(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $environment = $this->environment();
+        $deployed = $this->headOf($this->projectDir);
+        $remote = $this->pushCommit('Add the delivery note', [
+            'docs/delivery.md' => "# Delivery\n",
+            'frontend/src/App.tsx' => "export default function App() { return null; }\n",
+        ]);
+
+        $response = $this->getJson('/api/v1/admin/deployment-github/status?environment_id='.$environment->id.'&refresh=1')->assertOk();
+
+        $response->assertJsonPath('data.deployed.commit', $deployed);
+        $response->assertJsonPath('data.remote.commit', $remote);
+        $response->assertJsonPath('data.updates.available', true);
+        $response->assertJsonPath('data.updates.ahead_by', 1);
+        $response->assertJsonPath('data.connection.ok', true);
+
+        $files = array_column($response->json('data.updates.files'), 'filename');
+        sort($files);
+        $this->assertSame(['docs/delivery.md', 'frontend/src/App.tsx'], $files);
+        $this->assertSame('Add the delivery note', $response->json('data.updates.commits.0.message'));
+    }
+
+    public function test_a_confirmed_synchronisation_fast_forwards_the_environment_to_the_new_commit(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $environment = $this->environment();
+        $before = $this->headOf($this->projectDir);
+        $remote = $this->pushCommit('Add the delivery note', ['docs/delivery.md' => "# Delivery\n"]);
+
+        $response = $this->postJson('/api/v1/admin/deployment-runs/sync', [
+            'environment_id' => $environment->id,
+            'confirmation' => 'SYNCHRONISE',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $response->assertJsonPath('data.new_commit', $remote);
+        $response->assertJsonPath('data.previous_commit', $before);
+        $response->assertJsonPath('data.code', 'synchronised');
+
+        // The working copy really moved, and the environment recorded it.
+        $this->assertSame($remote, $this->headOf($this->projectDir));
+        $this->assertSame($remote, $environment->fresh()->deployed_commit);
+        $this->assertFileExists($this->projectDir.'/docs/delivery.md');
+
+        // The run is in the history with both commits and the actor.
+        $history = $this->getJson('/api/v1/admin/deployment-runs/history')->assertOk()->json('data');
+        $this->assertSame('github.sync', $history[0]['action']);
+        $this->assertSame('success', $history[0]['status']);
+        $this->assertSame($before, $history[0]['previous_commit']);
+        $this->assertSame($remote, $history[0]['new_commit']);
+        $this->assertSame($this->superAdmin->email, $history[0]['actor']);
+        $this->assertNotNull($history[0]['duration_ms']);
+    }
+
+    public function test_an_environment_already_on_the_latest_commit_reports_it_without_changing_anything(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $environment = $this->environment();
+        $head = $this->headOf($this->projectDir);
+
+        $this->postJson('/api/v1/admin/deployment-runs/sync', [
+            'environment_id' => $environment->id,
+            'confirmation' => 'SYNCHRONISE',
+        ])->assertOk()
+            ->assertJsonPath('data.code', 'already_current')
+            ->assertJsonPath('data.new_commit', $head);
+
+        $this->assertSame($head, $this->headOf($this->projectDir));
+    }
+
+    public function test_uncommitted_local_changes_stop_a_synchronisation_before_anything_is_applied(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $environment = $this->environment();
+        $before = $this->headOf($this->projectDir);
+        $this->writeFile($this->projectDir.'/README.md', "# Special Delicacies\n\nLocal edit that must survive.\n");
+        $remote = $this->pushCommit('Add the delivery note', ['docs/delivery.md' => "# Delivery\n"]);
+
+        $response = $this->postJson('/api/v1/admin/deployment-runs/sync', [
+            'environment_id' => $environment->id,
+            'confirmation' => 'SYNCHRONISE',
+        ])->assertStatus(409)->assertJsonPath('success', false);
+
+        $response->assertJsonPath('data.code', 'local_changes');
+        $this->assertContains('README.md', $response->json('data.dirty_files'));
+
+        // Nothing was applied: the commit and the local edit are both intact.
+        $this->assertSame($before, $this->headOf($this->projectDir));
+        $this->assertStringContainsString('Local edit that must survive.', (string) file_get_contents($this->projectDir.'/README.md'));
+        $this->assertNotSame($remote, $this->headOf($this->projectDir));
+    }
+
+    public function test_a_snapshot_keeps_the_local_changes_before_they_are_replaced(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $environment = $this->environment();
+        $this->writeFile($this->projectDir.'/README.md', "# Special Delicacies\n\nLocal edit that must survive.\n");
+        $remote = $this->pushCommit('Add the delivery note', ['docs/delivery.md' => "# Delivery\n"]);
+
+        $response = $this->postJson('/api/v1/admin/deployment-runs/sync', [
+            'environment_id' => $environment->id,
+            'confirmation' => 'SYNCHRONISE WITH SNAPSHOT',
+            'allow_snapshot' => true,
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $response->assertJsonPath('data.new_commit', $remote);
+        $response->assertJsonPath('data.stashed', true);
+        $this->assertSame($remote, $this->headOf($this->projectDir));
+
+        // The edit is recoverable from the stash the run created.
+        $this->assertStringContainsString(
+            'Local edit that must survive.',
+            $this->git($this->projectDir, ['stash', 'show', '-p']),
+        );
     }
 }

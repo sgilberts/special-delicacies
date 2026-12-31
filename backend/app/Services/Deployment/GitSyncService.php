@@ -42,40 +42,46 @@ final class GitSyncService
         $cloneUrl = $settings->authenticatedUrl((string) ($environment->repository_url ?: $settings->repository_url));
         $agent = $this->agents->for($environment);
 
+        // The lock is taken before anything is read or run. Probing the
+        // environment first would let a slow read finish after a concurrent
+        // operation released the lock, and the two would then run together.
+        $run = DeploymentRun::start('github.sync', $environment, $actor, $environment->reference());
+        if ($onOutput !== null) {
+            $run->listen($onOutput);
+        }
+        $run->log('Synchronising '.$environment->name.' to '.$branch.' from '.DeploymentGitHubSetting::stripCredential((string) ($environment->repository_url ?: $settings->repository_url)));
+
         $before = $this->status->status($environment);
         if (! ($before['connection']['ok'] ?? false)) {
-            return $this->result(false, 'unreachable', (string) ($before['connection']['message'] ?? 'The environment could not be read.'), [
-                'environment' => $before['environment'],
-            ]);
+            return $this->fail($run, $environment, 'unreachable', (string) ($before['connection']['message'] ?? 'The environment could not be read.'), '', ['environment' => $before['environment']]);
         }
 
         $previous = (string) ($before['deployed']['commit'] ?? '');
         $remote = (string) ($before['remote']['commit'] ?? '');
         $dirty = (array) ($before['deployed']['dirty'] ?? []);
 
+        if ($previous !== '') {
+            $run->operation->forceFill(['previous_commit' => mb_substr($previous, 0, 64)])->save();
+        }
+
         if ($dirty !== [] && ! ($options['allow_snapshot'] ?? false)) {
-            return $this->result(
-                false,
+            return $this->fail(
+                $run,
+                $environment,
                 'local_changes',
                 sprintf(
                     '%d local file(s) have uncommitted changes in %s. Review them, or approve a snapshot so they are stored before synchronising.',
                     count($dirty),
                     $environment->name,
                 ),
+                $previous,
                 [
                     'dirty_files' => $dirty,
-                    'previous_commit' => $previous,
                     'remote_commit' => $remote,
                     'updates' => $before['updates'],
                 ],
             );
         }
-
-        $run = DeploymentRun::start('github.sync', $environment, $actor, $environment->reference(), $previous);
-        if ($onOutput !== null) {
-            $run->listen($onOutput);
-        }
-        $run->log('Synchronising '.$environment->name.' to '.$branch.' from '.DeploymentGitHubSetting::stripCredential((string) ($environment->repository_url ?: $settings->repository_url)));
 
         try {
             $snapshot = $agent->run($environment, ApprovedOperations::REPO_BACKUP, [], $run->log(...));
