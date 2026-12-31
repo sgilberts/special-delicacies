@@ -88,6 +88,30 @@ class DeploymentGitHubSetting extends Model
     }
 
     /**
+     * Whether the configured repository lives on github.com and can therefore
+     * be probed via the GitHub REST API when no token or git agent is present.
+     */
+    public function isGitHubHosted(): bool
+    {
+        if (trim((string) $this->repository_owner) === '' || trim((string) $this->repository_name) === '') {
+            return false;
+        }
+
+        $url = trim((string) $this->repository_url);
+        if ($url === '') {
+            return true;
+        }
+
+        if (str_starts_with(strtolower($url), 'git@github.com:')) {
+            return true;
+        }
+
+        $host = parse_url($url, PHP_URL_HOST);
+
+        return is_string($host) && strtolower($host) === 'github.com';
+    }
+
+    /**
      * The clone URL to hand to git, with the token embedded when one exists.
      *
      * The result is only ever passed to a git command; it is never logged,

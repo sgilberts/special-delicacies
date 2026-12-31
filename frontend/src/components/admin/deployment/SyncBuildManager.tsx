@@ -319,6 +319,11 @@ export default function SyncBuildManager() {
               {running === "sync" ? "Synchronising…" : "Building…"}
             </span>
           )}
+          {!busy && selectedId === null && (
+            <span className="text-xs text-[var(--color-text-secondary)]">
+              Register and select an environment below to pull changes and build.
+            </span>
+          )}
         </div>
       </Panel>
 

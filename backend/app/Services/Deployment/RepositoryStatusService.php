@@ -51,9 +51,22 @@ final class RepositoryStatusService
         }
 
         // No credential: prove reachability and the branch through an agent's
-        // git transport. This cannot report permissions, and says so.
+        // git transport when one is available. This cannot report permissions,
+        // and says so.
         $environment ??= DeploymentEnvironment::query()->where('is_active', true)->orderBy('id')->first();
         if ($environment === null) {
+            if ($settings->isGitHubHosted()) {
+                $result = $client->testConnection($branch);
+                $result['source'] = 'api';
+                if ($result['ok']) {
+                    $result['message'] .= ' No token is configured, so this verified public read-only access only (anonymous GitHub API rate limits apply). Register an environment below to pull changes and build.';
+                } else {
+                    $result['message'] .= ' Add a fine-grained access token in the GitHub connection settings (required for private repositories) or register an environment to check through git.';
+                }
+
+                return $this->remember($settings, $result);
+            }
+
             return $this->remember($settings, [
                 'ok' => false,
                 'message' => 'No GitHub credential is configured and no environment is available to check the repository through git. Add a fine-grained access token in the GitHub connection settings.',
@@ -63,7 +76,7 @@ final class RepositoryStatusService
 
         $result = $this->agents->for($environment)->run($environment, ApprovedOperations::REPO_REMOTE, [
             'branch' => $branch,
-            'url' => $settings->authenticatedCloneUrl(),
+            'url' => $settings->authenticatedUrl((string) ($environment->repository_url ?: $settings->repository_url)),
         ]);
 
         if (! $result->ok || ($result->data['remote_sha'] ?? '') === '') {

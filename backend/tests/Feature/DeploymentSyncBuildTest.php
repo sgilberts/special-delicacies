@@ -439,6 +439,46 @@ class DeploymentSyncBuildTest extends TestCase
         $this->assertSame($this->headOf($this->remoteDir), $response->json('data.commit.sha'));
     }
 
+    public function test_a_connection_test_without_a_token_or_environment_checks_a_public_github_repo_via_api(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        DeploymentGitHubSetting::current()->forceFill([
+            'repository_owner' => 'sgilberts',
+            'repository_name' => 'special-delicacies',
+            'repository_url' => 'https://github.com/sgilberts/special-delicacies.git',
+            'branch' => 'main',
+            'auth_method' => DeploymentGitHubSetting::AUTH_NONE,
+            'token' => null,
+        ])->save();
+
+        \Illuminate\Support\Facades\Http::fake([
+            'https://api.github.com/repos/sgilberts/special-delicacies' => \Illuminate\Support\Facades\Http::response([
+                'full_name' => 'sgilberts/special-delicacies',
+                'private' => false,
+                'default_branch' => 'main',
+                'html_url' => 'https://github.com/sgilberts/special-delicacies',
+            ]),
+            'https://api.github.com/repos/sgilberts/special-delicacies/branches/main' => \Illuminate\Support\Facades\Http::response([
+                'commit' => [
+                    'sha' => '1234567890abcdef1234567890abcdef12345678',
+                    'html_url' => 'https://github.com/sgilberts/special-delicacies/commit/1234567890abcdef1234567890abcdef12345678',
+                    'commit' => [
+                        'message' => 'Public commit message',
+                        'author' => ['name' => 'Tester', 'date' => '2026-12-31T00:00:00Z'],
+                    ],
+                ],
+            ]),
+        ]);
+
+        $response = $this->postJson('/api/v1/admin/deployment-github/test')->assertOk();
+
+        $response->assertJsonPath('data.ok', true);
+        $response->assertJsonPath('data.source', 'api');
+        $response->assertJsonPath('data.commit.sha', '1234567890abcdef1234567890abcdef12345678');
+        $this->assertStringContainsString('public read-only access', (string) $response->json('data.message'));
+    }
+
     public function test_the_repository_status_reports_the_commits_and_files_waiting_on_the_remote(): void
     {
         Sanctum::actingAs($this->superAdmin);
