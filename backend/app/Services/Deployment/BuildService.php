@@ -52,6 +52,15 @@ final class BuildService
         $withChecks = (bool) ($options['checks'] ?? false);
         $buildDir = trim((string) ($options['build_dir'] ?? 'dist')) ?: 'dist';
 
+        // The lock is taken before anything is read or run. Probing the
+        // environment first would let a slow read finish after a concurrent
+        // operation released the lock, and the two would then run together.
+        $run = DeploymentRun::start('build.'.$scope, $environment, $actor, $environment->reference());
+        if ($onOutput !== null) {
+            $run->listen($onOutput);
+        }
+        $startedAt = microtime(true);
+
         $status = $this->status->status($environment);
         $report = [
             'scope' => $scope,
@@ -72,15 +81,14 @@ final class BuildService
             'duration_ms' => 0,
         ];
 
-        if (! ($status['connection']['ok'] ?? false)) {
-            return $this->result(false, 'unreachable', (string) ($status['connection']['message'] ?? 'The environment could not be read.'), $report);
+        if (($report['commit'] ?? null) !== null) {
+            $run->operation->forceFill(['previous_commit' => mb_substr((string) $report['commit'], 0, 64)])->save();
         }
 
-        $run = DeploymentRun::start('build.'.$scope, $environment, $actor, $environment->reference(), (string) ($report['commit'] ?? ''));
-        if ($onOutput !== null) {
-            $run->listen($onOutput);
+        if (! ($status['connection']['ok'] ?? false)) {
+            return $this->fail($run, $environment, 'unreachable', (string) ($status['connection']['message'] ?? 'The environment could not be read.'), $report);
         }
-        $startedAt = microtime(true);
+
         $run->log(sprintf('Building %s in %s at commit %s.', $scope, $environment->name, $report['commit_short'] ?? 'unknown'));
 
         if ($report['synchronisation_required']) {

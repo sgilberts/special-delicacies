@@ -65,8 +65,16 @@ trait ParsesOperationOutput
         $files = [];
         foreach (preg_split('/\r?\n/', $output) ?: [] as $line) {
             $line = rtrim($line);
-            if (strlen($line) > 3) {
-                $files[] = substr($line, 3);
+            if ($line === '') {
+                continue;
+            }
+            // `git status --porcelain` prints two status columns, a space and
+            // then the path. Captured output is trimmed, so the first column
+            // is lost whenever it is a space (nothing staged). Match the shape
+            // instead of counting characters, or every path loses its first
+            // letter.
+            if (preg_match('/^\s*[A-Z?!]{1,2}\s+(.+)$/', $line, $matches) === 1) {
+                $files[] = $matches[1];
             }
         }
 
