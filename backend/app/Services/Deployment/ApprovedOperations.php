@@ -24,6 +24,11 @@ final class ApprovedOperations
     public const REPO_BACKUP = 'repo.backup';
     public const REPO_STASH = 'repo.stash';
     public const REPO_SYNC = 'repo.sync';
+    public const REPO_STAGE = 'repo.stage';
+    public const REPO_STAGED = 'repo.staged';
+    public const REPO_UNSTAGE = 'repo.unstage';
+    public const REPO_COMMIT = 'repo.commit';
+    public const REPO_PUSH = 'repo.push';
     public const FRONTEND_INSPECT = 'frontend.inspect';
     public const FRONTEND_INSTALL = 'frontend.install';
     public const FRONTEND_BUILD = 'frontend.build';
@@ -44,6 +49,11 @@ final class ApprovedOperations
         self::REPO_BACKUP,
         self::REPO_STASH,
         self::REPO_SYNC,
+        self::REPO_STAGE,
+        self::REPO_STAGED,
+        self::REPO_UNSTAGE,
+        self::REPO_COMMIT,
+        self::REPO_PUSH,
         self::FRONTEND_INSPECT,
         self::FRONTEND_INSTALL,
         self::FRONTEND_BUILD,
@@ -135,12 +145,38 @@ final class ApprovedOperations
                 // Fast-forward only: a diverged branch is reported, never forced.
                 ['key' => 'merge', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'merge', '--ff-only', 'FETCH_HEAD']],
             ],
+            self::REPO_STAGE => [
+                ['key' => 'stage', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'add', '-A']],
+            ],
+            self::REPO_STAGED => [
+                ['key' => 'staged', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'diff', '--cached', '--name-only']],
+            ],
+            self::REPO_UNSTAGE => [
+                ['key' => 'unstage', 'cwd' => $project, 'argv' => array_merge(
+                    ['git', '-C', $project, 'reset', '-q', 'HEAD', '--'],
+                    self::paths((array) ($params['paths'] ?? [])),
+                )],
+            ],
+            self::REPO_COMMIT => [
+                ['key' => 'commit', 'cwd' => $project, 'argv' => [
+                    'git', '-C', $project,
+                    '-c', 'user.name='.self::authorField((string) ($params['author_name'] ?? 'Deployment Manager'), 'Deployment Manager'),
+                    '-c', 'user.email='.self::authorField((string) ($params['author_email'] ?? 'deployment@special-delicacies.local'), 'deployment@special-delicacies.local'),
+                    'commit', '--no-gpg-sign', '-m', self::commitMessage((string) ($params['message'] ?? '')),
+                ]],
+            ],
+            self::REPO_PUSH => [
+                // Never force-push: a diverged remote is refused cleanly.
+                ['key' => 'push', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'push', $url(), 'HEAD:refs/heads/'.$branch]],
+            ],
             self::FRONTEND_INSPECT => [
                 ['key' => 'inspect', 'cwd' => $frontend, 'argv' => [
-                    'node', '-e',
-                    "const fs=require('fs');const lock=['package-lock.json','pnpm-lock.yaml','yarn.lock'].find(f=>fs.existsSync(f))||null;"
-                    ."let scripts={};try{scripts=JSON.parse(fs.readFileSync('package.json','utf8')).scripts||{};}catch(e){process.stdout.write(JSON.stringify({error:'package.json is missing or unreadable'}));process.exit(0);}"
-                    ."process.stdout.write(JSON.stringify({lock,scripts}));",
+                    'php', '-r',
+                    '$lock=null;foreach([\'package-lock.json\',\'pnpm-lock.yaml\',\'yarn.lock\'] as $f){if(is_file($f)){$lock=$f;break;}}'
+                    .'$raw=@file_get_contents(\'package.json\');$pkg=$raw!==false?json_decode($raw,true):null;'
+                    .'if(!is_array($pkg)){echo json_encode([\'error\'=>\'package.json is missing or unreadable\']);exit(0);}'
+                    .'$scripts=is_array($pkg[\'scripts\']??null)?$pkg[\'scripts\']:new stdClass();'
+                    .'echo json_encode([\'lock\'=>$lock,\'scripts\'=>$scripts]);',
                 ]],
             ],
             self::FRONTEND_INSTALL => [
@@ -192,8 +228,8 @@ final class ApprovedOperations
             ],
             self::VERIFY_ASSETS => [
                 ['key' => 'assets', 'cwd' => $frontend, 'argv' => [
-                    'node', '-e',
-                    "const fs=require('fs');process.exit(fs.existsSync(process.argv[1])?0:1);",
+                    'php', '-r',
+                    'exit(is_file($argv[1])?0:1);',
                     self::join($frontend, (string) ($params['build_dir'] ?? 'dist').'/index.html'),
                 ]],
             ],
@@ -233,6 +269,46 @@ final class ApprovedOperations
     public static function packageManager(string $manager): string
     {
         return in_array($manager, ['npm', 'pnpm', 'yarn'], true) ? $manager : 'npm';
+    }
+
+    /**
+     * Validate a non-empty list of repository-relative paths to unstage.
+     *
+     * @param  array<int, mixed>  $paths
+     * @return list<string>
+     */
+    public static function paths(array $paths): array
+    {
+        $clean = [];
+        foreach ($paths as $path) {
+            $item = str_replace('\\', '/', trim((string) $path));
+            if ($item === '' || str_starts_with($item, '-') || str_starts_with($item, '/') || str_contains($item, '..') || str_contains($item, "\0")) {
+                throw new InvalidArgumentException('One of the repository paths is not valid.');
+            }
+            $clean[] = $item;
+        }
+        if ($clean === []) {
+            throw new InvalidArgumentException('At least one path is required.');
+        }
+
+        return array_values(array_unique($clean));
+    }
+
+    public static function commitMessage(string $message): string
+    {
+        $message = trim(str_replace("\0", '', $message));
+        if ($message === '') {
+            throw new InvalidArgumentException('A commit message is required.');
+        }
+
+        return mb_substr($message, 0, 500);
+    }
+
+    public static function authorField(string $value, string $fallback): string
+    {
+        $clean = trim(preg_replace('/[\r\n\0<>]+/', ' ', $value) ?? '');
+
+        return $clean !== '' ? mb_substr($clean, 0, 120) : $fallback;
     }
 
     /** Join a project directory and a relative directory with the agent's separator. */

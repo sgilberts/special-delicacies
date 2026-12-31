@@ -47,6 +47,9 @@ trait ParsesOperationOutput
                 'commits' => $this->commits($byKey['commits'] ?? ''),
                 'files' => $this->files($byKey['files'] ?? ''),
             ],
+            ApprovedOperations::REPO_STAGED => [
+                'files' => $this->lines($byKey['staged'] ?? ''),
+            ],
             ApprovedOperations::FRONTEND_INSPECT, ApprovedOperations::BACKEND_INSPECT => $this->json($byKey['inspect'] ?? ''),
             default => [],
         };
@@ -144,6 +147,20 @@ trait ParsesOperationOutput
         }
 
         return $files;
+    }
+
+    /** @return list<string> */
+    private function lines(string $output): array
+    {
+        $items = [];
+        foreach (preg_split('/\r?\n/', $output) ?: [] as $line) {
+            $line = trim($line);
+            if ($line !== '') {
+                $items[] = $line;
+            }
+        }
+
+        return $items;
     }
 
     /** @return array<string, mixed> */

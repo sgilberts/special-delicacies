@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DeploymentEnvironment;
 use App\Models\DeploymentOperation;
 use App\Services\Deployment\BuildService;
+use App\Services\Deployment\GitPushService;
 use App\Services\Deployment\GitSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -24,10 +25,11 @@ use Throwable;
  */
 class DeploymentRunController extends Controller
 {
-    private const RUN_ACTIONS = ['github.sync', 'build.frontend', 'build.backend', 'build.full'];
+    private const RUN_ACTIONS = ['github.sync', 'github.push', 'build.frontend', 'build.backend', 'build.full'];
 
     public function __construct(
         private readonly GitSyncService $sync,
+        private readonly GitPushService $push,
         private readonly BuildService $build,
     ) {}
 
@@ -184,6 +186,71 @@ class DeploymentRunController extends Controller
                     'report' => $result['report'],
                     'environment' => $this->environmentSummary($environment->fresh()),
                 ],
+            ];
+        });
+    }
+
+    /** Commit safe local changes and push HEAD to GitHub (JSON). */
+    public function push(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can push to GitHub.');
+
+        $validated = $request->validate([
+            'environment_id' => ['required', 'integer', 'exists:deployment_environments,id'],
+            'message' => ['required', 'string', 'min:3', 'max:500'],
+            'confirmation' => ['required', 'string', 'in:COMMIT AND PUSH'],
+        ]);
+
+        $environment = DeploymentEnvironment::query()->findOrFail($validated['environment_id']);
+
+        try {
+            $result = $this->push->push($environment, $request->user(), $validated['message']);
+        } catch (DeploymentBusyException $exception) {
+            return response()->json(['success' => false, 'message' => $exception->getMessage()], 409);
+        } catch (Throwable $exception) {
+            return response()->json([
+                'success' => false,
+                'message' => 'The commit and push could not run: '.$exception->getMessage(),
+            ], 500);
+        }
+
+        return response()->json([
+            'success' => $result['ok'],
+            'message' => $result['message'],
+            'data' => array_merge($result['data'], [
+                'code' => $result['code'],
+                'operation_id' => $result['operation_id'],
+                'environment' => $this->environmentSummary($environment->fresh()),
+            ]),
+        ], $this->status($result['ok'], $result['code']));
+    }
+
+    /** Commit safe local changes and push HEAD to GitHub (server-sent events). */
+    public function pushStream(Request $request): JsonResponse|StreamedResponse
+    {
+        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can push to GitHub.');
+
+        $validated = $request->validate([
+            'environment_id' => ['required', 'integer', 'exists:deployment_environments,id'],
+            'message' => ['required', 'string', 'min:3', 'max:500'],
+            'confirmation' => ['required', 'string', 'in:COMMIT AND PUSH'],
+        ]);
+
+        $environment = DeploymentEnvironment::query()->findOrFail($validated['environment_id']);
+        $user = $request->user();
+        $message = (string) $validated['message'];
+
+        return $this->stream(function (callable $emit) use ($environment, $user, $message): array {
+            $result = $this->push->push($environment, $user, $message, $emit);
+
+            return [
+                'success' => $result['ok'],
+                'message' => $result['message'],
+                'data' => array_merge($result['data'], [
+                    'code' => $result['code'],
+                    'operation_id' => $result['operation_id'],
+                    'environment' => $this->environmentSummary($environment->fresh()),
+                ]),
             ];
         });
     }

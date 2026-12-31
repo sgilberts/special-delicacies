@@ -118,10 +118,15 @@ final class HttpAgent implements DeploymentAgent
      */
     private function safeParams(array $params): array
     {
-        $allowed = ['branch', 'url', 'package_manager', 'build_dir', 'locked', 'label'];
+        $allowed = ['branch', 'url', 'package_manager', 'build_dir', 'locked', 'label', 'message', 'author_name', 'author_email', 'paths'];
         $safe = [];
         foreach ($allowed as $key) {
-            if (array_key_exists($key, $params)) {
+            if (! array_key_exists($key, $params)) {
+                continue;
+            }
+            if ($key === 'paths' && is_array($params[$key])) {
+                $safe[$key] = array_values(array_map('strval', $params[$key]));
+            } else {
                 $safe[$key] = is_bool($params[$key]) ? $params[$key] : (string) $params[$key];
             }
         }

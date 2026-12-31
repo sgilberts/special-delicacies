@@ -25,7 +25,8 @@ const CLOCK_SKEW = 300;
 // App\Services\Deployment\ApprovedOperations in the application.
 const OPERATIONS = [
     'probe', 'repo.status', 'repo.remote', 'repo.fetch', 'repo.compare', 'repo.backup',
-    'repo.stash', 'repo.sync', 'frontend.inspect', 'frontend.install', 'frontend.build',
+    'repo.stash', 'repo.sync', 'repo.stage', 'repo.staged', 'repo.unstage', 'repo.commit',
+    'repo.push', 'frontend.inspect', 'frontend.install', 'frontend.build',
     'frontend.typecheck', 'frontend.lint', 'backend.inspect', 'backend.install',
     'backend.validate', 'backend.boot', 'verify.assets',
 ];
@@ -151,12 +152,48 @@ function agent_commands(string $operation, array $params, array $config): array
             ]]];
         case 'repo.sync':
             return [['key' => 'merge', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'merge', '--ff-only', 'FETCH_HEAD']]];
+        case 'repo.stage':
+            return [['key' => 'stage', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'add', '-A']]];
+        case 'repo.staged':
+            return [['key' => 'staged', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'diff', '--cached', '--name-only']]];
+        case 'repo.unstage':
+            $paths = [];
+            foreach ((array) ($params['paths'] ?? []) as $path) {
+                $item = str_replace('\\', '/', trim((string) $path));
+                if ($item === '' || str_starts_with($item, '-') || str_starts_with($item, '/') || str_contains($item, '..') || str_contains($item, "\0")) {
+                    throw new InvalidArgumentException('One of the repository paths is not valid.');
+                }
+                $paths[] = $item;
+            }
+            if ($paths === []) {
+                throw new InvalidArgumentException('At least one path is required.');
+            }
+
+            return [['key' => 'unstage', 'cwd' => $project, 'argv' => array_merge(['git', '-C', $project, 'reset', '-q', 'HEAD', '--'], array_values(array_unique($paths)))]];
+        case 'repo.commit':
+            $message = trim(str_replace("\0", '', (string) ($params['message'] ?? '')));
+            if ($message === '') {
+                throw new InvalidArgumentException('A commit message is required.');
+            }
+            $authorName = trim((string) preg_replace('/[\r\n\0<>]+/', ' ', (string) ($params['author_name'] ?? 'Deployment Manager'))) ?: 'Deployment Manager';
+            $authorEmail = trim((string) preg_replace('/[\r\n\0<>]+/', ' ', (string) ($params['author_email'] ?? 'deployment@special-delicacies.local'))) ?: 'deployment@special-delicacies.local';
+
+            return [['key' => 'commit', 'cwd' => $project, 'argv' => [
+                'git', '-C', $project,
+                '-c', 'user.name='.mb_substr($authorName, 0, 120),
+                '-c', 'user.email='.mb_substr($authorEmail, 0, 120),
+                'commit', '--no-gpg-sign', '-m', mb_substr($message, 0, 500),
+            ]]];
+        case 'repo.push':
+            return [['key' => 'push', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'push', $url(), 'HEAD:refs/heads/'.$branch]]];
         case 'frontend.inspect':
             return [['key' => 'inspect', 'cwd' => $frontend, 'argv' => [
-                'node', '-e',
-                "const fs=require('fs');const lock=['package-lock.json','pnpm-lock.yaml','yarn.lock'].find(f=>fs.existsSync(f))||null;"
-                ."let scripts={};try{scripts=JSON.parse(fs.readFileSync('package.json','utf8')).scripts||{};}catch(e){process.stdout.write(JSON.stringify({error:'package.json is missing or unreadable'}));process.exit(0);}"
-                ."process.stdout.write(JSON.stringify({lock,scripts}));",
+                'php', '-r',
+                '$lock=null;foreach([\'package-lock.json\',\'pnpm-lock.yaml\',\'yarn.lock\'] as $f){if(is_file($f)){$lock=$f;break;}}'
+                .'$raw=@file_get_contents(\'package.json\');$pkg=$raw!==false?json_decode($raw,true):null;'
+                .'if(!is_array($pkg)){echo json_encode([\'error\'=>\'package.json is missing or unreadable\']);exit(0);}'
+                .'$scripts=is_array($pkg[\'scripts\']??null)?$pkg[\'scripts\']:new stdClass();'
+                .'echo json_encode([\'lock\'=>$lock,\'scripts\'=>$scripts]);',
             ]]];
         case 'frontend.install':
             return [['key' => 'install', 'cwd' => $frontend, 'argv' => match ($manager) {
@@ -191,8 +228,8 @@ function agent_commands(string $operation, array $params, array $config): array
             return [['key' => 'boot', 'cwd' => $backend, 'argv' => ['php', 'artisan', '--version']]];
         case 'verify.assets':
             return [['key' => 'assets', 'cwd' => $frontend, 'argv' => [
-                'node', '-e',
-                'const fs=require("fs");process.exit(fs.existsSync(process.argv[1])?0:1);',
+                'php', '-r',
+                'exit(is_file($argv[1])?0:1);',
                 agent_join($frontend, $buildDir.'/index.html'),
             ]]];
     }
@@ -212,6 +249,16 @@ function agent_execute(array $command, int $timeout): array
     $output = '';
     $exit = 127;
     $ok = false;
+
+    if (! is_dir($command['cwd'])) {
+        return [
+            'key' => $command['key'],
+            'command' => implode(' ', $command['argv']),
+            'exit_code' => 127,
+            'output' => 'The directory '.$command['cwd'].' does not exist on this host.',
+            'ok' => false,
+        ];
+    }
 
     $process = @proc_open($command['argv'], $descriptors, $pipes, $command['cwd']);
     if (is_resource($process)) {
@@ -337,6 +384,8 @@ function agent_data(string $operation, array $steps): array
             return ['commits' => $commits, 'files' => $files];
         case 'repo.backup':
             return ['diff' => (string) ($byKey['diff'] ?? ''), 'head' => trim($byKey['head'] ?? '')];
+        case 'repo.staged':
+            return ['files' => array_values(array_filter(array_map('trim', preg_split('/\r?\n/', $byKey['staged'] ?? '') ?: [])))];
         case 'frontend.inspect':
         case 'backend.inspect':
             return $json($byKey['inspect'] ?? '');

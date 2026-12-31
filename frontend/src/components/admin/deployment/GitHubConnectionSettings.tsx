@@ -73,8 +73,9 @@ export default function GitHubConnectionSettings({ settings, onSaved, onNotice, 
         <div className="min-w-0">
           <h3 className="text-base font-bold text-[var(--color-text)]">GitHub connection</h3>
           <p className="text-xs text-[var(--color-text-secondary)]">
-            The repository, branch and credential every environment synchronises from. Use a fine-grained access token
-            with read access to contents and metadata; the value is encrypted on the server and never shown again.
+            The repository, branch and credential every environment synchronises with. Use a fine-grained access token
+            with read access to contents and metadata (or <strong>read and write</strong> access to Contents to commit
+            and push from this page); the value is encrypted on the server and never shown again.
           </p>
         </div>
       </div>

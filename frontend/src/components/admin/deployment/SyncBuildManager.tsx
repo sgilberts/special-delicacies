@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle, CheckCircle2, DownloadCloud, FileDiff, GitBranch, GitCommitHorizontal,
-  History, LoaderCircle, PackageCheck, RefreshCw, Rocket, Terminal, Wifi,
+  History, LoaderCircle, PackageCheck, RefreshCw, Rocket, Terminal, UploadCloud, Wifi,
 } from "lucide-react";
 import api from "@/lib/api";
 import {
@@ -21,7 +21,7 @@ const SCOPES: Array<{ value: BuildScope; label: string; hint: string }> = [
 ];
 
 interface Pending {
-  mode: "sync" | "build";
+  mode: "sync" | "push" | "build";
   scope: BuildScope;
   snapshot: boolean;
 }
@@ -45,7 +45,7 @@ export default function SyncBuildManager() {
   const [loading, setLoading] = useState(true);
   const [statusLoading, setStatusLoading] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [running, setRunning] = useState<"sync" | "build" | null>(null);
+  const [running, setRunning] = useState<"sync" | "push" | "build" | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [report, setReport] = useState<BuildReport | null>(null);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -53,6 +53,7 @@ export default function SyncBuildManager() {
   const [notice, setNotice] = useState("");
   const [pending, setPending] = useState<Pending | null>(null);
   const [confirmation, setConfirmation] = useState("");
+  const [commitMessage, setCommitMessage] = useState("");
 
   const selected = environments.find((environment) => environment.id === selectedId) ?? null;
 
@@ -158,15 +159,24 @@ export default function SyncBuildManager() {
     const mode = pending.mode;
     const phrase = mode === "sync"
       ? (pending.snapshot ? "SYNCHRONISE WITH SNAPSHOT" : "SYNCHRONISE")
-      : "BUILD APPLICATION";
+      : mode === "push"
+        ? "COMMIT AND PUSH"
+        : "BUILD APPLICATION";
     if (confirmation !== phrase) return;
+    if (mode === "push" && commitMessage.trim().length < 3) return;
 
     setRunning(mode);
     setError("");
     setNotice("");
     setResult(null);
     setReport(null);
-    setLog([mode === "sync" ? "Starting synchronisation…" : "Starting build…"]);
+    setLog([
+      mode === "sync"
+        ? "Starting synchronisation…"
+        : mode === "push"
+          ? "Starting commit and push…"
+          : "Starting build…",
+    ]);
 
     try {
       const response = mode === "sync"
@@ -175,11 +185,17 @@ export default function SyncBuildManager() {
           { environment_id: selectedId, confirmation: phrase, allow_snapshot: pending.snapshot },
           (line) => setLog((current) => [...current.slice(-400), line]),
         )
-        : await streamOperation<{ report: BuildReport }>(
-          "/admin/deployment-runs/build/stream",
-          { environment_id: selectedId, scope: pending.scope, confirmation: phrase },
-          (line) => setLog((current) => [...current.slice(-400), line]),
-        );
+        : mode === "push"
+          ? await streamOperation<Record<string, unknown>>(
+            "/admin/deployment-runs/push/stream",
+            { environment_id: selectedId, message: commitMessage.trim(), confirmation: phrase },
+            (line) => setLog((current) => [...current.slice(-400), line]),
+          )
+          : await streamOperation<{ report: BuildReport }>(
+            "/admin/deployment-runs/build/stream",
+            { environment_id: selectedId, scope: pending.scope, confirmation: phrase },
+            (line) => setLog((current) => [...current.slice(-400), line]),
+          );
 
       if (mode === "build" && response.data && "report" in response.data) {
         setReport((response.data as { report: BuildReport }).report);
@@ -189,6 +205,7 @@ export default function SyncBuildManager() {
       if (response.success) setNotice(response.message); else setError(response.message);
       setPending(null);
       setConfirmation("");
+      setCommitMessage("");
 
       await Promise.all([
         loadEnvironments(),
@@ -211,7 +228,11 @@ export default function SyncBuildManager() {
   const dirty = status?.deployed.dirty ?? [];
   const updates = status?.updates;
   const phrase = pending
-    ? (pending.mode === "sync" ? (pending.snapshot ? "SYNCHRONISE WITH SNAPSHOT" : "SYNCHRONISE") : "BUILD APPLICATION")
+    ? (pending.mode === "sync"
+      ? (pending.snapshot ? "SYNCHRONISE WITH SNAPSHOT" : "SYNCHRONISE")
+      : pending.mode === "push"
+        ? "COMMIT AND PUSH"
+        : "BUILD APPLICATION")
     : "";
 
   if (loading) {
@@ -307,6 +328,14 @@ export default function SyncBuildManager() {
           </button>
           <button
             type="button"
+            className={buttonSecondary}
+            disabled={busy || selectedId === null}
+            onClick={() => { setPending({ mode: "push", scope: "full", snapshot: false }); setConfirmation(""); setCommitMessage(""); setResult(null); }}
+          >
+            <UploadCloud size={15} aria-hidden="true" /> Commit &amp; Push to GitHub
+          </button>
+          <button
+            type="button"
             className={buttonPrimary}
             disabled={busy || selectedId === null}
             onClick={() => { setPending({ mode: "build", scope: "full", snapshot: false }); setConfirmation(""); setResult(null); }}
@@ -316,7 +345,7 @@ export default function SyncBuildManager() {
           {busy && (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--color-text-secondary)]">
               <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-              {running === "sync" ? "Synchronising…" : "Building…"}
+              {running === "sync" ? "Synchronising…" : running === "push" ? "Pushing…" : "Building…"}
             </span>
           )}
           {!busy && selectedId === null && (
@@ -563,14 +592,23 @@ export default function SyncBuildManager() {
 
       {pending && (
         <Modal
-          title={pending.mode === "sync" ? "Pull the latest changes from GitHub" : "Build the application"}
-          onClose={() => { if (!busy) { setPending(null); setConfirmation(""); } }}
+          title={pending.mode === "sync"
+            ? "Pull the latest changes from GitHub"
+            : pending.mode === "push"
+              ? "Commit and push changes to GitHub"
+              : "Build the application"}
+          onClose={() => { if (!busy) { setPending(null); setConfirmation(""); setCommitMessage(""); } }}
           footer={
             <div className="flex justify-end gap-2">
-              <button type="button" className={buttonSecondary} disabled={busy} onClick={() => { setPending(null); setConfirmation(""); }}>Cancel</button>
-              <button type="button" className={buttonPrimary} disabled={busy || confirmation !== phrase} onClick={() => void run()}>
+              <button type="button" className={buttonSecondary} disabled={busy} onClick={() => { setPending(null); setConfirmation(""); setCommitMessage(""); }}>Cancel</button>
+              <button
+                type="button"
+                className={buttonPrimary}
+                disabled={busy || confirmation !== phrase || (pending.mode === "push" && commitMessage.trim().length < 3)}
+                onClick={() => void run()}
+              >
                 {busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : null}
-                {busy ? "Running…" : pending.mode === "sync" ? "Synchronise now" : "Build now"}
+                {busy ? "Running…" : pending.mode === "sync" ? "Synchronise now" : pending.mode === "push" ? "Commit & push now" : "Build now"}
               </button>
             </div>
           }
@@ -609,6 +647,39 @@ export default function SyncBuildManager() {
                     </span>
                   </label>
                 )}
+              </>
+            ) : pending.mode === "push" ? (
+              <>
+                <p>
+                  Stages non-sensitive changes, creates a commit on this environment, and pushes to the branch on GitHub
+                  without force-pushing. Secret and local files (<span className="font-mono">.env</span>,{" "}
+                  <span className="font-mono">*.env</span>, <span className="font-mono">.DS_Store</span>, private keys)
+                  are automatically skipped. Pushing over HTTPS requires a fine-grained token with{" "}
+                  <strong>Contents: Read and write</strong> permission.
+                </p>
+                {dirty.length > 0 ? (
+                  <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3 text-xs">
+                    <p className="font-semibold text-[var(--color-text)]">{dirty.length} changed path(s) detected:</p>
+                    <ul className="mt-1 list-inside list-disc font-mono">
+                      {dirty.slice(0, 12).map((file) => <li key={file}>{file}</li>)}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3 text-xs">
+                    Working tree is clean — any existing local commits ahead of GitHub will be pushed.
+                  </p>
+                )}
+                <label className="block">
+                  <span className="mb-1 block text-xs font-bold uppercase tracking-wider">Commit message</span>
+                  <input
+                    value={commitMessage}
+                    onChange={(event) => setCommitMessage(event.target.value)}
+                    className={inputClass}
+                    placeholder="Describe the changes to commit and push"
+                    maxLength={500}
+                    autoComplete="off"
+                  />
+                </label>
               </>
             ) : (
               <>

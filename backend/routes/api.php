@@ -561,8 +561,10 @@ Route::prefix('v1')->group(function () {
             ->prefix('admin/deployment-runs')
             ->group(function () {
                 Route::post('/sync', [DeploymentRunController::class, 'sync'])->middleware('throttle:deployment-runs');
+                Route::post('/push', [DeploymentRunController::class, 'push'])->middleware('throttle:deployment-runs');
                 Route::post('/build', [DeploymentRunController::class, 'build'])->middleware('throttle:deployment-runs');
                 Route::post('/sync/stream', [DeploymentRunController::class, 'syncStream'])->middleware('throttle:deployment-runs');
+                Route::post('/push/stream', [DeploymentRunController::class, 'pushStream'])->middleware('throttle:deployment-runs');
                 Route::post('/build/stream', [DeploymentRunController::class, 'buildStream'])->middleware('throttle:deployment-runs');
                 Route::get('/history', [DeploymentRunController::class, 'history'])->middleware('throttle:60,1');
                 Route::get('/{operation}', [DeploymentRunController::class, 'show'])->middleware('throttle:120,1');

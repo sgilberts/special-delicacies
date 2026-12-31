@@ -600,4 +600,69 @@ class DeploymentSyncBuildTest extends TestCase
             $this->git($this->projectDir, ['stash', 'show', '-p']),
         );
     }
+
+    public function test_frontend_inspect_works_via_php_without_requiring_node(): void
+    {
+        $environment = $this->environment();
+        $result = app(\App\Services\Deployment\Agents\AgentFactory::class)
+            ->for($environment)
+            ->run($environment, \App\Services\Deployment\ApprovedOperations::FRONTEND_INSPECT);
+
+        $this->assertTrue($result->ok, $result->error);
+        $this->assertArrayHasKey('scripts', $result->data);
+        $this->assertArrayHasKey('build', $result->data['scripts']);
+    }
+
+    public function test_commit_and_push_commits_safe_files_skips_secrets_and_pushes_to_remote(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $environment = $this->environment();
+        $before = $this->headOf($this->remoteDir);
+
+        $this->writeFile($this->projectDir.'/docs/pushed-from-panel.md', "# Pushed\n");
+        $this->writeFile($this->projectDir.'/sd-bck.env', "DB_PASSWORD=should-never-be-pushed\n");
+        $this->writeFile($this->projectDir.'/.DS_Store', "macos");
+
+        $response = $this->postJson('/api/v1/admin/deployment-runs/push', [
+            'environment_id' => $environment->id,
+            'message' => 'Push docs update from panel',
+            'confirmation' => 'COMMIT AND PUSH',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $newCommit = (string) $response->json('data.new_commit');
+        $this->assertNotSame($before, $newCommit);
+        $this->assertSame($newCommit, $this->headOf($this->remoteDir));
+        $this->assertContains('docs/pushed-from-panel.md', $response->json('data.committed_files'));
+        $this->assertContains('sd-bck.env', $response->json('data.skipped_files'));
+        $this->assertContains('.DS_Store', $response->json('data.skipped_files'));
+
+        $remoteTree = $this->git($this->remoteDir, ['ls-tree', '-r', '--name-only', 'main']);
+        $this->assertStringContainsString('docs/pushed-from-panel.md', $remoteTree);
+        $this->assertStringNotContainsString('sd-bck.env', $remoteTree);
+        $this->assertStringNotContainsString('.DS_Store', $remoteTree);
+
+        $history = $this->getJson('/api/v1/admin/deployment-runs/history')->assertOk()->json('data');
+        $this->assertSame('github.push', $history[0]['action']);
+        $this->assertSame('success', $history[0]['status']);
+    }
+
+    public function test_push_requires_super_admin_and_confirmation_phrase(): void
+    {
+        $environment = $this->environment();
+
+        Sanctum::actingAs($this->staff);
+        $this->postJson('/api/v1/admin/deployment-runs/push', [
+            'environment_id' => $environment->id,
+            'message' => 'Test push',
+            'confirmation' => 'COMMIT AND PUSH',
+        ])->assertForbidden();
+
+        Sanctum::actingAs($this->superAdmin);
+        $this->postJson('/api/v1/admin/deployment-runs/push', [
+            'environment_id' => $environment->id,
+            'message' => 'Test push',
+            'confirmation' => 'wrong',
+        ])->assertStatus(422);
+    }
 }

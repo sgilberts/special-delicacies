@@ -126,7 +126,12 @@ final class BuildService
                     'package_manager' => $manager,
                     'locked' => ($data['lock'] ?? null) !== null,
                 ], $report, 'Frontend dependencies')) {
-                    return $this->fail($run, $environment, 'frontend_install_failed', 'Frontend dependencies could not be installed.', $report);
+                    $exit = $report['steps'][array_key_last($report['steps'])]['exit_code'] ?? 1;
+                    $message = $exit === 127
+                        ? "Frontend dependencies could not be installed because {$manager} / Node.js is not available on this host. Install Node.js on the server (or add it to PATH), or build frontend assets locally/in CI and deploy them."
+                        : 'Frontend dependencies could not be installed.';
+
+                    return $this->fail($run, $environment, 'frontend_install_failed', $message, $report);
                 }
 
                 if ($withChecks && isset($scripts['typecheck'])) {
@@ -142,7 +147,12 @@ final class BuildService
                 }
 
                 if (! $this->step($run, $agent, $environment, ApprovedOperations::FRONTEND_BUILD, ['package_manager' => $manager], $report, 'Frontend build')) {
-                    return $this->fail($run, $environment, 'frontend_build_failed', 'The frontend build failed.', $report);
+                    $exit = $report['steps'][array_key_last($report['steps'])]['exit_code'] ?? 1;
+                    $message = $exit === 127
+                        ? "The frontend build could not run because {$manager} / Node.js is not available on this host. Install Node.js on the server (or add it to PATH), or build frontend assets locally/in CI and deploy them."
+                        : 'The frontend build failed.';
+
+                    return $this->fail($run, $environment, 'frontend_build_failed', $message, $report);
                 }
 
                 if (! $this->step($run, $agent, $environment, ApprovedOperations::VERIFY_ASSETS, ['build_dir' => $buildDir], $report, 'Generated assets')) {
