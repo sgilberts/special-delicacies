@@ -185,7 +185,9 @@ Route::prefix('v1')->group(function () {
     // Deployment access is independent from restaurant accounts. Pairing codes
     // are one-time; the browser receives only an expiring HttpOnly session.
     Route::get('/deployment/access/status', [DeploymentAccessController::class, 'status'])->middleware('throttle:60,1');
-    Route::post('/deployment/access/pair', [DeploymentAccessController::class, 'pair'])->middleware('throttle:5,1');
+    // Pairing codes have 256 bits of entropy and expire after an hour. Keep a
+    // per-IP cap for abuse control, but allow ordinary retry and shared-NAT use.
+    Route::post('/deployment/access/pair', [DeploymentAccessController::class, 'pair'])->middleware('throttle:30,1');
     Route::post('/deployment/access/logout', [DeploymentAccessController::class, 'logout'])
         ->middleware(['deployment.authorized', 'throttle:10,1']);
 

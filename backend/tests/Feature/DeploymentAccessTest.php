@@ -12,6 +12,16 @@ class DeploymentAccessTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_pairing_allows_normal_retries_before_the_rate_limit(): void
+    {
+        $destination = rtrim((string) config('app.frontend_url'), '/').'/deployment-settings?deployment-access=invalid';
+
+        for ($attempt = 0; $attempt < 6; $attempt++) {
+            $this->post('/api/v1/deployment/access/pair', ['pairing_code' => 'invalid-code'])
+                ->assertRedirect($destination);
+        }
+    }
+
     public function test_a_one_time_pairing_code_creates_an_http_only_deployment_session_without_an_app_login(): void
     {
         RestaurantSetting::setValue(DeploymentService::SETTING_ENABLED, 'true', 'deployment');
