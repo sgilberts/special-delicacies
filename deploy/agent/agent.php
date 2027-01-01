@@ -24,7 +24,7 @@ const CLOCK_SKEW = 300;
 // The complete list of operations this agent will ever run. It mirrors
 // App\Services\Deployment\ApprovedOperations in the application.
 const OPERATIONS = [
-    'probe', 'repo.status', 'repo.remote', 'repo.fetch', 'repo.compare', 'repo.backup',
+    'probe', 'repo.status', 'repo.identity', 'repo.remote', 'repo.fetch', 'repo.compare', 'repo.backup',
     'repo.stash', 'repo.sync', 'repo.stage', 'repo.staged', 'repo.unstage', 'repo.commit',
     'repo.push', 'frontend.inspect', 'frontend.install', 'frontend.build',
     'frontend.typecheck', 'frontend.lint', 'backend.inspect', 'backend.install',
@@ -129,8 +129,10 @@ function agent_commands(string $operation, array $params, array $config): array
             return [
                 ['key' => 'branch', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'rev-parse', '--abbrev-ref', 'HEAD']],
                 ['key' => 'head', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'rev-parse', 'HEAD']],
-                ['key' => 'working_tree', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'status', '--porcelain']],
+                ['key' => 'working_tree', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'status', '--porcelain=v1', '--untracked-files=all']],
             ];
+        case 'repo.identity':
+            return [['key' => 'identity', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'var', 'GIT_AUTHOR_IDENT']]];
         case 'repo.remote':
             return [['key' => 'remote', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'ls-remote', $url(), 'refs/heads/'.$branch]]];
         case 'repo.fetch':
@@ -153,7 +155,19 @@ function agent_commands(string $operation, array $params, array $config): array
         case 'repo.sync':
             return [['key' => 'merge', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'merge', '--ff-only', 'FETCH_HEAD']]];
         case 'repo.stage':
-            return [['key' => 'stage', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'add', '-A']]];
+            $paths = [];
+            foreach ((array) ($params['paths'] ?? []) as $path) {
+                $item = str_replace('\\', '/', trim((string) $path));
+                if ($item === '' || str_starts_with($item, '-') || str_starts_with($item, '/') || str_contains($item, '..') || str_contains($item, "\0")) {
+                    throw new InvalidArgumentException('One of the repository paths is not valid.');
+                }
+                $paths[] = $item;
+            }
+            if ($paths === []) {
+                throw new InvalidArgumentException('At least one path is required.');
+            }
+
+            return [['key' => 'stage', 'cwd' => $project, 'argv' => array_merge(['git', '-C', $project, 'add', '--'], array_values(array_unique($paths)))]];
         case 'repo.staged':
             return [['key' => 'staged', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'diff', '--cached', '--name-only']]];
         case 'repo.unstage':
@@ -175,13 +189,8 @@ function agent_commands(string $operation, array $params, array $config): array
             if ($message === '') {
                 throw new InvalidArgumentException('A commit message is required.');
             }
-            $authorName = trim((string) preg_replace('/[\r\n\0<>]+/', ' ', (string) ($params['author_name'] ?? 'Deployment Manager'))) ?: 'Deployment Manager';
-            $authorEmail = trim((string) preg_replace('/[\r\n\0<>]+/', ' ', (string) ($params['author_email'] ?? 'deployment@special-delicacies.local'))) ?: 'deployment@special-delicacies.local';
-
             return [['key' => 'commit', 'cwd' => $project, 'argv' => [
                 'git', '-C', $project,
-                '-c', 'user.name='.mb_substr($authorName, 0, 120),
-                '-c', 'user.email='.mb_substr($authorEmail, 0, 120),
                 'commit', '--no-gpg-sign', '-m', mb_substr($message, 0, 500),
             ]]];
         case 'repo.push':
@@ -331,10 +340,18 @@ function agent_data(string $operation, array $steps): array
             ];
         case 'repo.status':
             $dirty = [];
+            $changes = [];
             foreach (preg_split('/\r?\n/', $byKey['working_tree'] ?? '') ?: [] as $line) {
                 $line = rtrim($line);
                 if (strlen($line) > 3) {
-                    $dirty[] = substr($line, 3);
+                    $path = trim(substr($line, 3));
+                    $index = $line[0] ?? ' ';
+                    $worktree = $line[1] ?? ' ';
+                    $dirty[] = $path;
+                    $kind = ($index === '?' || $worktree === '?') ? 'untracked'
+                        : (($index !== ' ' && $worktree === ' ') ? 'staged'
+                            : (($index === ' ' && $worktree !== ' ') ? 'unstaged' : 'staged_and_unstaged'));
+                    $changes[] = ['path' => $path, 'index' => $index, 'worktree' => $worktree, 'kind' => $kind];
                 }
             }
 
@@ -342,7 +359,10 @@ function agent_data(string $operation, array $steps): array
                 'branch' => trim($byKey['branch'] ?? ''),
                 'head' => trim($byKey['head'] ?? ''),
                 'dirty' => array_values(array_unique($dirty)),
+                'changes' => $changes,
             ];
+        case 'repo.identity':
+            return ['identity' => trim($byKey['identity'] ?? '')];
         case 'repo.remote':
             foreach (preg_split('/\r?\n/', $byKey['remote'] ?? '') ?: [] as $line) {
                 $parts = preg_split('/\s+/', trim($line)) ?: [];

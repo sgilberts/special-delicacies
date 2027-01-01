@@ -3,12 +3,12 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\Deployment\DeploymentAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class DeploymentActionController extends Controller
@@ -16,7 +16,7 @@ class DeploymentActionController extends Controller
     /** Run a small, fixed set of deployment commands for a super administrator. */
     public function run(Request $request, string $action): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can run deployment actions.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to run deployment actions.');
 
         // Migrations and seeders are handled by DeploymentController, which
         // validates an approved seeder name and the force/normal migration mode.
@@ -47,7 +47,7 @@ class DeploymentActionController extends Controller
                 'action' => $action,
                 'command' => $command,
                 'exit_code' => $exitCode,
-                'user_id' => $request->user()->getAuthIdentifier(),
+                'user_id' => $request->user()?->getAuthIdentifier(),
             ]);
 
             return response()->json([
@@ -63,7 +63,7 @@ class DeploymentActionController extends Controller
             Log::error('Deployment artisan action failed.', [
                 'action' => $action,
                 'command' => $command,
-                'user_id' => $request->user()->getAuthIdentifier(),
+                'user_id' => $request->user()?->getAuthIdentifier(),
                 'exception' => $exception::class,
             ]);
 

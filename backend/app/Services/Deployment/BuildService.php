@@ -21,7 +21,9 @@ use Throwable;
 final class BuildService
 {
     public const SCOPE_FRONTEND = 'frontend';
+
     public const SCOPE_BACKEND = 'backend';
+
     public const SCOPE_FULL = 'full';
 
     public const SCOPES = [self::SCOPE_FRONTEND, self::SCOPE_BACKEND, self::SCOPE_FULL];
@@ -36,7 +38,7 @@ final class BuildService
      * @param  callable(string): void|null  $onOutput
      * @return array{ok: bool, code: string, message: string, report: array<string, mixed>, operation_id: int|null}
      */
-    public function build(DeploymentEnvironment $environment, string $scope, User $actor, array $options = [], ?callable $onOutput = null): array
+    public function build(DeploymentEnvironment $environment, string $scope, ?User $actor, array $options = [], ?callable $onOutput = null): array
     {
         if (! in_array($scope, self::SCOPES, true)) {
             return $this->result(false, 'invalid_scope', 'That build scope is not supported.', []);
@@ -62,6 +64,7 @@ final class BuildService
         $startedAt = microtime(true);
 
         $status = $this->status->status($environment);
+        $probe = $agent->run($environment, ApprovedOperations::PROBE);
         $report = [
             'scope' => $scope,
             'environment' => $environment->name,
@@ -72,6 +75,7 @@ final class BuildService
             'remote_commit' => $status['remote']['commit'] ?? null,
             'synchronisation_required' => (bool) ($status['updates']['available'] ?? false),
             'checks_requested' => $withChecks,
+            'tools' => (array) ($probe->data['versions'] ?? []),
             'build_dir' => $buildDir,
             'steps' => [],
             'warnings' => [],
@@ -87,6 +91,10 @@ final class BuildService
 
         if (! ($status['connection']['ok'] ?? false)) {
             return $this->fail($run, $environment, 'unreachable', (string) ($status['connection']['message'] ?? 'The environment could not be read.'), $report);
+        }
+
+        if (! $probe->ok) {
+            return $this->fail($run, $environment, 'unreachable', 'The environment tools could not be probed: '.$this->reason($probe), $report);
         }
 
         $run->log(sprintf('Building %s in %s at commit %s.', $scope, $environment->name, $report['commit_short'] ?? 'unknown'));

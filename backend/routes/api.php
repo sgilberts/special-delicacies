@@ -1,140 +1,61 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AccountVerificationController;
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
-use App\Http\Controllers\Api\V1\Admin\AdminNotificationController;
-use App\Http\Controllers\Api\V1\Admin\ServiceOverviewController;
 use App\Http\Controllers\Api\V1\Admin\AdminCommunicationSettingsController;
+use App\Http\Controllers\Api\V1\Admin\AdminCustomerController;
+use App\Http\Controllers\Api\V1\Admin\AdminDashboardController;
+use App\Http\Controllers\Api\V1\Admin\AdminEmailPreviewController;
+use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyController;
+use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyRewardController;
+use App\Http\Controllers\Api\V1\Admin\AdminNotificationController;
+use App\Http\Controllers\Api\V1\Admin\AdminOrderController;
+use App\Http\Controllers\Api\V1\Admin\AdminPaymentGatewayController;
+use App\Http\Controllers\Api\V1\Admin\AdminRolePermissionController;
+use App\Http\Controllers\Api\V1\Admin\AdminSchoolController;
+use App\Http\Controllers\Api\V1\Admin\AdminStaffController;
+use App\Http\Controllers\Api\V1\Admin\AdminStaffSecurityController;
+use App\Http\Controllers\Api\V1\Admin\AdminTableQrController;
+use App\Http\Controllers\Api\V1\Admin\AdminWebsiteContentController;
+use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringController;
+use App\Http\Controllers\Api\V1\Admin\ChatAdminController;
+use App\Http\Controllers\Api\V1\Admin\CommercialDocumentController;
+use App\Http\Controllers\Api\V1\Admin\Contracts\RecurringOccurrenceController;
+use App\Http\Controllers\Api\V1\Admin\Contracts\RecurringPlanController;
+use App\Http\Controllers\Api\V1\Admin\Contracts\ServiceContractController;
+use App\Http\Controllers\Api\V1\Admin\CorporateOrderController as AdminCorporateOrderController;
+use App\Http\Controllers\Api\V1\Admin\CorporateOrganisationController as AdminCorporateOrganisationController;
+use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
+use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
+use App\Http\Controllers\Api\V1\Admin\CrmCustomerController;
+use App\Http\Controllers\Api\V1\Admin\CustomerCreditController as AdminCustomerCreditController;
+use App\Http\Controllers\Api\V1\Admin\CustomerFeedbackController as AdminCustomerFeedbackController;
+use App\Http\Controllers\Api\V1\Admin\DeliveryDispatchController;
+use App\Http\Controllers\Api\V1\Admin\DeliveryFleetController;
+use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentActionController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentEnvironmentController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentGitHubController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentManagementController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentRunController;
+use App\Http\Controllers\Api\V1\Admin\DeploymentSettingsController;
+use App\Http\Controllers\Api\V1\Admin\DepositController as AdminDepositController;
 use App\Http\Controllers\Api\V1\Admin\Finance\CostCentreController;
 use App\Http\Controllers\Api\V1\Admin\Finance\CustomerCreditLimitController;
 use App\Http\Controllers\Api\V1\Admin\Finance\FinancialCategoryController;
 use App\Http\Controllers\Api\V1\Admin\Finance\OperationalSummaryController;
 use App\Http\Controllers\Api\V1\Admin\Finance\PayablesController;
 use App\Http\Controllers\Api\V1\Admin\Finance\ReceivablesController;
-use App\Http\Controllers\Api\V1\Admin\Contracts\RecurringOccurrenceController;
-use App\Http\Controllers\Api\V1\Admin\Contracts\RecurringPlanController;
-use App\Http\Controllers\Api\V1\Admin\Contracts\ServiceContractController;
-use App\Http\Controllers\Api\V1\OrganisationContractController;
-use App\Http\Controllers\Api\V1\Admin\AdminCustomerController;
-use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyController;
-use App\Http\Controllers\Api\V1\Admin\AdminLoyaltyRewardController;
-use App\Http\Controllers\Api\V1\Admin\CrmCustomerController;
-use App\Http\Controllers\Api\V1\Admin\CustomerFeedbackController as AdminCustomerFeedbackController;
-use App\Http\Controllers\Api\V1\Admin\MarketingController;
-use App\Http\Controllers\Api\V1\Admin\VoucherController;
-use App\Http\Controllers\Api\V1\CustomerFeedbackController;
-use App\Http\Controllers\Api\V1\CustomerLoyaltyController;
-use App\Http\Controllers\Api\V1\CustomerMarketingConsentController;
-use App\Http\Controllers\Api\V1\Admin\AdminDashboardController;
-use App\Http\Controllers\Api\V1\Admin\AdminOrderController;
-use App\Http\Controllers\Api\V1\Admin\AdminRolePermissionController;
-use App\Http\Controllers\Api\V1\Admin\AdminStaffController;
-use App\Http\Controllers\Api\V1\Admin\AdminStaffSecurityController;
-use App\Http\Controllers\Api\V1\Passkey\PasskeyLoginController;
-use App\Http\Controllers\Api\V1\Passkey\PasskeySettingsController;
-use App\Http\Controllers\Api\V1\Security\AlertController as SecurityAlertController;
-use App\Http\Controllers\Api\V1\Security\ConfirmationController as SecurityConfirmationController;
-use App\Http\Controllers\Api\V1\Security\DeviceController as SecurityDeviceController;
-use App\Http\Controllers\Api\V1\Security\LoginEventController as SecurityLoginEventController;
-use App\Http\Controllers\Api\V1\Security\SessionController as SecuritySessionController;
-use App\Http\Controllers\Api\V1\Admin\Security\AlertController as AdminSecurityAlertController;
-use App\Http\Controllers\Api\V1\Admin\Security\BlockedDeviceController as AdminSecurityBlockedDeviceController;
-use App\Http\Controllers\Api\V1\Admin\Security\DeviceController as AdminSecurityDeviceController;
-use App\Http\Controllers\Api\V1\Admin\Security\LoginActivityController as AdminSecurityLoginActivityController;
-use App\Http\Controllers\Api\V1\Admin\Security\SessionController as AdminSecuritySessionController;
-use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorLoginController;
-use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorSettingsController;
-use App\Http\Controllers\Api\V1\Admin\AdminTableQrController;
-use App\Http\Controllers\Api\V1\Admin\AdminEmailPreviewController;
-use App\Http\Controllers\Api\V1\Admin\AdminWebsiteContentController;
-use App\Http\Controllers\Api\V1\Admin\DeliveryDispatchController;
-use App\Http\Controllers\Api\V1\Admin\DeliveryFleetController;
-use App\Http\Controllers\Api\V1\Admin\DeliveryZoneController;
-use App\Http\Controllers\Api\V1\Driver\DriverWorkspaceController;
-use App\Http\Controllers\Api\V1\Admin\MenuCategoryController;
-use App\Http\Controllers\Api\V1\Admin\RestaurantTableController;
-use App\Http\Controllers\Api\V1\Admin\MenuItemController;
-use App\Http\Controllers\Api\V1\Admin\MenuOverviewController;
-use App\Http\Controllers\Api\V1\Admin\MenuPriceController;
-use App\Http\Controllers\Api\V1\Admin\KitchenController;
-use App\Http\Controllers\Api\V1\Admin\ProductionController;
-use App\Http\Controllers\Api\V1\Admin\ReportingController;
+use App\Http\Controllers\Api\V1\Admin\FinancialController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\AnomalyController as IntelligenceAnomalyController;
+use App\Http\Controllers\Api\V1\Admin\Intelligence\CulinaryIntelligenceController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\ForecastController as IntelligenceForecastController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\IntelligenceDashboardController;
-use App\Http\Controllers\Api\V1\Admin\Intelligence\CulinaryIntelligenceController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\ManagementAssistantController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\MenuPlanningController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\ReservationTrendController;
 use App\Http\Controllers\Api\V1\Admin\Intelligence\SalesInsightController;
-use App\Http\Controllers\Api\V1\Admin\RestaurantSettingController;
-use App\Http\Controllers\Api\V1\Admin\ReverbController;
-use App\Http\Controllers\Api\V1\AuthController;
-use App\Http\Controllers\Api\V1\AccountVerificationController;
-use App\Http\Controllers\Api\V1\PasswordRecoveryController;
-use App\Http\Controllers\Api\V1\ContactController;
-use App\Http\Controllers\Api\V1\CustomerAddressController;
-use App\Http\Controllers\Api\V1\CustomerController;
-use App\Http\Controllers\Api\V1\CustomerCreditController;
-use App\Http\Controllers\Api\V1\CustomerDepositController;
-use App\Http\Controllers\Api\V1\CustomerPaymentController;
-use App\Http\Controllers\Api\V1\CustomerCommercialDocumentController;
-use App\Http\Controllers\Api\V1\CustomerInvoicePaymentController;
-use App\Http\Controllers\Api\V1\CustomerNotificationController;
-use App\Http\Controllers\Api\V1\OrganisationController;
-use App\Http\Controllers\Api\V1\OrganisationInvitationController;
-use App\Http\Controllers\Api\V1\CateringController;
-use App\Http\Controllers\Api\V1\ChatController;
-use App\Http\Controllers\Api\V1\ReservationController;
-use App\Http\Controllers\Api\V1\CustomerReservationController;
-use App\Http\Controllers\Api\V1\CustomerReservationInvoiceController;
-use App\Http\Controllers\Api\V1\CustomerPortalController;
-use App\Http\Controllers\Api\V1\Admin\ReservationController as AdminReservationController;
-use App\Http\Controllers\Api\V1\Admin\ReservationInvoiceController as AdminReservationInvoiceController;
-use App\Http\Controllers\Api\V1\Admin\SeatingAreaController as AdminSeatingAreaController;
-use App\Http\Controllers\Api\V1\Admin\ReservationCategoryController as AdminReservationCategoryController;
-use App\Http\Controllers\Api\V1\CorporateMealController;
-use App\Http\Controllers\Api\V1\SchoolController;
-use App\Http\Controllers\Api\V1\SchoolMealController;
-use App\Http\Controllers\Api\V1\SchoolStudentController;
-use App\Http\Middleware\EnsureSchoolOrganisation;
-use App\Http\Middleware\EnsureCorporateOrganisation;
-use App\Http\Controllers\Api\V1\CustomerCateringController;
-use App\Http\Controllers\Api\V1\DeliveryOrderController;
-use App\Http\Controllers\Api\V1\MenuController;
-use App\Http\Controllers\Api\V1\OrderController;
-use App\Http\Controllers\Api\V1\PaymentController;
-use App\Http\Controllers\Api\V1\Admin\AdminPaymentGatewayController;
-use App\Http\Controllers\Api\V1\Admin\FinancialController;
-use App\Http\Controllers\Api\V1\Admin\PaymentAllocationController;
-use App\Http\Controllers\Api\V1\Admin\CustomerCreditController as AdminCustomerCreditController;
-use App\Http\Controllers\Api\V1\Admin\DepositController as AdminDepositController;
-use App\Http\Controllers\Api\V1\Admin\CommercialDocumentController;
-use App\Http\Controllers\Api\V1\Admin\InvoicePaymentController;
-use App\Http\Controllers\Api\V1\Admin\RefundController;
-use App\Http\Controllers\Api\V1\Admin\CreditNoteController;
-use App\Http\Controllers\Api\V1\Admin\CreditReversalController;
-use App\Http\Controllers\Api\V1\Admin\DeploymentActionController;
-use App\Http\Controllers\Api\V1\Admin\DeploymentController;
-use App\Http\Controllers\Api\V1\Admin\DeploymentManagementController;
-use App\Http\Controllers\Api\V1\Admin\DeploymentSettingsController;
-use App\Http\Controllers\Api\V1\Admin\DeploymentEnvironmentController;
-use App\Http\Controllers\Api\V1\Admin\DeploymentGitHubController;
-use App\Http\Controllers\Api\V1\Admin\DeploymentRunController;
-use App\Http\Controllers\Api\V1\DeploymentAgentController;
-use App\Http\Controllers\Api\V1\Admin\CateringController as AdminCateringController;
-use App\Http\Controllers\Api\V1\Admin\CorporateOrganisationController as AdminCorporateOrganisationController;
-use App\Http\Controllers\Api\V1\Admin\CorporateOrderController as AdminCorporateOrderController;
-use App\Http\Controllers\Api\V1\Admin\WeeklyMenuController as AdminWeeklyMenuController;
-use App\Http\Controllers\Api\V1\Admin\AdminSchoolController;
-use App\Http\Controllers\Api\V1\Admin\SchoolOrderController as AdminSchoolOrderController;
-use App\Http\Controllers\Api\V1\Admin\ChatAdminController;
-use App\Http\Controllers\Api\V1\PublicContentController;
-use App\Http\Controllers\Api\V1\PublicDeliveryZoneController;
-use App\Http\Controllers\Api\V1\TableQrController;
-use App\Http\Middleware\EnsureCustomerAccount;
-use App\Http\Middleware\EnsureCustomerFullyVerified;
-use App\Http\Middleware\EnsureStaffAccount;
-use App\Http\Middleware\EnsureOrganisationPermission;
 use App\Http\Controllers\Api\V1\Admin\Inventory\InventoryReportController;
 use App\Http\Controllers\Api\V1\Admin\Inventory\StockBatchController;
 use App\Http\Controllers\Api\V1\Admin\Inventory\StockCatalogueController;
@@ -142,18 +63,99 @@ use App\Http\Controllers\Api\V1\Admin\Inventory\StockCountController;
 use App\Http\Controllers\Api\V1\Admin\Inventory\StockItemController;
 use App\Http\Controllers\Api\V1\Admin\Inventory\StockMovementController;
 use App\Http\Controllers\Api\V1\Admin\Inventory\StockTransferController;
+use App\Http\Controllers\Api\V1\Admin\InvoicePaymentController;
+use App\Http\Controllers\Api\V1\Admin\KitchenController;
+use App\Http\Controllers\Api\V1\Admin\MarketingController;
+use App\Http\Controllers\Api\V1\Admin\MenuCategoryController;
+use App\Http\Controllers\Api\V1\Admin\MenuItemController;
+use App\Http\Controllers\Api\V1\Admin\MenuOverviewController;
+use App\Http\Controllers\Api\V1\Admin\MenuPriceController;
+use App\Http\Controllers\Api\V1\Admin\PaymentAllocationController;
 use App\Http\Controllers\Api\V1\Admin\Procurement\GoodsReceiptController;
 use App\Http\Controllers\Api\V1\Admin\Procurement\ProcurementReportController;
 use App\Http\Controllers\Api\V1\Admin\Procurement\PurchaseOrderController;
 use App\Http\Controllers\Api\V1\Admin\Procurement\PurchaseRequisitionController;
 use App\Http\Controllers\Api\V1\Admin\Procurement\SupplierController;
 use App\Http\Controllers\Api\V1\Admin\Procurement\SupplierInvoiceController;
+use App\Http\Controllers\Api\V1\Admin\ProductionController;
 use App\Http\Controllers\Api\V1\Admin\Recipes\IngredientRequirementController;
 use App\Http\Controllers\Api\V1\Admin\Recipes\ProductionIngredientIssueController;
 use App\Http\Controllers\Api\V1\Admin\Recipes\RecipeCategoryController;
 use App\Http\Controllers\Api\V1\Admin\Recipes\RecipeController;
 use App\Http\Controllers\Api\V1\Admin\Recipes\RecipeVersionController;
+use App\Http\Controllers\Api\V1\Admin\RefundController;
+use App\Http\Controllers\Api\V1\Admin\ReportingController;
+use App\Http\Controllers\Api\V1\Admin\ReservationCategoryController as AdminReservationCategoryController;
+use App\Http\Controllers\Api\V1\Admin\ReservationController as AdminReservationController;
+use App\Http\Controllers\Api\V1\Admin\ReservationInvoiceController as AdminReservationInvoiceController;
+use App\Http\Controllers\Api\V1\Admin\RestaurantSettingController;
+use App\Http\Controllers\Api\V1\Admin\RestaurantTableController;
+use App\Http\Controllers\Api\V1\Admin\ReverbController;
+use App\Http\Controllers\Api\V1\Admin\SchoolOrderController as AdminSchoolOrderController;
+use App\Http\Controllers\Api\V1\Admin\SeatingAreaController as AdminSeatingAreaController;
+use App\Http\Controllers\Api\V1\Admin\Security\AlertController as AdminSecurityAlertController;
+use App\Http\Controllers\Api\V1\Admin\Security\BlockedDeviceController as AdminSecurityBlockedDeviceController;
+use App\Http\Controllers\Api\V1\Admin\Security\DeviceController as AdminSecurityDeviceController;
+use App\Http\Controllers\Api\V1\Admin\Security\LoginActivityController as AdminSecurityLoginActivityController;
+use App\Http\Controllers\Api\V1\Admin\Security\SessionController as AdminSecuritySessionController;
+use App\Http\Controllers\Api\V1\Admin\ServiceOverviewController;
+use App\Http\Controllers\Api\V1\Admin\VoucherController;
+use App\Http\Controllers\Api\V1\Admin\WeeklyMenuController as AdminWeeklyMenuController;
+use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CateringController;
+use App\Http\Controllers\Api\V1\ChatController;
+use App\Http\Controllers\Api\V1\ContactController;
+use App\Http\Controllers\Api\V1\CorporateMealController;
+use App\Http\Controllers\Api\V1\CustomerAddressController;
+use App\Http\Controllers\Api\V1\CustomerCateringController;
+use App\Http\Controllers\Api\V1\CustomerCommercialDocumentController;
+use App\Http\Controllers\Api\V1\CustomerController;
+use App\Http\Controllers\Api\V1\CustomerCreditController;
+use App\Http\Controllers\Api\V1\CustomerDepositController;
+use App\Http\Controllers\Api\V1\CustomerFeedbackController;
+use App\Http\Controllers\Api\V1\CustomerInvoicePaymentController;
+use App\Http\Controllers\Api\V1\CustomerLoyaltyController;
+use App\Http\Controllers\Api\V1\CustomerMarketingConsentController;
+use App\Http\Controllers\Api\V1\CustomerNotificationController;
+use App\Http\Controllers\Api\V1\CustomerPaymentController;
+use App\Http\Controllers\Api\V1\CustomerPortalController;
+use App\Http\Controllers\Api\V1\CustomerReservationController;
+use App\Http\Controllers\Api\V1\CustomerReservationInvoiceController;
+use App\Http\Controllers\Api\V1\DeliveryOrderController;
+use App\Http\Controllers\Api\V1\DeploymentAccessController;
+use App\Http\Controllers\Api\V1\DeploymentAgentController;
+use App\Http\Controllers\Api\V1\Driver\DriverWorkspaceController;
+use App\Http\Controllers\Api\V1\MenuController;
+use App\Http\Controllers\Api\V1\OrderController;
+use App\Http\Controllers\Api\V1\OrganisationContractController;
+use App\Http\Controllers\Api\V1\OrganisationController;
+use App\Http\Controllers\Api\V1\OrganisationInvitationController;
+use App\Http\Controllers\Api\V1\Passkey\PasskeyLoginController;
+use App\Http\Controllers\Api\V1\Passkey\PasskeySettingsController;
+use App\Http\Controllers\Api\V1\PasswordRecoveryController;
+use App\Http\Controllers\Api\V1\PaymentController;
+use App\Http\Controllers\Api\V1\PublicContentController;
+use App\Http\Controllers\Api\V1\PublicDeliveryZoneController;
 use App\Http\Controllers\Api\V1\PublicDeploymentController;
+use App\Http\Controllers\Api\V1\ReservationController;
+use App\Http\Controllers\Api\V1\SchoolController;
+use App\Http\Controllers\Api\V1\SchoolMealController;
+use App\Http\Controllers\Api\V1\SchoolStudentController;
+use App\Http\Controllers\Api\V1\Security\AlertController as SecurityAlertController;
+use App\Http\Controllers\Api\V1\Security\ConfirmationController as SecurityConfirmationController;
+use App\Http\Controllers\Api\V1\Security\DeviceController as SecurityDeviceController;
+use App\Http\Controllers\Api\V1\Security\LoginEventController as SecurityLoginEventController;
+use App\Http\Controllers\Api\V1\Security\SessionController as SecuritySessionController;
+use App\Http\Controllers\Api\V1\TableQrController;
+use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorLoginController;
+use App\Http\Controllers\Api\V1\TwoFactor\TwoFactorSettingsController;
+use App\Http\Middleware\EnsureCorporateOrganisation;
+use App\Http\Middleware\EnsureCustomerAccount;
+use App\Http\Middleware\EnsureCustomerFullyVerified;
+use App\Http\Middleware\EnsureOrganisationPermission;
+use App\Http\Middleware\EnsureSchoolOrganisation;
+use App\Http\Middleware\EnsureStaffAccount;
+use App\Http\Middleware\EnsureStaffTwoFactorEnrolled;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -179,6 +181,66 @@ Route::prefix('v1')->group(function () {
     // HMAC secret, never by a session, and it cannot select a command.
     Route::post('/deployment-agent/heartbeat', [DeploymentAgentController::class, 'heartbeat'])
         ->middleware('throttle:deployment-agent');
+
+    // Deployment access is independent from restaurant accounts. Pairing codes
+    // are one-time; the browser receives only an expiring HttpOnly session.
+    Route::get('/deployment/access/status', [DeploymentAccessController::class, 'status'])->middleware('throttle:60,1');
+    Route::post('/deployment/access/pair', [DeploymentAccessController::class, 'pair'])->middleware('throttle:5,1');
+    Route::post('/deployment/access/logout', [DeploymentAccessController::class, 'logout'])
+        ->middleware(['deployment.authorized', 'throttle:10,1']);
+
+    Route::middleware(['deployment.authorized', 'deployment.enabled'])
+        ->prefix('admin/deployment')
+        ->group(function () {
+            Route::get('/status', [DeploymentController::class, 'status'])->middleware('throttle:60,1');
+            Route::post('/migrate', [DeploymentController::class, 'migrate'])->middleware('throttle:deployment-actions');
+            Route::post('/seed', [DeploymentController::class, 'seed'])->middleware('throttle:deployment-actions');
+            Route::get('/operations', [DeploymentController::class, 'operations'])->middleware('throttle:60,1');
+        });
+
+    Route::middleware(['deployment.authorized', 'deployment.enabled'])
+        ->prefix('admin/deployment-github')
+        ->group(function () {
+            Route::get('/', [DeploymentGitHubController::class, 'show'])->middleware('throttle:60,1');
+            Route::put('/', [DeploymentGitHubController::class, 'update'])->middleware('throttle:deployment-settings');
+            Route::post('/test', [DeploymentGitHubController::class, 'test'])->middleware('throttle:deployment-actions');
+            Route::get('/status', [DeploymentGitHubController::class, 'status'])->middleware('throttle:60,1');
+        });
+
+    Route::middleware(['deployment.authorized', 'deployment.enabled'])
+        ->prefix('admin/deployment-environments')
+        ->group(function () {
+            Route::get('/', [DeploymentEnvironmentController::class, 'index'])->middleware('throttle:60,1');
+            Route::post('/', [DeploymentEnvironmentController::class, 'store'])->middleware('throttle:deployment-settings');
+            Route::put('/{environment}', [DeploymentEnvironmentController::class, 'update'])->middleware('throttle:deployment-settings');
+            Route::delete('/{environment}', [DeploymentEnvironmentController::class, 'destroy'])->middleware('throttle:deployment-settings');
+            Route::post('/{environment}/test', [DeploymentEnvironmentController::class, 'test'])->middleware('throttle:deployment-actions');
+        });
+
+    Route::middleware(['deployment.authorized', 'deployment.enabled'])
+        ->prefix('admin/deployment-runs')
+        ->group(function () {
+            Route::post('/sync', [DeploymentRunController::class, 'sync'])->middleware('throttle:deployment-runs');
+            Route::post('/push', [DeploymentRunController::class, 'push'])->middleware('throttle:deployment-runs');
+            Route::post('/build', [DeploymentRunController::class, 'build'])->middleware('throttle:deployment-runs');
+            Route::post('/sync/stream', [DeploymentRunController::class, 'syncStream'])->middleware('throttle:deployment-runs');
+            Route::post('/push/stream', [DeploymentRunController::class, 'pushStream'])->middleware('throttle:deployment-runs');
+            Route::post('/build/stream', [DeploymentRunController::class, 'buildStream'])->middleware('throttle:deployment-runs');
+            Route::get('/history', [DeploymentRunController::class, 'history'])->middleware('throttle:60,1');
+            Route::get('/{operation}', [DeploymentRunController::class, 'show'])->middleware('throttle:120,1');
+        });
+
+    Route::get('/admin/deployment-settings', [DeploymentSettingsController::class, 'show'])
+        ->middleware(['deployment.authorized', 'deployment.enabled', 'throttle:deployment-settings']);
+    Route::put('/admin/deployment-settings', [DeploymentSettingsController::class, 'update'])
+        ->middleware(['deployment.authorized', 'deployment.enabled', 'throttle:deployment-settings']);
+    Route::get('/admin/deployment-management', [DeploymentManagementController::class, 'show'])
+        ->middleware(['deployment.authorized', 'throttle:deployment-settings']);
+    Route::put('/admin/deployment-management', [DeploymentManagementController::class, 'update'])
+        ->middleware(['deployment.authorized', 'throttle:deployment-settings']);
+    Route::post('/admin/deployment-actions/{action}', [DeploymentActionController::class, 'run'])
+        ->where('action', 'optimize|optimize-clear|storage-link')
+        ->middleware(['deployment.authorized', 'deployment.enabled', 'throttle:deployment-actions']);
 
     // Public Authentication (rate-limited: 5 attempts per minute per email+IP)
     Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');
@@ -395,22 +457,22 @@ Route::prefix('v1')->group(function () {
                 // Phase 14 (P14.3): meal groups, student records and dietary requirements.
                 // School-only: a corporate organisation returns 404 before any permission check.
                 Route::middleware(EnsureSchoolOrganisation::class)->group(function () {
-                Route::get('/students', [SchoolStudentController::class, 'index'])->middleware(EnsureOrganisationPermission::class.':students.view');
-                Route::post('/students', [SchoolStudentController::class, 'storeStudent'])->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
-                Route::patch('/students/{student}', [SchoolStudentController::class, 'updateStudent'])->whereNumber('student')->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
-                Route::delete('/students/{student}', [SchoolStudentController::class, 'destroyStudent'])->whereNumber('student')->middleware(EnsureOrganisationPermission::class.':students.manage');
+                    Route::get('/students', [SchoolStudentController::class, 'index'])->middleware(EnsureOrganisationPermission::class.':students.view');
+                    Route::post('/students', [SchoolStudentController::class, 'storeStudent'])->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
+                    Route::patch('/students/{student}', [SchoolStudentController::class, 'updateStudent'])->whereNumber('student')->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
+                    Route::delete('/students/{student}', [SchoolStudentController::class, 'destroyStudent'])->whereNumber('student')->middleware(EnsureOrganisationPermission::class.':students.manage');
 
-                Route::post('/meal-groups', [SchoolStudentController::class, 'storeGroup'])->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
-                Route::patch('/meal-groups/{group}', [SchoolStudentController::class, 'updateGroup'])->whereNumber('group')->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
-                Route::delete('/meal-groups/{group}', [SchoolStudentController::class, 'destroyGroup'])->whereNumber('group')->middleware(EnsureOrganisationPermission::class.':students.manage');
+                    Route::post('/meal-groups', [SchoolStudentController::class, 'storeGroup'])->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
+                    Route::patch('/meal-groups/{group}', [SchoolStudentController::class, 'updateGroup'])->whereNumber('group')->middleware([EnsureOrganisationPermission::class.':students.manage', 'throttle:30,1']);
+                    Route::delete('/meal-groups/{group}', [SchoolStudentController::class, 'destroyGroup'])->whereNumber('group')->middleware(EnsureOrganisationPermission::class.':students.manage');
 
-                Route::get('/dietary', [SchoolStudentController::class, 'dietary'])->middleware(EnsureOrganisationPermission::class.':dietary.view');
-                Route::post('/dietary/requirements', [SchoolStudentController::class, 'storeRequirement'])->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
-                Route::patch('/dietary/requirements/{requirement}', [SchoolStudentController::class, 'updateRequirement'])->whereNumber('requirement')->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
-                Route::delete('/dietary/requirements/{requirement}', [SchoolStudentController::class, 'destroyRequirement'])->whereNumber('requirement')->middleware(EnsureOrganisationPermission::class.':dietary.manage');
-                Route::post('/dietary/students/{student}/requirements', [SchoolStudentController::class, 'storeStudentRequirement'])->whereNumber('student')->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
-                Route::patch('/dietary/students/{student}/requirements/{requirement}', [SchoolStudentController::class, 'updateStudentRequirement'])->whereNumber(['student', 'requirement'])->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
-                Route::delete('/dietary/students/{student}/requirements/{requirement}', [SchoolStudentController::class, 'destroyStudentRequirement'])->whereNumber(['student', 'requirement'])->middleware(EnsureOrganisationPermission::class.':dietary.manage');
+                    Route::get('/dietary', [SchoolStudentController::class, 'dietary'])->middleware(EnsureOrganisationPermission::class.':dietary.view');
+                    Route::post('/dietary/requirements', [SchoolStudentController::class, 'storeRequirement'])->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
+                    Route::patch('/dietary/requirements/{requirement}', [SchoolStudentController::class, 'updateRequirement'])->whereNumber('requirement')->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
+                    Route::delete('/dietary/requirements/{requirement}', [SchoolStudentController::class, 'destroyRequirement'])->whereNumber('requirement')->middleware(EnsureOrganisationPermission::class.':dietary.manage');
+                    Route::post('/dietary/students/{student}/requirements', [SchoolStudentController::class, 'storeStudentRequirement'])->whereNumber('student')->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
+                    Route::patch('/dietary/students/{student}/requirements/{requirement}', [SchoolStudentController::class, 'updateStudentRequirement'])->whereNumber(['student', 'requirement'])->middleware([EnsureOrganisationPermission::class.':dietary.manage', 'throttle:30,1']);
+                    Route::delete('/dietary/students/{student}/requirements/{requirement}', [SchoolStudentController::class, 'destroyStudentRequirement'])->whereNumber(['student', 'requirement'])->middleware(EnsureOrganisationPermission::class.':dietary.manage');
                 });
 
                 // Phase 14 (P14.4/P14.5): school weekly menus and meal orders.
@@ -517,74 +579,7 @@ Route::prefix('v1')->group(function () {
     // Authenticated & Role/Permission Protected Endpoints. Staff accounts that
     // have not completed authenticator enrollment are restricted to the
     // enrollment, session and sign-out endpoints until they do.
-    Route::middleware(['auth:sanctum', EnsureStaffAccount::class, \App\Http\Middleware\EnsureStaffTwoFactorEnrolled::class])->group(function () {
-        // Maintenance actions that are not migrations or seeders. Migrations and
-        // approved seeders live on the deployment controller below so that only
-        // one path can change the schema.
-        Route::post('/admin/deployment-actions/{action}', [DeploymentActionController::class, 'run'])
-            ->where('action', 'optimize|optimize-clear|storage-link')
-            ->middleware(['role:super-admin', 'deployment.enabled', 'throttle:deployment-actions']);
-
-        // Deployment management. Every route answers 404 while an administrator
-        // has the feature switched off, so a direct URL never reveals it.
-        Route::middleware(['role:super-admin', 'deployment.enabled'])
-            ->prefix('admin/deployment')
-            ->group(function () {
-                Route::get('/status', [DeploymentController::class, 'status'])->middleware('throttle:60,1');
-                Route::post('/migrate', [DeploymentController::class, 'migrate'])->middleware('throttle:deployment-actions');
-                Route::post('/seed', [DeploymentController::class, 'seed'])->middleware('throttle:deployment-actions');
-                Route::get('/operations', [DeploymentController::class, 'operations'])->middleware('throttle:60,1');
-            });
-
-        // GitHub Sync & Build Manager. Every route needs a Super Administrator
-        // and answers 404 while Deployment Management is switched off.
-        Route::middleware(['role:super-admin', 'deployment.enabled'])
-            ->prefix('admin/deployment-github')
-            ->group(function () {
-                Route::get('/', [DeploymentGitHubController::class, 'show'])->middleware('throttle:60,1');
-                Route::put('/', [DeploymentGitHubController::class, 'update'])->middleware('throttle:deployment-settings');
-                Route::post('/test', [DeploymentGitHubController::class, 'test'])->middleware('throttle:deployment-actions');
-                Route::get('/status', [DeploymentGitHubController::class, 'status'])->middleware('throttle:60,1');
-            });
-
-        Route::middleware(['role:super-admin', 'deployment.enabled'])
-            ->prefix('admin/deployment-environments')
-            ->group(function () {
-                Route::get('/', [DeploymentEnvironmentController::class, 'index'])->middleware('throttle:60,1');
-                Route::post('/', [DeploymentEnvironmentController::class, 'store'])->middleware('throttle:deployment-settings');
-                Route::put('/{environment}', [DeploymentEnvironmentController::class, 'update'])->middleware('throttle:deployment-settings');
-                Route::delete('/{environment}', [DeploymentEnvironmentController::class, 'destroy'])->middleware('throttle:deployment-settings');
-                Route::post('/{environment}/test', [DeploymentEnvironmentController::class, 'test'])->middleware('throttle:deployment-actions');
-            });
-
-        Route::middleware(['role:super-admin', 'deployment.enabled'])
-            ->prefix('admin/deployment-runs')
-            ->group(function () {
-                Route::post('/sync', [DeploymentRunController::class, 'sync'])->middleware('throttle:deployment-runs');
-                Route::post('/push', [DeploymentRunController::class, 'push'])->middleware('throttle:deployment-runs');
-                Route::post('/build', [DeploymentRunController::class, 'build'])->middleware('throttle:deployment-runs');
-                Route::post('/sync/stream', [DeploymentRunController::class, 'syncStream'])->middleware('throttle:deployment-runs');
-                Route::post('/push/stream', [DeploymentRunController::class, 'pushStream'])->middleware('throttle:deployment-runs');
-                Route::post('/build/stream', [DeploymentRunController::class, 'buildStream'])->middleware('throttle:deployment-runs');
-                Route::get('/history', [DeploymentRunController::class, 'history'])->middleware('throttle:60,1');
-                Route::get('/{operation}', [DeploymentRunController::class, 'show'])->middleware('throttle:120,1');
-            });
-
-        // Backend hosting URLs (APP_URL, CORS and Sanctum domains) shown on the
-        // deployment control panel.
-        Route::get('/admin/deployment-settings', [DeploymentSettingsController::class, 'show'])
-            ->middleware(['role:super-admin', 'deployment.enabled', 'throttle:deployment-settings']);
-        Route::put('/admin/deployment-settings', [DeploymentSettingsController::class, 'update'])
-            ->middleware(['role:super-admin', 'deployment.enabled', 'throttle:deployment-settings']);
-
-        // The Deployment Management visibility switch. Registered outside the
-        // "deployment.enabled" middleware on purpose: switching the feature off
-        // must never remove the administrator's ability to switch it back on.
-        Route::get('/admin/deployment-management', [DeploymentManagementController::class, 'show'])
-            ->middleware(['role:super-admin', 'throttle:deployment-settings']);
-        Route::put('/admin/deployment-management', [DeploymentManagementController::class, 'update'])
-            ->middleware(['role:super-admin', 'throttle:deployment-settings']);
-
+    Route::middleware(['auth:sanctum', EnsureStaffAccount::class, EnsureStaffTwoFactorEnrolled::class])->group(function () {
         Route::post('/auth/verification/email/request', [AccountVerificationController::class, 'requestStaffEmail'])->middleware('throttle:5,1');
         Route::post('/auth/verification/email/verify', [AccountVerificationController::class, 'verifyStaffEmail'])->middleware('throttle:10,1');
         Route::post('/auth/verification/phone/request', [AccountVerificationController::class, 'requestStaffPhone'])->middleware('throttle:5,1');

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\DeploymentEnvironment;
 use App\Models\DeploymentGitHubSetting;
 use App\Services\AuditService;
+use App\Services\Deployment\DeploymentAccessService;
 use App\Services\Deployment\RepositoryStatusService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -25,14 +26,14 @@ class DeploymentGitHubController extends Controller
 
     public function show(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can view the GitHub connection.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to view the GitHub connection.');
 
         return response()->json(['success' => true, 'data' => $this->payload(DeploymentGitHubSetting::current())]);
     }
 
     public function update(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can configure the GitHub connection.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to configure the GitHub connection.');
 
         $validated = $request->validate([
             'repository_owner' => ['required', 'string', 'max:120', 'regex:/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/'],
@@ -83,7 +84,7 @@ class DeploymentGitHubController extends Controller
     /** Test GitHub Connection: credential, repository access, branch, permissions. */
     public function test(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can test the GitHub connection.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to test the GitHub connection.');
 
         $validated = $request->validate([
             'environment_id' => ['nullable', 'integer', 'exists:deployment_environments,id'],
@@ -109,7 +110,7 @@ class DeploymentGitHubController extends Controller
     /** Refresh Repository Status / View Changes for one environment. */
     public function status(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can read repository status.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to read repository status.');
 
         $validated = $request->validate([
             'environment_id' => ['required', 'integer', 'exists:deployment_environments,id'],

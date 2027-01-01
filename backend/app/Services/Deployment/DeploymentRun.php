@@ -2,6 +2,7 @@
 
 namespace App\Services\Deployment;
 
+use App\Exceptions\DeploymentBusyException;
 use App\Models\DeploymentEnvironment;
 use App\Models\DeploymentOperation;
 use App\Models\User;
@@ -24,6 +25,7 @@ use Throwable;
 final class DeploymentRun
 {
     private string $buffer = '';
+
     private float $lastFlush = 0.0;
 
     /** @var callable(string): void|null */
@@ -50,7 +52,7 @@ final class DeploymentRun
     /**
      * Take the deployment lock and open the history record.
      *
-     * @throws \App\Exceptions\DeploymentBusyException when another deployment operation holds the lock
+     * @throws DeploymentBusyException when another deployment operation holds the lock
      */
     public static function start(
         string $action,
@@ -68,12 +70,13 @@ final class DeploymentRun
         }
 
         try {
+            $accessLabel = request()->attributes->get('deployment_access_label');
             $operation = DeploymentOperation::create([
                 'action' => $action,
                 'status' => DeploymentOperation::STATUS_RUNNING,
                 'actor_type' => $actor ? DeploymentOperation::ACTOR_USER : DeploymentOperation::ACTOR_SYSTEM,
                 'actor_id' => $actor?->getKey(),
-                'actor_label' => $actor?->email,
+                'actor_label' => $actor?->email ?? (is_string($accessLabel) && $accessLabel !== '' ? mb_substr('Deployment: '.$accessLabel, 0, 160) : null),
                 'environment' => app()->environment(),
                 'environment_id' => $environment?->getKey(),
                 'reference' => $reference !== null ? mb_substr($reference, 0, 160) : null,

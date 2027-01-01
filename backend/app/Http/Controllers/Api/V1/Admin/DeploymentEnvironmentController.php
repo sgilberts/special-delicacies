@@ -7,6 +7,7 @@ use App\Models\DeploymentEnvironment;
 use App\Services\AuditService;
 use App\Services\Deployment\Agents\AgentFactory;
 use App\Services\Deployment\ApprovedOperations;
+use App\Services\Deployment\DeploymentAccessService;
 use App\Services\Deployment\RepositoryStatusService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -30,7 +31,7 @@ class DeploymentEnvironmentController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can view deployment environments.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to view deployment environments.');
 
         $environments = DeploymentEnvironment::query()->orderBy('name')->get();
 
@@ -42,12 +43,12 @@ class DeploymentEnvironmentController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can register deployment environments.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to register deployment environments.');
 
         $validated = $this->validateEnvironment($request);
 
         $environment = DeploymentEnvironment::create(array_merge($validated, [
-            'created_by' => $request->user()->getAuthIdentifier(),
+            'created_by' => $request->user()?->getAuthIdentifier(),
         ]));
 
         app(AuditService::class)->log(
@@ -68,7 +69,7 @@ class DeploymentEnvironmentController extends Controller
 
     public function update(Request $request, DeploymentEnvironment $environment): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can change deployment environments.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to change deployment environments.');
 
         $validated = $this->validateEnvironment($request, $environment);
 
@@ -100,7 +101,7 @@ class DeploymentEnvironmentController extends Controller
 
     public function destroy(Request $request, DeploymentEnvironment $environment): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can remove deployment environments.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to remove deployment environments.');
 
         $name = $environment->name;
         $environment->delete();
@@ -120,7 +121,7 @@ class DeploymentEnvironmentController extends Controller
      */
     public function test(Request $request, DeploymentEnvironment $environment): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can test a deployment environment.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to test a deployment environment.');
 
         try {
             $probe = $this->agents->for($environment)->run($environment, ApprovedOperations::PROBE);

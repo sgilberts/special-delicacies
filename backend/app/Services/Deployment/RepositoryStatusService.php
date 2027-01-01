@@ -6,6 +6,7 @@ use App\Models\DeploymentEnvironment;
 use App\Models\DeploymentGitHubSetting;
 use App\Services\Deployment\Agents\AgentFactory;
 use App\Services\Deployment\Agents\AgentResult;
+use App\Services\Deployment\Agents\DeploymentAgent;
 use App\Services\Deployment\GitHub\GitHubClient;
 use App\Services\Deployment\GitHub\GitHubException;
 
@@ -152,11 +153,13 @@ final class RepositoryStatusService
 
         $head = (string) ($local->data['head'] ?? '');
         $dirty = (array) ($local->data['dirty'] ?? []);
+        $changes = (array) ($local->data['changes'] ?? []);
         $payload['deployed'] = [
             'commit' => $head !== '' ? $head : null,
             'short' => $head !== '' ? substr($head, 0, 7) : null,
             'branch' => (string) ($local->data['branch'] ?? $branch),
             'dirty' => array_slice($dirty, 0, 100),
+            'changes' => array_slice($changes, 0, 100),
             'working_tree' => $dirty === [] ? 'clean' : 'modified',
         ];
 
@@ -246,7 +249,7 @@ final class RepositoryStatusService
      */
     private function compare(
         GitHubClient $client,
-        \App\Services\Deployment\Agents\DeploymentAgent $agent,
+        DeploymentAgent $agent,
         DeploymentEnvironment $environment,
         string $source,
         string $head,

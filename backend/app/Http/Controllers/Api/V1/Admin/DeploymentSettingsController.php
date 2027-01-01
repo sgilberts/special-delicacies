@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\Deployment\DeploymentAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -32,7 +33,7 @@ class DeploymentSettingsController extends Controller
     /** Current values of the writable hosting URLs. */
     public function show(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can view deployment settings.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to view deployment settings.');
 
         return response()->json(['data' => $this->currentValues()]);
     }
@@ -40,7 +41,7 @@ class DeploymentSettingsController extends Controller
     /** Persist the hosting URLs to the backend `.env` and clear cached config. */
     public function update(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can update deployment settings.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to update deployment settings.');
 
         $validated = $request->validate([
             'app_url' => ['required', 'string', 'max:255', 'url:http,https'],
@@ -110,13 +111,13 @@ class DeploymentSettingsController extends Controller
         } catch (Throwable $exception) {
             Log::warning('Could not clear cached config after deployment settings update.', [
                 'exception' => $exception::class,
-                'user_id' => $request->user()->getAuthIdentifier(),
+                'user_id' => $request->user()?->getAuthIdentifier(),
             ]);
         }
 
         Log::notice('Deployment hosting settings updated.', [
             'keys' => array_values(self::SETTINGS),
-            'user_id' => $request->user()->getAuthIdentifier(),
+            'user_id' => $request->user()?->getAuthIdentifier(),
         ]);
 
         return response()->json([

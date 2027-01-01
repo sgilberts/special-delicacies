@@ -81,6 +81,7 @@ export interface RepositoryStatus {
     short: string | null;
     branch: string | null;
     dirty: string[];
+    changes?: Array<{ path: string; index: string; worktree: string; kind: string }>;
     working_tree: string;
   };
   remote: {

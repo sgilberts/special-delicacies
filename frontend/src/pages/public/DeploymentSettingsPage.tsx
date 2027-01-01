@@ -5,10 +5,11 @@ import {
   RefreshCw, Rocket, ServerCog, ShieldCheck, Wrench, Zap,
 } from "lucide-react";
 import api from "@/lib/api";
+import { getApiBaseUrl } from "@/lib/apiBaseUrl";
 import { useAuth } from "@/app/providers/useAuth";
 import { useDeploymentAvailability } from "@/hooks/useDeploymentAvailability";
 import {
-  canOperateDeployment, DEPLOYMENT_AVAILABILITY_EVENT, isSuperAdmin,
+  canOperateDeployment, DEPLOYMENT_AVAILABILITY_EVENT,
 } from "@/lib/deploymentVisibility";
 import {
   ErrorBanner, Modal, Panel, StatCard, StatusPill,
@@ -93,8 +94,8 @@ const MAINTENANCE: Array<{ action: "optimize" | "optimize-clear" | "storage-link
 export default function DeploymentSettingsPage() {
   const availability = useDeploymentAvailability();
   const { user } = useAuth();
-  const superAdmin = isSuperAdmin(user?.roles);
-  const canManage = canOperateDeployment(availability, user?.roles);
+  const [independentAccess, setIndependentAccess] = useState(false);
+  const canManage = canOperateDeployment(availability, user?.roles) || independentAccess;
 
   const [overview, setOverview] = useState<DeploymentOverview | null>(null);
   const [adminStatus, setAdminStatus] = useState<AdminStatus | null>(null);
@@ -106,6 +107,7 @@ export default function DeploymentSettingsPage() {
   const [confirmation, setConfirmation] = useState("");
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [accessPairingError] = useState(() => new URLSearchParams(window.location.search).get("deployment-access") === "invalid");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -142,6 +144,13 @@ export default function DeploymentSettingsPage() {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { void loadAdmin(); }, [loadAdmin]);
+  useEffect(() => {
+    let active = true;
+    void api.get<{ data: { authorized: boolean } }>("/deployment/access/status")
+      .then((response) => { if (active) setIndependentAccess(response.data.data.authorized); })
+      .catch(() => { if (active) setIndependentAccess(false); });
+    return () => { active = false; };
+  }, []);
 
   async function run() {
     if (!action) return;
@@ -228,12 +237,24 @@ export default function DeploymentSettingsPage() {
           <h1 className="font-display mt-1 text-2xl md:text-3xl font-extrabold text-[var(--color-text)]">Deployment Settings</h1>
           <p className="mt-2 max-w-2xl text-sm text-[var(--color-text-secondary)]">
             Hosting health, migrations, approved seeders and maintenance for this installation. Anyone may read this
-            page; running an operation needs a Super Administrator signed in to the staff console.
+            page; deployment operations require an authorized deployment session.
           </p>
         </div>
-        <button type="button" onClick={() => void Promise.all([load(), loadAdmin()])} className={buttonSecondary} disabled={loading}>
-          <RefreshCw size={15} className={loading ? "animate-spin" : ""} aria-hidden="true" /> Refresh
-        </button>
+        <div className="flex gap-2">
+          {independentAccess && (
+            <button type="button" onClick={() => {
+              void api.post("/deployment/access/logout").finally(() => {
+                setIndependentAccess(false);
+                setAdminStatus(null);
+              });
+            }} className={buttonSecondary}>
+              <Lock size={15} aria-hidden="true" /> Sign out
+            </button>
+          )}
+          <button type="button" onClick={() => void Promise.all([load(), loadAdmin()])} className={buttonSecondary} disabled={loading}>
+            <RefreshCw size={15} className={loading ? "animate-spin" : ""} aria-hidden="true" /> Refresh
+          </button>
+        </div>
       </header>
 
       {error && <ErrorBanner message={error} />}
@@ -313,15 +334,19 @@ export default function DeploymentSettingsPage() {
           ) : (
             <Panel>
               <h2 className="flex items-center gap-2 text-base font-bold text-[var(--color-text)]">
-                <Lock size={17} className="text-[var(--color-accent)]" aria-hidden="true" /> Read-only view
+                <Lock size={17} className="text-[var(--color-accent)]" aria-hidden="true" /> Deployment access
               </h2>
               <p className="mt-2 text-sm text-[var(--color-text-secondary)]">
-                Migrations, seeders, maintenance and hosting settings are restricted to a Super Administrator.
-                {superAdmin
-                  ? " Sign in to the staff console to operate them."
-                  : " Sign in with a Super Administrator account to operate them."}
+                Enter a one-time pairing code created on the deployment host to authorize this browser for deployment operations.
               </p>
-              <Link to="/admin" className={`${buttonSecondary} mt-4`}>Staff sign in</Link>
+              {accessPairingError && <p role="alert" className="mt-3 text-sm text-red-600">That pairing code is invalid, expired or already used.</p>}
+              <form method="post" action={`${getApiBaseUrl()}/deployment/access/pair`} className="mt-4 flex flex-wrap items-end gap-3">
+                <label className="min-w-64 flex-1 text-sm font-medium text-[var(--color-text)]">
+                  One-time pairing code
+                  <input name="pairing_code" type="password" autoComplete="one-time-code" required maxLength={200} className={`${inputClass} mt-1 w-full`} />
+                </label>
+                <button type="submit" className={buttonPrimary}>Authorize deployment access</button>
+              </form>
             </Panel>
           )}
 

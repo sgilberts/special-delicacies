@@ -17,32 +17,57 @@ use InvalidArgumentException;
 final class ApprovedOperations
 {
     public const PROBE = 'probe';
+
     public const REPO_STATUS = 'repo.status';
+
+    public const REPO_IDENTITY = 'repo.identity';
+
     public const REPO_REMOTE = 'repo.remote';
+
     public const REPO_FETCH = 'repo.fetch';
+
     public const REPO_COMPARE = 'repo.compare';
+
     public const REPO_BACKUP = 'repo.backup';
+
     public const REPO_STASH = 'repo.stash';
+
     public const REPO_SYNC = 'repo.sync';
+
     public const REPO_STAGE = 'repo.stage';
+
     public const REPO_STAGED = 'repo.staged';
+
     public const REPO_UNSTAGE = 'repo.unstage';
+
     public const REPO_COMMIT = 'repo.commit';
+
     public const REPO_PUSH = 'repo.push';
+
     public const FRONTEND_INSPECT = 'frontend.inspect';
+
     public const FRONTEND_INSTALL = 'frontend.install';
+
     public const FRONTEND_BUILD = 'frontend.build';
+
     public const FRONTEND_TYPECHECK = 'frontend.typecheck';
+
     public const FRONTEND_LINT = 'frontend.lint';
+
     public const BACKEND_INSPECT = 'backend.inspect';
+
     public const BACKEND_INSTALL = 'backend.install';
+
     public const BACKEND_VALIDATE = 'backend.validate';
+
     public const BACKEND_BOOT = 'backend.boot';
+
     public const VERIFY_ASSETS = 'verify.assets';
 
     public const ALL = [
         self::PROBE,
         self::REPO_STATUS,
+        self::REPO_IDENTITY,
         self::REPO_REMOTE,
         self::REPO_FETCH,
         self::REPO_COMPARE,
@@ -122,7 +147,10 @@ final class ApprovedOperations
             self::REPO_STATUS => [
                 ['key' => 'branch', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'rev-parse', '--abbrev-ref', 'HEAD']],
                 ['key' => 'head', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'rev-parse', 'HEAD']],
-                ['key' => 'working_tree', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'status', '--porcelain']],
+                ['key' => 'working_tree', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'status', '--porcelain=v1', '--untracked-files=all']],
+            ],
+            self::REPO_IDENTITY => [
+                ['key' => 'identity', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'var', 'GIT_AUTHOR_IDENT']],
             ],
             self::REPO_REMOTE => [
                 ['key' => 'remote', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'ls-remote', $url(), 'refs/heads/'.$branch]],
@@ -146,7 +174,10 @@ final class ApprovedOperations
                 ['key' => 'merge', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'merge', '--ff-only', 'FETCH_HEAD']],
             ],
             self::REPO_STAGE => [
-                ['key' => 'stage', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'add', '-A']],
+                ['key' => 'stage', 'cwd' => $project, 'argv' => array_merge(
+                    ['git', '-C', $project, 'add', '--'],
+                    array_map(static fn (string $path): string => ':(literal)'.$path, self::paths((array) ($params['paths'] ?? []))),
+                )],
             ],
             self::REPO_STAGED => [
                 ['key' => 'staged', 'cwd' => $project, 'argv' => ['git', '-C', $project, 'diff', '--cached', '--name-only']],
@@ -154,14 +185,12 @@ final class ApprovedOperations
             self::REPO_UNSTAGE => [
                 ['key' => 'unstage', 'cwd' => $project, 'argv' => array_merge(
                     ['git', '-C', $project, 'reset', '-q', 'HEAD', '--'],
-                    self::paths((array) ($params['paths'] ?? [])),
+                    array_map(static fn (string $path): string => ':(literal)'.$path, self::paths((array) ($params['paths'] ?? []))),
                 )],
             ],
             self::REPO_COMMIT => [
                 ['key' => 'commit', 'cwd' => $project, 'argv' => [
                     'git', '-C', $project,
-                    '-c', 'user.name='.self::authorField((string) ($params['author_name'] ?? 'Deployment Manager'), 'Deployment Manager'),
-                    '-c', 'user.email='.self::authorField((string) ($params['author_email'] ?? 'deployment@special-delicacies.local'), 'deployment@special-delicacies.local'),
                     'commit', '--no-gpg-sign', '-m', self::commitMessage((string) ($params['message'] ?? '')),
                 ]],
             ],

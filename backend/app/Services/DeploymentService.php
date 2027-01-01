@@ -6,6 +6,13 @@ use App\Exceptions\DeploymentBusyException;
 use App\Models\DeploymentOperation;
 use App\Models\RestaurantSetting;
 use App\Models\User;
+use Database\Seeders\AdminUserSeeder;
+use Database\Seeders\DeliveryZoneSeeder;
+use Database\Seeders\ReservationSeeder;
+use Database\Seeders\RestaurantSettingSeeder;
+use Database\Seeders\RoleAndPermissionSeeder;
+use Database\Seeders\StaffUserSeeder;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +39,9 @@ use Throwable;
 class DeploymentService
 {
     public const SETTING_ENABLED = 'deployment.management_enabled';
+
     public const SETTING_INITIALIZED = 'deployment.initialized_at';
+
     public const SETTING_LAST_INSTALL = 'deployment.last_install_at';
 
     public const LOCK_KEY = 'deployment:operations';
@@ -47,37 +56,37 @@ class DeploymentService
      */
     public const SEEDERS = [
         'roles' => [
-            'class' => \Database\Seeders\RoleAndPermissionSeeder::class,
+            'class' => RoleAndPermissionSeeder::class,
             'label' => 'Roles and permissions',
             'group' => 'essential',
             'description' => 'Creates the staff roles and their permission grants. Existing grants are never removed.',
         ],
         'settings' => [
-            'class' => \Database\Seeders\RestaurantSettingSeeder::class,
+            'class' => RestaurantSettingSeeder::class,
             'label' => 'Restaurant settings',
             'group' => 'essential',
             'description' => 'Creates missing default settings only; values you have changed are left untouched.',
         ],
         'reservations' => [
-            'class' => \Database\Seeders\ReservationSeeder::class,
+            'class' => ReservationSeeder::class,
             'label' => 'Reservation defaults',
             'group' => 'essential',
             'description' => 'Creates the reservation policy settings and booking categories when they are missing.',
         ],
         'delivery_zones' => [
-            'class' => \Database\Seeders\DeliveryZoneSeeder::class,
+            'class' => DeliveryZoneSeeder::class,
             'label' => 'Delivery zones',
             'group' => 'essential',
             'description' => 'Creates the starter delivery zones when none exist.',
         ],
         'admin' => [
-            'class' => \Database\Seeders\AdminUserSeeder::class,
+            'class' => AdminUserSeeder::class,
             'label' => 'Super Administrator account',
             'group' => 'bootstrap',
             'description' => 'Creates the first Super Administrator only if the account does not exist yet. Never resets an existing password.',
         ],
         'staff' => [
-            'class' => \Database\Seeders\StaffUserSeeder::class,
+            'class' => StaffUserSeeder::class,
             'label' => 'Starter staff accounts',
             'group' => 'bootstrap',
             'description' => 'Creates the seeded waiter, kitchen and delivery accounts when missing. Optional for production.',
@@ -358,9 +367,8 @@ class DeploymentService
                 'id' => $operation->id,
                 'action' => $operation->action,
                 'status' => $operation->status,
-                'actor' => $operation->actor_type === DeploymentOperation::ACTOR_SYSTEM
-                    ? 'System / deployment'
-                    : ($operation->actor_label ?? 'Administrator'),
+                'actor' => $operation->actor_label
+                    ?? ($operation->actor_type === DeploymentOperation::ACTOR_SYSTEM ? 'System / deployment' : 'Administrator'),
                 'environment' => $operation->environment,
                 'summary' => $operation->summary,
                 'started_at' => $operation->started_at?->toIso8601String(),
@@ -380,7 +388,7 @@ class DeploymentService
     {
         $this->assertNotForbidden('migrate');
 
-        return $this->runLocked('migrate', $actor, function () use ($force, $actor): array {
+        return $this->runLocked('migrate', $actor, function () use ($force): array {
             $before = $this->migrations();
             // An HTTP request cannot answer Laravel's interactive production
             // prompt, so production runs always supply the confirmation flag.
@@ -417,7 +425,7 @@ class DeploymentService
             throw new RuntimeException('That seeder is not approved for deployment.');
         }
 
-        return $this->runLocked('seed:'.$key, $actor, function () use ($key, $seeder, $actor): array {
+        return $this->runLocked('seed:'.$key, $actor, function () use ($key, $seeder): array {
             $exitCode = Artisan::call('db:seed', ['--class' => $seeder['class'], '--force' => true]);
             $output = trim(Artisan::output());
 
@@ -521,6 +529,7 @@ class DeploymentService
      * migrations at the same time.
      *
      * @template T
+     *
      * @param  callable(): T  $operation
      * @return T
      */
@@ -575,7 +584,7 @@ class DeploymentService
      * that store cannot provide a lock, the file store provides the same
      * exclusivity for the bootstrap run instead of silently running unlocked.
      */
-    public function acquireLock(): \Illuminate\Contracts\Cache\Lock
+    public function acquireLock(): Lock
     {
         try {
             $lock = Cache::lock(self::LOCK_KEY, 300);

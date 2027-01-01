@@ -7,18 +7,19 @@ use App\Http\Controllers\Controller;
 use App\Models\DeploymentEnvironment;
 use App\Models\DeploymentOperation;
 use App\Services\Deployment\BuildService;
+use App\Services\Deployment\DeploymentAccessService;
 use App\Services\Deployment\GitPushService;
 use App\Services\Deployment\GitSyncService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
  * Run and inspect synchronisation and build operations.
  *
- * Every route is behind `role:super-admin` and the deployment middleware, and
+ * Every route is behind independent deployment authorization and the deployment middleware, and
  * both operations require a typed confirmation phrase, so a mis-click cannot
  * start one. The operations share the deployment lock: a second request while
  * one is running is refused with 409 instead of racing it.
@@ -35,7 +36,7 @@ class DeploymentRunController extends Controller
 
     public function sync(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can synchronise an environment.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to synchronise an environment.');
 
         $validated = $request->validate([
             'environment_id' => ['required', 'integer', 'exists:deployment_environments,id'],
@@ -78,7 +79,7 @@ class DeploymentRunController extends Controller
 
     public function build(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can build an environment.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to build an environment.');
 
         $validated = $request->validate([
             'environment_id' => ['required', 'integer', 'exists:deployment_environments,id'],
@@ -123,7 +124,7 @@ class DeploymentRunController extends Controller
      */
     public function syncStream(Request $request): JsonResponse|StreamedResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can synchronise an environment.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to synchronise an environment.');
 
         $validated = $request->validate([
             'environment_id' => ['required', 'integer', 'exists:deployment_environments,id'],
@@ -158,7 +159,7 @@ class DeploymentRunController extends Controller
     /** The build, streamed as server-sent events. */
     public function buildStream(Request $request): JsonResponse|StreamedResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can build an environment.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to build an environment.');
 
         $validated = $request->validate([
             'environment_id' => ['required', 'integer', 'exists:deployment_environments,id'],
@@ -193,7 +194,7 @@ class DeploymentRunController extends Controller
     /** Commit safe local changes and push HEAD to GitHub (JSON). */
     public function push(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can push to GitHub.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to push to GitHub.');
 
         $validated = $request->validate([
             'environment_id' => ['required', 'integer', 'exists:deployment_environments,id'],
@@ -228,7 +229,7 @@ class DeploymentRunController extends Controller
     /** Commit safe local changes and push HEAD to GitHub (server-sent events). */
     public function pushStream(Request $request): JsonResponse|StreamedResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can push to GitHub.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to push to GitHub.');
 
         $validated = $request->validate([
             'environment_id' => ['required', 'integer', 'exists:deployment_environments,id'],
@@ -301,7 +302,7 @@ class DeploymentRunController extends Controller
     /** One operation, polled by the page while a run is in flight. */
     public function show(Request $request, DeploymentOperation $operation): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can read deployment operations.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to read deployment operations.');
 
         $environment = $operation->environment_id !== null
             ? DeploymentEnvironment::query()->find($operation->environment_id)
@@ -331,7 +332,7 @@ class DeploymentRunController extends Controller
     /** Deployment history for the Sync & Build Manager. */
     public function history(Request $request): JsonResponse
     {
-        abort_unless($request->user()?->hasRole('super-admin'), 403, 'Only a super administrator can read deployment history.');
+        app(DeploymentAccessService::class)->assertAuthorized($request, 'Deployment authorization is required to read deployment history.');
 
         $validated = $request->validate([
             'environment_id' => ['nullable', 'integer'],
@@ -373,7 +374,9 @@ class DeploymentRunController extends Controller
 
         return match ($code) {
             'local_changes', 'diverged', 'snapshot_failed', 'stash_failed' => 409,
-            'unreachable', 'inactive' => 422,
+            'unreachable', 'inactive', 'git_identity_missing', 'invalid_message', 'stage_failed', 'stage_read_failed',
+            'unstage_failed', 'commit_failed', 'commit_verification_failed', 'push_failed' => 422,
+            'push_verification_failed' => 409,
             default => 500,
         };
     }

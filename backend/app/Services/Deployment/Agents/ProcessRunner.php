@@ -104,7 +104,10 @@ final class ProcessRunner
 
         return [
             'exit_code' => $timedOut ? 124 : $exitCode,
-            'output' => Redactor::clean(trim($output)),
+            // Preserve leading spaces: porcelain Git status uses its first two
+            // columns for the index and worktree state, and trimming the first
+            // line changes an unstaged ` M` entry into a staged-looking `M`.
+            'output' => Redactor::clean(rtrim($output)),
             'timed_out' => $timedOut,
             'started' => true,
             'error' => $timedOut ? 'timed_out' : '',
@@ -146,6 +149,17 @@ final class ProcessRunner
             }
         }
 
+        // Parent environments can inject an incomplete GIT_CONFIG_COUNT block
+        // (for example, a count/key with an empty corresponding value). Git
+        // then refuses every command before reading the repository. These
+        // process-local overrides are not part of the deployment settings, so
+        // let Git use the repository and user config files instead.
+        foreach (array_keys($env) as $key) {
+            if (preg_match('/^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/', $key) === 1) {
+                unset($env[$key]);
+            }
+        }
+
         $sep = DIRECTORY_SEPARATOR === '\\' ? ';' : ':';
         $current = $env['PATH'] ?? $env['Path'] ?? '';
         $parts = array_values(array_filter(array_map('trim', explode($sep, $current)), static fn (string $dir): bool => $dir !== ''));
@@ -170,6 +184,13 @@ final class ProcessRunner
     {
         if ($binary === '' || str_contains($binary, '/') || str_contains($binary, '\\')) {
             return $binary;
+        }
+
+        if (DIRECTORY_SEPARATOR === '\\' && strtolower($binary) === 'git') {
+            $windowsGit = 'C:\\Program Files\\Git\\cmd\\git.exe';
+            if (is_file($windowsGit)) {
+                return $windowsGit;
+            }
         }
 
         if ($binary === 'php' && PHP_SAPI === 'cli' && defined('PHP_BINARY') && PHP_BINARY !== '' && is_file(PHP_BINARY)) {
@@ -197,10 +218,13 @@ final class ProcessRunner
     {
         if (DIRECTORY_SEPARATOR === '\\') {
             return [
+                // proc_open receives argv directly and does not route through
+                // cmd.exe, so prefer the real Git executable over ServBay's
+                // git.cmd shim on Windows.
+                'C:\\Program Files\\Git\\cmd',
                 'C:\\ServBay\\bin',
                 'C:\\ServBay\\packages\\node\\current',
                 'C:\\Program Files\\nodejs',
-                'C:\\Program Files\\Git\\cmd',
             ];
         }
 

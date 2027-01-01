@@ -39,7 +39,9 @@ trait ParsesOperationOutput
                 'branch' => trim($byKey['branch'] ?? ''),
                 'head' => trim($byKey['head'] ?? ''),
                 'dirty' => $this->porcelain($byKey['working_tree'] ?? ''),
+                'changes' => $this->changeDetails($byKey['working_tree'] ?? ''),
             ],
+            ApprovedOperations::REPO_IDENTITY => ['identity' => trim($byKey['identity'] ?? '')],
             ApprovedOperations::REPO_REMOTE => [
                 'remote_sha' => $this->remoteSha($byKey['remote'] ?? ''),
             ],
@@ -77,7 +79,14 @@ trait ParsesOperationOutput
             // instead of counting characters, or every path loses its first
             // letter.
             if (preg_match('/^\s*[A-Z?!]{1,2}\s+(.+)$/', $line, $matches) === 1) {
-                $files[] = $matches[1];
+                $path = $matches[1];
+                if (str_starts_with($path, '"')) {
+                    $decoded = json_decode($path, true);
+                    if (is_string($decoded)) {
+                        $path = $decoded;
+                    }
+                }
+                $files[] = $path;
             }
         }
 
@@ -94,6 +103,32 @@ trait ParsesOperationOutput
         }
 
         return '';
+    }
+
+    /** @return list<array{path: string, index: string, worktree: string, kind: string}> */
+    private function changeDetails(string $output): array
+    {
+        $changes = [];
+        foreach (preg_split('/\r?\n/', $output) ?: [] as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            $index = $line[0] ?? ' ';
+            $worktree = $line[1] ?? ' ';
+            $path = trim(substr($line, 2));
+            if (str_starts_with($path, '"')) {
+                $decoded = json_decode($path, true);
+                if (is_string($decoded)) {
+                    $path = $decoded;
+                }
+            }
+            $kind = ($index === '?' || $worktree === '?') ? 'untracked'
+                : (($index !== ' ' && $worktree === ' ') ? 'staged'
+                    : (($index === ' ' && $worktree !== ' ') ? 'unstaged' : 'staged_and_unstaged'));
+            $changes[] = ['path' => $path, 'index' => $index, 'worktree' => $worktree, 'kind' => $kind];
+        }
+
+        return $changes;
     }
 
     /** @return list<array<string, mixed>> */

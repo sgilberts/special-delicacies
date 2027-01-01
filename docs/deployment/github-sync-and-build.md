@@ -1,7 +1,7 @@
 # GitHub Sync & Build Manager
 
-Settings → Deployment Settings → **GitHub Sync & Build Manager** lets a Super
-Administrator pull the latest changes from the GitHub repository into one
+Deployment Settings → **GitHub Sync & Build Manager** lets an authorized
+deployment operator pull the latest changes from the GitHub repository into one
 environment and build the application there. It is a real operation, not a
 mock-up: it talks to the environment's own git checkout and toolchain and
 records every run.
@@ -9,8 +9,8 @@ records every run.
 ## How it fits together
 
 ```
-Browser (Super Administrator)
-   │  signed-in API calls (Sanctum)
+Browser (deployment session or enrolled Super Administrator)
+   │  HttpOnly deployment session cookie or normal authorized API session
    ▼
 Laravel API ──► GitHub REST (optional token)   connection test, branch, commits, changed files
    │
@@ -30,11 +30,29 @@ itself and runs it as an argv array without a shell.
 
 - Deployment Management is **enabled** (the switch on the same page). While it
   is off, every endpoint below answers 404.
-- You are signed in as a **Super Administrator**; every endpoint answers 403
-  for anyone else.
+- An authorized deployment session is active, or an enrolled Super
+  Administrator session is active.
 - At least one environment is registered, and its agent answers **Test**.
 
-## 1. Connect GitHub
+## 1. Pair independent deployment access
+
+After applying the deployment migrations, run `php artisan deployment:access-pair
+"Deployment manager"` on the backend host. The command prints a one-time code
+and credential id. Enter the code on Deployment Settings within 60 minutes. The
+code is stored as a hash, consumed once, and exchanged for an eight-hour,
+HttpOnly, SameSite session cookie. The cookie is never returned to frontend
+JavaScript.
+
+Revoke an access credential with `php artisan deployment:access-revoke ID`.
+To rotate access, issue a new pairing code and revoke the old credential id.
+Pairing requests are throttled, session cookies expire, and mutating requests
+with a deployment cookie must come from an allowed frontend origin.
+
+Normal Super Administrator access remains available and still requires the
+existing two-factor enrollment. Customer, staff and administrator routes keep
+their existing authentication middleware.
+
+## 2. Connect GitHub
 
 Repository owner, name, URL and branch, plus a credential:
 
@@ -54,7 +72,7 @@ saved in the panel.
 **Test GitHub Connection** reports the repository, the branch and the latest
 commit, and rejects an invalid credential with the reason GitHub gave.
 
-## 2. Register the environments
+## 3. Register the environments
 
 Each environment has its own directories, branch and agent:
 
@@ -69,7 +87,7 @@ Set the **project directory** to the checkout that should be updated
 frontend/backend subdirectories if they differ from `frontend` and `backend`.
 **Test** reports the tools it found and their versions.
 
-## 3. Pull Latest Changes from GitHub
+## 4. Pull Latest Changes from GitHub
 
 1. **Refresh Repository Status** reads the deployed commit, the branch on
    GitHub and the commits and files between them.
@@ -90,7 +108,16 @@ Tracked `.env` files are never overwritten because the merge is a
 fast-forward; nothing is reset, cleaned or force-pushed. Migrations and seeders
 never run as part of a synchronisation.
 
-## 4. Build Application
+## 5. Commit and push changes
+
+The push confirmation lists the detected paths. Only those paths are passed to
+`git add`; later or unrelated files are not swept into the commit. Sensitive
+environment files, OS metadata and private keys are excluded. Git uses the
+environment's configured author identity and reports a configuration error if
+it is missing. A push is successful only after the remote branch SHA matches
+the expected local commit SHA.
+
+## 6. Build Application
 
 Choose a scope — **Frontend**, **Backend** or **Full application** — and type
 `BUILD APPLICATION`.
@@ -108,7 +135,7 @@ Choose a scope — **Frontend**, **Backend** or **Full application** — and typ
 A build never migrates, seeds or resets the database. If the environment is
 behind GitHub, the report says the build used the deployed commit.
 
-## 5. History and logs
+## 7. History and logs
 
 Every synchronisation and build is a `deployment_operations` record with the
 actor, the environment, the previous and new commit, the duration, the summary
@@ -120,8 +147,10 @@ lock is held is refused with **409** instead of racing the first.
 
 ## API
 
-All routes require `auth:sanctum`, `role:super-admin` and the deployment
-middleware.
+Sensitive deployment routes require the deployment authorization middleware.
+An enrolled Super Administrator can continue using the normal Sanctum session;
+an independent deployment session uses the expiring HttpOnly cookie. The
+public overview stays read-only.
 
 | Method | Route | Purpose |
 | --- | --- | --- |

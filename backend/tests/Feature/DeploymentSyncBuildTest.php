@@ -9,9 +9,13 @@ use App\Models\RestaurantSetting;
 use App\Models\Role;
 use App\Models\TwoFactorSetting;
 use App\Models\User;
+use App\Services\Deployment\Agents\AgentFactory;
+use App\Services\Deployment\ApprovedOperations;
 use App\Services\DeploymentService;
+use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
@@ -31,6 +35,7 @@ class DeploymentSyncBuildTest extends TestCase
     use RefreshDatabase;
 
     private User $superAdmin;
+
     private User $staff;
 
     /** Root of the throw-away repository fixture. */
@@ -49,7 +54,7 @@ class DeploymentSyncBuildTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\RoleAndPermissionSeeder::class);
+        $this->seed(RoleAndPermissionSeeder::class);
         $this->makeRepository();
 
         $this->superAdmin = User::factory()->create(['is_active' => true]);
@@ -120,12 +125,18 @@ class DeploymentSyncBuildTest extends TestCase
         $this->git($this->fixture, ['init', '--bare', '--initial-branch=main', $this->remoteDir]);
         $this->git($this->fixture, ['clone', $this->remoteDir, $this->developerDir]);
         $this->writeFile($this->developerDir.'/README.md', "# Special Delicacies\n");
-        $this->writeFile($this->developerDir.'/frontend/package.json', "{\"name\":\"fixture\",\"scripts\":{\"build\":\"echo built\"}}\n");
+        $this->writeFile($this->developerDir.'/frontend/package.json', "{\"name\":\"fixture\",\"version\":\"1.0.0\",\"scripts\":{\"build\":\"node build.mjs\"}}\n");
+        $this->writeFile($this->developerDir.'/frontend/package-lock.json', "{\"name\":\"fixture\",\"version\":\"1.0.0\",\"lockfileVersion\":3,\"requires\":true,\"packages\":{\"\":{\"name\":\"fixture\",\"version\":\"1.0.0\"}}}\n");
+        $this->writeFile($this->developerDir.'/frontend/build.mjs', "import fs from 'node:fs';\nfs.mkdirSync('dist', { recursive: true });\nfs.writeFileSync('dist/index.html', 'built');\n");
         $this->writeFile($this->developerDir.'/backend/composer.json', "{}\n");
         $this->commit($this->developerDir, 'Initial commit');
         $this->git($this->developerDir, ['push', 'origin', 'HEAD:refs/heads/main']);
 
         $this->git($this->fixture, ['clone', $this->remoteDir, $this->projectDir]);
+        // The deployment commit service must use this repository identity,
+        // never silently replace it with the logged-in application's user.
+        $this->git($this->projectDir, ['config', 'user.name', 'Deployment suite']);
+        $this->git($this->projectDir, ['config', 'user.email', 'suite@special-delicacies.test']);
     }
 
     /** Commit in the developer clone and push it, returning the new commit sha. */
@@ -409,6 +420,23 @@ class DeploymentSyncBuildTest extends TestCase
         ])->assertStatus(422);
     }
 
+    public function test_frontend_build_runs_npm_ci_and_verifies_real_production_output_through_the_api(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+        $environment = $this->environment();
+
+        $response = $this->postJson('/api/v1/admin/deployment-runs/build', [
+            'environment_id' => $environment->id,
+            'scope' => 'frontend',
+            'confirmation' => 'BUILD APPLICATION',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $response->assertJsonPath('data.report.package_manager', 'npm');
+        $response->assertJsonPath('data.report.assets.verified', true);
+        $this->assertFileExists($this->projectDir.'/frontend/dist/index.html');
+        $this->assertStringContainsString('built', (string) file_get_contents($this->projectDir.'/frontend/dist/index.html'));
+    }
+
     public function test_the_history_lists_only_synchronisation_and_build_runs(): void
     {
         Sanctum::actingAs($this->superAdmin);
@@ -452,14 +480,14 @@ class DeploymentSyncBuildTest extends TestCase
             'token' => null,
         ])->save();
 
-        \Illuminate\Support\Facades\Http::fake([
-            'https://api.github.com/repos/sgilberts/special-delicacies' => \Illuminate\Support\Facades\Http::response([
+        Http::fake([
+            'https://api.github.com/repos/sgilberts/special-delicacies' => Http::response([
                 'full_name' => 'sgilberts/special-delicacies',
                 'private' => false,
                 'default_branch' => 'main',
                 'html_url' => 'https://github.com/sgilberts/special-delicacies',
             ]),
-            'https://api.github.com/repos/sgilberts/special-delicacies/branches/main' => \Illuminate\Support\Facades\Http::response([
+            'https://api.github.com/repos/sgilberts/special-delicacies/branches/main' => Http::response([
                 'commit' => [
                     'sha' => '1234567890abcdef1234567890abcdef12345678',
                     'html_url' => 'https://github.com/sgilberts/special-delicacies/commit/1234567890abcdef1234567890abcdef12345678',
@@ -604,9 +632,9 @@ class DeploymentSyncBuildTest extends TestCase
     public function test_frontend_inspect_works_via_php_without_requiring_node(): void
     {
         $environment = $this->environment();
-        $result = app(\App\Services\Deployment\Agents\AgentFactory::class)
+        $result = app(AgentFactory::class)
             ->for($environment)
-            ->run($environment, \App\Services\Deployment\ApprovedOperations::FRONTEND_INSPECT);
+            ->run($environment, ApprovedOperations::FRONTEND_INSPECT);
 
         $this->assertTrue($result->ok, $result->error);
         $this->assertArrayHasKey('scripts', $result->data);
@@ -622,13 +650,15 @@ class DeploymentSyncBuildTest extends TestCase
 
         $this->writeFile($this->projectDir.'/docs/pushed-from-panel.md', "# Pushed\n");
         $this->writeFile($this->projectDir.'/sd-bck.env', "DB_PASSWORD=should-never-be-pushed\n");
-        $this->writeFile($this->projectDir.'/.DS_Store', "macos");
+        $this->writeFile($this->projectDir.'/.DS_Store', 'macos');
 
         $response = $this->postJson('/api/v1/admin/deployment-runs/push', [
             'environment_id' => $environment->id,
             'message' => 'Push docs update from panel',
             'confirmation' => 'COMMIT AND PUSH',
-        ])->assertOk()->assertJsonPath('success', true);
+        ]);
+        $this->assertSame(200, $response->status(), (string) $response->getContent());
+        $response->assertJsonPath('success', true);
 
         $newCommit = (string) $response->json('data.new_commit');
         $this->assertNotSame($before, $newCommit);
@@ -645,6 +675,48 @@ class DeploymentSyncBuildTest extends TestCase
         $history = $this->getJson('/api/v1/admin/deployment-runs/history')->assertOk()->json('data');
         $this->assertSame('github.push', $history[0]['action']);
         $this->assertSame('success', $history[0]['status']);
+    }
+
+    public function test_commit_refuses_to_invent_a_git_author_identity(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $environment = $this->environment();
+        $before = $this->headOf($this->remoteDir);
+        // Empty local values override any developer-wide identity without
+        // assuming what is installed in the test runner's global Git config.
+        $this->git($this->projectDir, ['config', 'user.name', '']);
+        $this->git($this->projectDir, ['config', 'user.email', '']);
+        $this->writeFile($this->projectDir.'/docs/identity-check.md', "# Identity check\n");
+
+        $response = $this->postJson('/api/v1/admin/deployment-runs/push', [
+            'environment_id' => $environment->id,
+            'message' => 'Check configured git identity',
+            'confirmation' => 'COMMIT AND PUSH',
+        ]);
+        $this->assertSame(422, $response->status(), (string) $response->getContent());
+
+        $response->assertJsonPath('data.code', 'git_identity_missing');
+        $this->assertSame($before, $this->headOf($this->remoteDir));
+        $this->assertFileExists($this->projectDir.'/docs/identity-check.md');
+    }
+
+    public function test_repository_status_preserves_unstaged_staged_and_untracked_kinds(): void
+    {
+        Sanctum::actingAs($this->superAdmin);
+
+        $environment = $this->environment();
+        $this->writeFile($this->projectDir.'/README.md', "# Modified\n");
+        $this->writeFile($this->projectDir.'/docs/staged.md', "# Staged\n");
+        $this->writeFile($this->projectDir.'/docs/untracked.md', "# Untracked\n");
+        $this->git($this->projectDir, ['add', '--', 'docs/staged.md']);
+
+        $response = $this->getJson('/api/v1/admin/deployment-github/status?environment_id='.$environment->id.'&refresh=1')->assertOk();
+        $changes = collect($response->json('data.deployed.changes'))->keyBy('path');
+
+        $this->assertSame('unstaged', $changes['README.md']['kind'] ?? null);
+        $this->assertSame('staged', $changes['docs/staged.md']['kind'] ?? null);
+        $this->assertSame('untracked', $changes['docs/untracked.md']['kind'] ?? null);
     }
 
     public function test_push_requires_super_admin_and_confirmation_phrase(): void

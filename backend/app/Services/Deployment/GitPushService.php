@@ -27,7 +27,7 @@ final class GitPushService
      * @param  callable(string): void|null  $onOutput
      * @return array{ok: bool, code: string, message: string, data: array<string, mixed>, operation_id: int|null}
      */
-    public function push(DeploymentEnvironment $environment, User $actor, string $commitMessage, ?callable $onOutput = null): array
+    public function push(DeploymentEnvironment $environment, ?User $actor, string $commitMessage, ?callable $onOutput = null): array
     {
         if (! $environment->is_active) {
             return $this->result(false, 'inactive', 'This environment is inactive. Activate it before pushing.');
@@ -65,14 +65,23 @@ final class GitPushService
 
         $committed = false;
         $committedFiles = [];
-        $skippedFiles = [];
+        $skippedFiles = array_values(array_filter($dirty, static fn (string $path): bool => self::isSensitivePath($path)));
+        $expectedHead = $previous;
 
         try {
             if ($dirty !== []) {
-                $run->log(sprintf('Staging %d changed path(s)…', count($dirty)));
-                $stage = $agent->run($environment, ApprovedOperations::REPO_STAGE, [], $run->log(...));
-                if (! $stage->ok) {
-                    return $this->fail($run, $environment, 'stage_failed', 'Changes could not be staged: '.$this->reason($stage), $previous);
+                $identity = $agent->run($environment, ApprovedOperations::REPO_IDENTITY);
+                if (! $identity->ok || trim((string) ($identity->data['identity'] ?? '')) === '') {
+                    return $this->fail($run, $environment, 'git_identity_missing', 'Git author identity is not configured for this repository. Configure user.name and user.email on the environment, then retry. No files were committed or pushed. '.$this->reason($identity), $previous);
+                }
+
+                $approvedPaths = array_values(array_filter($dirty, static fn (string $path): bool => ! self::isSensitivePath($path)));
+                if ($approvedPaths !== []) {
+                    $run->log(sprintf('Staging %d approved changed path(s)…', count($approvedPaths)));
+                    $stage = $agent->run($environment, ApprovedOperations::REPO_STAGE, ['paths' => $approvedPaths], $run->log(...));
+                    if (! $stage->ok) {
+                        return $this->fail($run, $environment, 'stage_failed', 'Changes could not be staged: '.$this->reason($stage), $previous);
+                    }
                 }
 
                 $stagedResult = $agent->run($environment, ApprovedOperations::REPO_STAGED);
@@ -84,7 +93,7 @@ final class GitPushService
                 $blocked = array_values(array_filter($staged, static fn (string $file): bool => self::isSensitivePath($file)));
 
                 if ($blocked !== []) {
-                    $skippedFiles = $blocked;
+                    $skippedFiles = array_values(array_unique([...$skippedFiles, ...$blocked]));
                     $run->log('Skipping sensitive/local file(s): '.implode(', ', $blocked));
                     $unstage = $agent->run($environment, ApprovedOperations::REPO_UNSTAGE, ['paths' => $blocked]);
                     if (! $unstage->ok) {
@@ -101,8 +110,8 @@ final class GitPushService
                     $run->log(sprintf('Committing %d file(s): %s', count($committedFiles), $commitMessage));
                     $commit = $agent->run($environment, ApprovedOperations::REPO_COMMIT, [
                         'message' => $commitMessage,
-                        'author_name' => (string) ($actor->name ?: 'Deployment Manager'),
-                        'author_email' => (string) ($actor->email ?: 'deployment@special-delicacies.local'),
+                        'author_name' => (string) ($actor?->name ?: 'Deployment Manager'),
+                        'author_email' => (string) ($actor?->email ?: 'deployment@special-delicacies.local'),
                     ], $run->log(...));
 
                     if (! $commit->ok) {
@@ -111,6 +120,13 @@ final class GitPushService
                         ]);
                     }
                     $committed = true;
+                    $commitStatus = $agent->run($environment, ApprovedOperations::REPO_STATUS);
+                    $expectedHead = (string) ($commitStatus->data['head'] ?? '');
+                    if (! $commitStatus->ok || $expectedHead === '' || hash_equals($previous, $expectedHead)) {
+                        return $this->fail($run, $environment, 'commit_verification_failed', 'Git did not confirm a new commit after the commit command. Nothing was pushed.', $previous, [
+                            'committed_files' => $committedFiles,
+                        ]);
+                    }
                 } else {
                     $run->log('No non-sensitive files remained staged to commit. Checking whether existing local commits can be pushed…');
                 }
@@ -142,8 +158,32 @@ final class GitPushService
                 ]);
             }
 
+            $remote = $agent->run($environment, ApprovedOperations::REPO_REMOTE, [
+                'branch' => $branch,
+                'url' => $cloneUrl,
+            ]);
+            $remoteHead = (string) ($remote->data['remote_sha'] ?? '');
+            if (! $remote->ok || $remoteHead === '' || $expectedHead === '' || ! hash_equals($expectedHead, $remoteHead)) {
+                $detail = $remote->ok
+                    ? 'GitHub reports '.$remoteHead.' for '.$branch.' but the expected commit was '.$expectedHead.'.'
+                    : $this->reason($remote);
+
+                return $this->fail($run, $environment, 'push_verification_failed', 'Git push could not be verified against the remote branch: '.$detail, $previous, [
+                    'committed' => $committed,
+                    'committed_files' => $committedFiles,
+                    'remote_commit' => $remoteHead,
+                    'expected_commit' => $expectedHead,
+                ]);
+            }
+
             $after = $agent->run($environment, ApprovedOperations::REPO_STATUS);
-            $newHead = (string) ($after->data['head'] ?? $previous);
+            $newHead = (string) ($after->data['head'] ?? '');
+            if (! $after->ok || $newHead === '' || ! hash_equals($remoteHead, $newHead)) {
+                return $this->fail($run, $environment, 'push_verification_failed', 'GitHub accepted the push, but the environment could not confirm that its HEAD matches the remote branch.', $previous, [
+                    'remote_commit' => $remoteHead,
+                    'local_commit' => $newHead,
+                ]);
+            }
 
             $skippedNote = $skippedFiles !== []
                 ? sprintf(' Skipped %d sensitive/local file(s): %s.', count($skippedFiles), implode(', ', $skippedFiles))

@@ -31,7 +31,7 @@ final class GitSyncService
      * @param  callable(string): void|null  $onOutput
      * @return array{ok: bool, code: string, message: string, data: array<string, mixed>, operation_id: int|null}
      */
-    public function sync(DeploymentEnvironment $environment, User $actor, array $options = [], ?callable $onOutput = null): array
+    public function sync(DeploymentEnvironment $environment, ?User $actor, array $options = [], ?callable $onOutput = null): array
     {
         if (! $environment->is_active) {
             return $this->result(false, 'inactive', 'This environment is inactive. Activate it before synchronising.');

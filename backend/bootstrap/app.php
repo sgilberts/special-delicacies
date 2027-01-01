@@ -1,13 +1,21 @@
 <?php
 
+use App\Exceptions\ContractRuleException;
+use App\Exceptions\FinanceRuleException;
+use App\Exceptions\InventoryRuleException;
 use App\Http\Middleware\ApplyCommunicationSettings;
+use App\Http\Middleware\EnsureDeploymentAccess;
+use App\Http\Middleware\EnsureDeploymentManagementEnabled;
 use App\Http\Middleware\EnsureUserHasPermission;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\ResolveRememberedApiToken;
+use App\Http\Middleware\TrackAccountSessionActivity;
+use App\Services\Deployment\DeploymentAccessService;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -18,10 +26,11 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->encryptCookies(except: [DeploymentAccessService::COOKIE]);
         $middleware->appendToGroup('api', [
             ResolveRememberedApiToken::class,
             ApplyCommunicationSettings::class,
-            \App\Http\Middleware\TrackAccountSessionActivity::class,
+            TrackAccountSessionActivity::class,
         ]);
         // Route middleware is priority sorted: without this the auth middleware
         // runs before the remembered-session cookie can be turned into a bearer
@@ -32,7 +41,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => EnsureUserHasRole::class,
             // Deployment management is a feature an administrator can switch
             // off; while off its pages and API answer 404.
-            'deployment.enabled' => \App\Http\Middleware\EnsureDeploymentManagementEnabled::class,
+            'deployment.enabled' => EnsureDeploymentManagementEnabled::class,
+            'deployment.authorized' => EnsureDeploymentAccess::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
@@ -40,15 +50,15 @@ return Application::configure(basePath: dirname(__DIR__))
         // failure, not a server error, so it is answered with 422 and — like a
         // validation error — is not written to the error log. Only unexpected
         // failures should reach the log.
-        $exceptions->dontReport([\App\Exceptions\InventoryRuleException::class]);
+        $exceptions->dontReport([InventoryRuleException::class]);
         // Phase 25: a violated financial-management rule (duplicate category,
         // self-approval, invalid credit-limit transition) is a validation
         // failure answered with 422, not a server error.
-        $exceptions->dontReport([\App\Exceptions\FinanceRuleException::class]);
+        $exceptions->dontReport([FinanceRuleException::class]);
         // Phase 21: a violated stock or procurement rule is a validation
         // failure, not a server error. The context carries supporting detail
         // (for example the intervening movements that blocked a count approval).
-        $exceptions->render(function (\App\Exceptions\InventoryRuleException $exception, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (InventoryRuleException $exception, Request $request) {
             if ($request->is('api/*')) {
                 return response()->json([
                     'success' => false,
@@ -58,7 +68,7 @@ return Application::configure(basePath: dirname(__DIR__))
             }
         });
 
-        $exceptions->render(function (\App\Exceptions\FinanceRuleException $exception, \Illuminate\Http\Request $request) {
+        $exceptions->render(function (FinanceRuleException $exception, Request $request) {
             if ($request->is('api/*')) {
                 return response()->json([
                     'success' => false,
@@ -71,8 +81,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // Phase 26: a violated contract or recurring-service rule (approval by
         // the submitter, overlapping active contract, quantity outside the
         // agreed range) is a validation failure answered with 422.
-        $exceptions->dontReport([\App\Exceptions\ContractRuleException::class]);
-        $exceptions->render(function (\App\Exceptions\ContractRuleException $exception, \Illuminate\Http\Request $request) {
+        $exceptions->dontReport([ContractRuleException::class]);
+        $exceptions->render(function (ContractRuleException $exception, Request $request) {
             if ($request->is('api/*')) {
                 return response()->json([
                     'success' => false,
